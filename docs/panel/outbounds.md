@@ -80,7 +80,7 @@ On a phone the table becomes cards with the same information.
 |----------|---------------|
 | **wireguard** | Our private key (↻ makes a new one, and its public key is shown); the address the upstream gave us; the MTU; and one peer, with its public key, pre-shared key, endpoint, allowed IPs and keep-alive. **Upload .conf** fills everything from a wg-quick file. The MTU is lower than a normal tunnel's, because this tunnel runs inside another. |
 | **openvpn** | The client profile, with **Upload file** for an `.ovpn`, and a username and password if the server asks for them. |
-| **vless**, **vmess**, **trojan**, **shadowsocks**, **hysteria** | The address and port; the identity (UUID, password or method, encryption, flow); the transmission (RAW, mKCP, WebSocket, gRPC, HTTPUpgrade or XHTTP) with its path, host or service name; and the security (none, TLS, or Reality for VLESS over RAW, gRPC or XHTTP) with SNI and fingerprint. **Import** fills everything from a share link (`vless://…`, `vmess://…`, `trojan://…`, `ss://…`). A link the panel cannot read says *Wrong Link!*. |
+| **vless**, **vmess**, **trojan**, **shadowsocks**, **hysteria** | The address and port; the identity (UUID, password or method, encryption, flow); the transmission (**RAW**, **mKCP**, **WebSocket**, **gRPC**, **HTTPUpgrade** or **XHTTP**) with its path, host or service name; and the security (**None**, **TLS**, or **Reality** for VLESS over RAW, gRPC or XHTTP) with SNI and fingerprint. **Import** fills everything from a share link (`vless://…`, `vmess://…`, `trojan://…`, `ss://…`). A link the panel cannot read says *Wrong Link!*. |
 | **socks**, **http** | The address and port, and a username and password if the proxy asks for them. |
 
 A stored secret is shown as *(unchanged)*. Leave it as it is to keep it.
@@ -93,7 +93,7 @@ A stored secret is shown as *(unchanged)*. Leave it as it is to keep it.
 
 | Item | What it does |
 |------|--------------|
-| **WARP** | **Create WARP account** registers a free Cloudflare WARP device and shows its access token, device ID, license key and private key. **WARP / WARP+ license key** applies a 26-character WARP+ key. **Account info** shows the device, the account type and the WARP+ data. **Change IP** asks Cloudflare for a new address. **Add outbound** turns the account into a WireGuard hop. **Delete account** forgets the device here; a hop made from it keeps working until Cloudflare drops the key. |
+| **WARP** | **Create WARP account** registers a free Cloudflare WARP device and shows its access token, device ID, license key and private key. **WARP / WARP+ license key** applies a WARP+ key of 26 characters. **Account info** shows the device, the account type and the WARP+ data. **Change IP** asks Cloudflare for a new address. **Add outbound** turns the account into a WireGuard hop. **Delete account** forgets the device here; a hop made from it keeps working until Cloudflare drops the key. |
 | **NordVPN** | Takes your NordVPN access token, lists servers by country and city with their load, and adds the one you pick as a WireGuard (NordLynx) hop. A server already in the list is refreshed rather than added twice. |
 | **PIA** | Takes your PIA username and password, lists servers by region, and adds the one you pick as a WireGuard hop. A server already in the list has its key renewed. |
 
@@ -101,18 +101,27 @@ A stored secret is shown as *(unchanged)*. Leave it as it is to keep it.
 
 An outbound subscription is a URL that returns a list of share links, base64-encoded. The panel fetches it on a schedule and keeps the outbounds it produces in step with it.
 
-| Field | What it is |
-|-------|------------|
-| **Remark** | An optional name, such as *HK nodes*. |
-| **Subscription URL** * | Where the list is fetched from. |
-| **Tag prefix** | Put before every tag it produces, such as `hk-`. |
-| **Update interval** | How often to fetch it again; 10 minutes by default. |
-| **Enabled** | Off stops fetching, and its outbounds stay as they are. |
-| **Allow private address** | Lets the URL point at localhost or a private network. It is off by default, for safety; turn it on only for a source you trust. |
-| **Before manual outbounds** | Places its outbounds above yours, so that one of them can become the default. |
+| Field | What it is | Default |
+|-------|------------|---------|
+| **Remark** | An optional name, such as *HK nodes*. | — |
+| **Subscription URL** * | Where the list is fetched from. | — |
+| **Tag prefix** | Put before every tag it produces, such as `hk-`. | — |
+| **Update interval** | How often to fetch it again. | 10 minutes (at most one week). |
+| **Enabled** | Off stops fetching, and its outbounds stay as they are. | On |
+| **Allow private address** | Lets the URL point at localhost or a private network. Turn it on only for a source you trust. | Off |
+| **Before manual outbounds** | Places its outbounds above yours, so that one of them can become the default. | Off |
 
 **Preview** shows what the URL returns before you add it. The list of active subscriptions shows each one's last fetch and state, with **Refresh now** for one and **Refresh all** for every one. Outbounds from a subscription are applied on the panel's next pass; **Save** applies them now.
 
 ## Balancers
 
 To spread customers over several hops, or to fail over from one to another, group the hops in a balancer under *Routing → Balancers* and point a rule at it. See [Routing](/panel/routing#balancers).
+
+## What can go wrong
+
+- **Import says *Wrong Link!***. The pasted link is not a scheme the panel reads. It accepts `vmess://`, `vless://`, `trojan://`, `ss://`, `hysteria2://`, `wireguard://` and `socks`/`http` links, or a whole `.ovpn` / `.conf` file.
+- **A hop's check says *xray is not installed on this server*.** The `xray` and `sing-box` binaries are missing; re-run the installer or update script, which fetch them at the tested versions.
+- **A check reads *no answer*.** Hover for the reason; common ones are `no answer within five seconds`, `the name … does not resolve`, or `the test URL answered <status>` (the URL returned an HTTP error).
+- **Delete is refused.** A rule or balancer still uses the outbound: `… routing rule(s) still send traffic to …; change or remove them first`, or `balancer … still includes …; remove it from the balancer first`.
+- **A WARP+ key is rejected.** The message `a WARP+ key is 26 characters` means the key is too short.
+- **A subscription URL to a private address fails.** Turn on **Allow private address** only if you trust the source.

@@ -41,7 +41,7 @@ When routing cannot be applied on this server, for instance because nftables is 
 **What a list entry can be:**
 
 - an address (`203.0.113.7`) or a range (`10.0.0.0/8`, `fc00::/7`);
-- a country: `geoip:` and its two-letter code, such as `geoip:ir` or `geoip:cn`. The country's ranges are fetched from the regional registries' published lists, kept on disk, and refreshed weekly;
+- a country: `geoip:` and its two-letter code, such as `geoip:ir` or `geoip:cn`. The country's ranges are fetched from the regional registries' published lists, kept on disk, and refreshed weekly (checked daily);
 - a named group: `private`, `loopback`, `link-local`, `cgnat`, `multicast` or `bogon`.
 
 **Domains** are looked up by the panel and matched by the addresses they resolve to, refreshed every 15 minutes. Under the lists, the panel says how many names resolved to how many addresses. A subdomain is matched by its own addresses, not by its name: block `example.com`, and `www.example.com` is caught only if it resolves to the same addresses. Write out each name you mean.
@@ -95,11 +95,18 @@ A balancer is one tag over several outbounds. Point a rule at it to spread traff
 |----------------|------------|
 | **Tag** | The name rules point at. |
 | **Strategy** | **random**: each connection goes to one member, chosen by a hash of the connection, so the load spreads evenly and a connection stays on the exit it started on. Members that are down are left out. **leastPing**: every connection goes to the member that answered the last check fastest. While a leastPing balancer exists, its members are checked at the Probe Interval set under Engine, once a minute by default. |
-| **Outbounds** | The members; at least one. |
+| **Outbounds** | The members; at least one, and each must be a hop. |
 | **Note**, **Enabled** | As for rules. |
 
-A balancer can also have a **Fallback** outbound, used while every member is down, and can be pinned to one member with **Override**. Both are on [Engine → Balancers](/panel/engine#balancers). A balancer that rules point at cannot be removed until those rules are changed.
+A balancer can also have a **Fallback** outbound, used while every member is down, and can be pinned to one member with **Override**. Both are on [Engine → Balancers](/panel/engine#balancers). The fallback has to be a hop, not a balancer or `direct`. A balancer that rules point at cannot be removed until those rules are changed.
 
 ## Route Tester
 
 Asks the routing which outbound would carry a connection, without sending anything. Give a **Domain or IP**, and optionally a **Port**, a **Network** and the **Interface** the connection arrives on, then press **Test Route**. The answer names the outbound, and the balancer when it went through one; **Show me that rule** jumps to the rule that decided. When no rule matched, it says so and names the default outbound.
+
+## What can go wrong
+
+- **The top of the page says *Routing is stored but not applied*.** The kernel cannot program routing here, usually because `nftables` is missing. The notice names the reason; install nftables, then Save again.
+- **A rule has no effect.** An earlier rule already matched the traffic (first match wins), or the rule points at a switched-off outbound or balancer and is skipped. Reorder it, or re-enable the target.
+- **A balancer or outbound will not save or delete.** A member or fallback must be a real hop: `… is not a strategy; use random or leastPing`, `… has no device; the fallback has to be a hop`. The default cannot be a balancer: `… is a balancer; the default has to be an outbound. Point a rule at the balancer instead`.
+- **A blocked domain still loads a subdomain.** Domains match by resolved address, not by name; add each subdomain you mean.

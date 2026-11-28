@@ -24,6 +24,19 @@ You sell a summer promotion to 40 people. Put them all in a group named `summer`
 
 You can also do it from the Clients page: tick customers and choose **more → Add to group**, or type a new group name straight into a customer's **Groups** box.
 
+::: tip Name rules
+A group name is trimmed of spaces at the ends and is at most **64 characters**. Names are matched **without regard to case**, so `Trial` and `trial` are the same group; the first spelling you used is the one kept. Create a second group with a name that only differs in case and the panel refuses it: *a group called "trial" already exists*. A name over the limit is refused with *group names are limited to 64 characters*.
+:::
+
+## Extend or top up a batch, step by step
+
+1. Open the group's ☰ menu.
+1. For more time, choose **Extend validity**, type a number into **Days to add**, and save. Every member with time left keeps it; anyone already past their date is counted from today and switched back on.
+1. For more data, choose **Set allowance**, type a number of GB (leave it empty for unlimited), and save. Anyone who was out of data and now has room is switched back on.
+1. To start the month over without touching the allowance, choose **Reset usage**: every member's counter goes back to zero.
+
+Each action reports how many customers it changed (*Applied — N*). Actions that act on members are greyed out while the group has nobody in it.
+
 ## The strip
 
 | Figure | What it is |
@@ -61,6 +74,12 @@ Items that act on members are greyed out while the group is empty. The items bel
 | **Dissolve group** | Takes everyone out of the group and leaves it empty. The customers are kept. |
 | **Delete all clients** | Deletes every customer in the group, with all their files. This deletes the people, not just the label. |
 | **Delete group** | Removes the group. Its customers are kept and simply lose this label. |
+
+The three items below the line each ask first, so a slip of the pointer lands on the separator, not on a delete:
+
+- **Take customers out** and **Dissolve group** confirm with *Everyone is taken out of it and the group is emptied* — reversible, since the customers are kept.
+- **Delete all clients** opens **Delete every customer in this group?** and, because it removes paying customers rather than a label, makes you **type the group's name** before the button turns on. It warns that it deletes their configurations and their usage and cannot be undone.
+- **Delete group** confirms with *The group is removed. The customers in it are not*, and reports how many customers were ungrouped.
 
 ::: danger Delete all clients deletes people
 **Delete all clients** deletes every customer in the group and every file they hold, and cannot be undone. To remove only the label, use **Delete group** or **Dissolve group**.

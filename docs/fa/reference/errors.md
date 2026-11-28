@@ -67,7 +67,8 @@ description: "هر پیامی که پنل، نصب‌کننده، اسکریپت
 | `unsupported language "…"; available: …` | `/api/i18n/xx` برای زبانی که وجود ندارد. | `en` یا `fa`. |
 | `that is not a range this panel keeps. Ask for 5m, 1h, 6h, 24h, 48h or 7d` | تاریخچه برای بازه‌ای درخواست شده که نگه داشته نمی‌شود. | یکی از همان‌ها. |
 | `action must be enable, disable or delete` | عمل گروهی با فعل ناشناخته. | یکی از سه تا. |
-| `no file was sent` / `that file could not be read, or it is larger than this panel accepts` | آپلود بدون فایل، یا بزرگ‌تر از سقف. | فایل را پیوست کنید؛ بکاپ بزرگ‌تر از سقف، بکاپ W-UI نیست. |
+| `no file was sent` / `that file could not be read: it did not arrive whole, or was not sent as a file` | آپلودی بدون بخش فایل، یا فایلی که سر راه نیمه‌کاره مانده. | فایل را پیوست کنید و دوباره بفرستید. |
+| `that file is larger than %d MB, the largest backup this panel accepts` (413) | آپلودی بزرگ‌تر از بزرگ‌ترین آرشیوی که پنل می‌خواند. | فایل به این بزرگی بکاپ W-UI نیست؛ مطمئن شوید فایل درست است. |
 | `this panel runs without permission to replace its own binary, and the update helper is not installed on this server. …` (412) | پنل بدون دسترسی root اجرا می‌شود و این سرور هنوز `wui-update.path` ندارد؛ هر سروری که قبل از ۲.۳.۲ نصب شده. | دستوری را که پیام می‌دهد یک‌بار با root اجرا کنید: `bash <(curl -fsSL https://raw.githubusercontent.com/AbolfazlTafakori/w-ui/main/update.sh)`. |
 | `the update helper did not answer. Check it on the server: …` | نسخه برای سرویس کمکی گذاشته شد و ظرف دو دقیقه جوابی نیامد. | `systemctl status wui-update.path wui-update.service`؛ `journalctl -u wui-update -n 30`. |
 | `… is not newer than the installed …; nothing was installed` | سرویس کمکی نسخهٔ قدیمی‌تر را، حتی امضاشده، نصب نمی‌کند. | کاری لازم نیست؛ پنل نسخه‌اش را نگه می‌دارد. |
@@ -183,8 +184,8 @@ description: "هر پیامی که پنل، نصب‌کننده، اسکریپت
 | `… needs AmneziaWG, and this kernel has no …` | حالت مبهم‌سازی ماژول `amneziawg` یا `amneziawg-go` می‌خواهد. | نصب‌کننده را دوباره اجرا کنید (هر دو را نصب می‌کند)؛ یا وایرگارد ساده. |
 | `… already exists and belongs to another WireGuard …` / `… already exists and is not a tunnel this panel …` | اینترفیس کرنلی با این نام هست و مال ما نیست. | نام دیگر، یا اینترفیس سرگردان را حذف کنید (`ip link del`). |
 | `… did not come up within …` / `interface did not start` (log) | درایور نتوانست لینک را بالا بیاورد. | `error=` خط لاگ: معمولاً پورت، ماژول یا مجوز. |
-| `… still carries … interface(s); remove them first` | حذف نودی که هنوز تونل دارد. | اول تونل‌ها را حذف کنید. |
-| `… device(s) still use "…"; remove those clients first` | حذف اینترفیسی که مشتری دارد. | اول جابه‌جا یا حذفشان کنید. |
+| `… still carries … interface(s); remove the server with its tunnels and customers, which does it in one step` | حذف نودی که هنوز تونل دارد. | روی نود **حذف سرور** را بزنید، که مشتری‌ها و تونل‌هایش را در یک مرحله جابه‌جا یا حذف می‌کند (`POST /api/nodes/{id}/remove`). |
+| `… device(s) still use "…"; remove it with its customers, which moves or removes them in the same step` | حذف اینترفیسی که مشتری دارد. | **حذف تونل** را بزنید، که سرورهای دیگرِ مشتری‌ها را نگه می‌دارد و آنهایی را که فقط روی همین تونل‌اند جابه‌جا یا حذف می‌کند (`POST /api/interfaces/{id}/remove`). |
 
 ## هاست‌ها و گروه‌های هاست
 
@@ -255,6 +256,7 @@ description: "هر پیامی که پنل، نصب‌کننده، اسکریپت
 | پیام | معنی | چه کنید |
 |---|---|---|
 | `panel port … is out of range` |  | ۱ تا ۶۵۵۳۵. |
+| `owner port … is out of range` / `the owner's port must differ from the panel's port` | **پورت مالک**: پورتی فقط برای مالک. | ۱ تا ۶۵۵۳۵، و نه خودِ پورت پنل؛ ۰ خاموشش می‌کند. |
 | `listen IP "…" is not an address` |  |  |
 | `the URI path is one segment, like /panel/` | مسیر پایه وسطش اسلش دارد. | یک بخش. |
 | `session duration must be between 1 and … minutes` / `page size must be between 0 and 1000` |  |  |

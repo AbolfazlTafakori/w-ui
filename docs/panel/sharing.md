@@ -74,6 +74,16 @@ Releases before this one kept no history, but they logged every device they held
 
 Reading the log needs the panel's user to be allowed to read the system journal, which by default it is not. If it was not allowed, **History** says so and gives the command that allows it. Run the command, then press **Read the log again**. Reading it again never adds a record twice.
 
+Reading the old log, step by step:
+
+1. Open **History**. If the panel could not read the journal, it says so and shows the exact command to allow it.
+1. Run that command on the server, then press **Read the log again**.
+1. The page reports what it found: *N records were read back …*, or that the log held none, or, where there is no system log at all, that there is nothing to read.
+
+::: tip You can skip it
+Reading the old log is optional. It only backfills what happened before this release; everything from now on is recorded as it happens, with no setup.
+:::
+
 ## Behind a relay
 
 Nothing here depends on how traffic reaches the server: directly, through a forwarder on another machine, a tunnel endpoint, a load balancer, or a relay on the server itself. An address carrying five or more different customers at once is taken for a relay, and the port the relay gives each connection is used to tell its connections apart, so the report still sees separate devices. A household behind one router is two or three customers, not five, and is read as one address as before. There is nothing to configure.

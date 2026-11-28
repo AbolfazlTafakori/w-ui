@@ -117,6 +117,15 @@ In the panel, **Client Information** shows the same list: each user, the tunnels
 
 A user's link belongs to that user's files, not to a place in the list. A user taken off the plan, by lowering its users or deleting their files, takes their link with them, and a user added later gets a new one, never the old one. Deleting the customer removes every user's link with it.
 
+### Hand a shared plan's users their own links, step by step
+
+1. On **Clients**, open the customer and go to **Client Information**.
+1. Each user is a row with their tunnels, usage, last-online time, and their own link.
+1. Copy a user's link, or show its QR code, and send it to that one person. They add it to their app exactly as the customer would.
+1. If a user's link leaks, press **New link** on that row. Only that user's link changes; the customer's link and the other users' keep working.
+
+The first user is always **user 1**, whatever their file is named, so the file a customer had while on a plan of one stays user 1 when the plan grows. Links are issued the first time you open **Client Information** — you never have to ask for them.
+
 ## Always current
 
 Nothing is stored for the link. Every fetch renders the configurations from the records at that moment. Whatever changed in the panel, whether an endpoint or port, the DNS, a host added, a device renamed, an OpenVPN username or password, or a customer moved to another server, is in the next fetch. The answer is sent with `Cache-Control: no-store`, so nothing in between keeps an old copy.
@@ -140,5 +149,15 @@ The same token serves apps too. What the link answers depends on what asks:
 | `?format=wui` | W-UI's own profile, in JSON: every WireGuard file, and beside each the [stealth transport](/reference/stealth) of its tunnel, veil, anchor, drift, relay or bare, when it has one. For W-UI's own app; stock apps keep their `.conf`. |
 
 Any other format is refused with the list above. The page links to each device's file, and to each host's.
+
+## When a link will not work
+
+| What you see | Why, and the fix |
+|---|---|
+| The link does not open at all | **Subscription Service** is off, or its port is closed in the firewall. Turn the service on under *Settings → Subscription*, and open the port the link carries. In the panel the link's own card shows *The subscription service is switched off, so this link will not answer.* when the service is off. |
+| The app says the subscription is empty, or the update fails | A proxy app (v2rayNG and the like) asked for a customer none of whose files has a link form — all their tunnels are OpenVPN, L2TP, PPTP, IKEv2, OpenConnect or AmneziaWG. The panel answers with an error rather than an empty list, so the app keeps the servers it had instead of dropping them. Give that customer a WireGuard or Xray tunnel, or send the files from the browser page. |
+| The old link stopped working | Someone pressed **New keys and link** on the customer's row, or changed the **Subscription ID**: the old token is dead at once. Send the customer their current link. |
+| A device's copy button shows only dots | That is the masked **username**, **password** or **pre-shared key**. Press copy; the real value goes straight to the clipboard and is never written into the page. If copy is refused, the page's 30-minute token has expired — reload the page and try again. |
+| Links handed out before a move stopped working | After the port, certificate or path changes, add the old address under **Old addresses still answered** so the old links keep answering until every customer has moved. |
 
 Every WireGuard and AmneziaWG file is named as the apps take a tunnel's name: Latin letters, digits and `_ = + . -`, at most fifteen. A customer named in Persian gets files named after the tunnel, and a customer on several tunnels, or with several devices, gets each file named apart, so the second import is not refused as a tunnel that already exists.

@@ -18,8 +18,8 @@ A **port** is the number in the panel's address after the colon; the **URI path*
 
 1. Open **Settings → General**, type the new **Listen Port**, and press **Save**.
 2. Write down the new address: `https://` + your domain or IP + `:` + the port + the URI path.
-3. Press **Restart Panel** and confirm. The panel answers only at the new address from now on.
-4. If your server has a firewall, open the new port first; otherwise you lock yourself out. The `w-ui` menu on the server can always show the address and set the port.
+3. If your server has a firewall, open the new port first; otherwise you lock yourself out.
+4. Press **Restart Panel** and confirm. The panel answers only at the new address from now on. The `w-ui` menu on the server can always show the address and set the port.
 
 ## Saving and restarting
 
@@ -39,16 +39,16 @@ Before changing the port or the path, write down the new address. After the rest
 
 ### General
 
-| Setting | What it does | Limits |
-|---------|--------------|--------|
-| **Listen IP** | The address the panel listens on. Empty listens on all of them. | At restart. |
-| **Listen Domain** | The domain the panel answers to. Empty answers on every domain and IP. | At restart. |
-| **Listen Port** | The panel's port. Empty keeps the one it runs on. | 1 to 65535, and unused. At restart. |
-| **URI Path** | The secret path in the panel's address, such as `/AbCd…/`. | Starts and ends with `/`. At restart. |
-| **Session Duration** | How long a sign-in lasts, in minutes. | |
-| **Trusted proxy CIDRs** | The addresses allowed to tell the panel the real client address, host and scheme, through the `X-Forwarded-*` headers. Only for a reverse proxy in front of the panel. | Comma-separated. At restart. |
-| **Panel Outbound** | The [outbound](/panel/outbounds) the panel's own traffic leaves through: its checks, the Telegram bot, and talking to nodes. | Must exist. |
-| **Pagination Size** | Rows per page in the tables. | `0` shows everything. |
+| Setting | What it does | Default and limits |
+|---------|--------------|--------------------|
+| **Listen IP** | The address the panel listens on. Empty listens on all of them. | Empty. At restart. |
+| **Listen Domain** | The domain the panel answers to. Empty answers on every domain and IP. | Empty. At restart. |
+| **Listen Port** | The panel's port. Empty (0) keeps the one it runs on. | `0`–`65535`, `0` keeps the current one. At restart. |
+| **URI Path** | The secret path in the panel's address, such as `/AbCd…/`. | Starts and ends with `/`; a single segment. At restart. |
+| **Session Duration** | How long a sign-in lasts, in minutes. | `720` (12 hours). Range `1` to `525600` (a year). |
+| **Trusted proxy CIDRs** | The addresses allowed to tell the panel the real client address, host and scheme, through the `X-Forwarded-*` headers. Only for a reverse proxy in front of the panel. | Comma-separated CIDRs or addresses. At restart. |
+| **Panel Outbound** | The [outbound](/panel/outbounds) the panel's own traffic leaves through: its checks, the Telegram bot, and talking to nodes. | Empty (direct). Must exist. |
+| **Pagination Size** | Rows per page in the tables. | `25`. `0` shows everything; max `1000`. |
 | **Language** | The language the panel opens in: English, Persian (فارسی), Chinese (中文), Russian (Русский) or Turkish (Türkçe). The same menu is in the sidebar and the mobile drawer. | Saved to your account, so it follows you to another browser; a choice made on the sign-in screen is kept too. |
 
 ### Notifications
@@ -60,7 +60,7 @@ Before changing the port or the path, write down the new address. After the rest
 
 ### Certificates
 
-**Public Key Path** and **Private Key Path** are the certificate and key files the panel serves HTTPS with, as full paths starting with `/`. The installer fills them in. Empty serves plain HTTP. Applies at restart.
+**Public Key Path** and **Private Key Path** are the certificate and key files the panel serves HTTPS with, as full paths starting with `/`. The installer fills them in. Both must be set together; empty serves plain HTTP. Applies at restart.
 
 ### External Traffic
 
@@ -72,7 +72,7 @@ Before changing the port or the path, write down the new address. After the rest
 
 ### Customer defaults
 
-What the client form starts with for a new customer: **Default traffic allowance** (GB, `0` for unlimited), **Default duration** (days, `0` for no end date), **Default users**, **Default speed limit** (Mbit/s, `0` for unlimited) and **Default traffic reset** (never, daily, weekly or monthly).
+What the client form starts with for a new customer: **Default traffic allowance** (GB, `0` for unlimited), **Default duration** (days, `0` for no end date, up to 3650), **Default users** (1 to 64), **Default speed limit** (Mbit/s, `0` for unlimited) and **Default traffic reset** (never, daily, weekly or monthly).
 
 ## Authentication
 
@@ -82,7 +82,7 @@ To change your username or password, fill in **Current Username**, **Current Pas
 
 ### Two-factor authentication
 
-**Enable 2FA** opens a window. Scan the QR code with any authenticator app, or copy the key beside it, then type the code the app shows. From then on, signing in asks for the code as well. Turning it off asks for a code, or your password.
+**Enable 2FA** opens a window. Scan the QR code with any authenticator app, or copy the key beside it, then type the code the app shows. (The code is a standard 6-digit TOTP that changes every 30 seconds.) From then on, signing in asks for the code as well. Turning it off asks for a code, or your password.
 
 **Panel allowed to manage this one** is for a panel that is a [node](/panel/nodes). Paste the managing panel's authority here, and that panel must then present a client certificate as well as its token, so a token read out of a log or a backup is no longer enough. Empty accepts the token alone.
 
@@ -99,7 +99,7 @@ A token lets a program, such as a bot, a script or a managing panel, use the [AP
 | **Enable Telegram Bot** | Turns the bot on. |
 | **Telegram Token** | The bot's token from @BotFather. A saved token shows as configured; leave it as it is to keep it. |
 | **Admin Chat ID** | The Telegram user IDs of the administrators, comma-separated. Get yours from @userinfobot, or send `/id` to the bot. |
-| **Telegram Bot Language** | The language the bot speaks. |
+| **Telegram Bot Language** | The language the bot speaks (English or Persian). |
 | **Telegram API Server** | Another Telegram API server, for where api.telegram.org is blocked. Empty uses the default. |
 | **Send Test Message** | Sends one message to every admin chat, to prove the settings work. |
 
@@ -116,7 +116,7 @@ Under **Telegram Event Notifications**, tick what the bot tells the admins about
 | **Started or degraded** | The panel started, or part of it stopped working. |
 | **Backup taken** | A scheduled backup was made. |
 | Node **Down** / **Up** | A [node](/panel/nodes) stops or starts answering. |
-| **CPU high (%)**, **Memory high (%)** | The server goes over the percentage beside it. |
+| **CPU high (%)**, **Memory high (%)** | The server goes over the percentage beside it (default 80). |
 | **Login attempt** | Someone signed in, or failed to. |
 
 **Notification Time** is how often the periodic report is sent: hourly, daily, weekly, monthly, every *N* minutes or hours, or a crontab expression.
@@ -136,11 +136,11 @@ The same notices by mail, for an operator who does not use Telegram.
 | Setting | What it does |
 |---------|--------------|
 | **Enable Email Notifications** | Turns mail on. |
-| **SMTP Host**, **SMTP Port** | The mail server, such as `smtp.gmail.com` and `587`. |
+| **SMTP Host**, **SMTP Port** | The mail server, such as `smtp.gmail.com` and `587` (the default port). |
 | **SMTP Username**, **SMTP Password** | The mail account. |
 | **SMTP From Address**, **SMTP Sender Name** | Who the mail is from. An empty address uses the username. |
 | **Recipients** | Where it goes, comma-separated. |
-| **Encryption** | None, STARTTLS or TLS. |
+| **Encryption** | None, STARTTLS or TLS. The default is STARTTLS. |
 | **Send Test Email** | Sends one, to prove the settings work. |
 | **Email Event Notifications** | Which events are mailed; the same list as Telegram's. |
 
@@ -152,12 +152,12 @@ The same notices by mail, for an operator who does not use Telegram.
 |---------|--------------|
 | **Subscription Service** | Turns customers' subscription links on or off. When it is off, no link works and the panel shows none. |
 | **Listen IP**, **Listen Domain**, **Listen Port** | Where the subscription service listens. An empty Listen Port keeps it on the panel's own port and address. At restart. |
-| **URI Path** | The path links start with, such as `/subscribe/`. |
+| **URI Path** | The path links start with, such as `/subscribe/` (the default). |
 | **Reverse Proxy URI** | The full base of the link, such as `https://sub.example.com/path/`, when customers reach the service through a reverse proxy, or on another domain or port than the ones above. It is used for the link and the QR code the panel shows. |
 
 ### Information
 
-**Encode** returns the plain-text subscription as Base64, which some apps expect. **Update Intervals** tells customers' apps how often, in hours, to refresh the subscription.
+**Encode** returns the plain-text subscription as Base64, which some apps expect. **Update Intervals** tells customers' apps how often, in hours, to refresh the subscription (default 1).
 
 ### Profile
 
@@ -173,11 +173,11 @@ The look of the page a customer sees when they open their link in a browser. Eve
 
 ## Backups
 
-| Setting | What it does |
-|---------|--------------|
-| **Take a backup every** | Hours between scheduled backups; `0` turns them off. The schedule is read from the newest archive on disk, so a restart does not postpone it. |
-| **Keep** | How many archives to keep. Older ones are removed after each backup. |
-| **Backup password** | Every archive taken from then on is encrypted with it, the ones sent to Telegram included. At least 10 characters. **Stop encrypting** removes it. |
+| Setting | What it does | Default and limits |
+|---------|--------------|--------------------|
+| **Take a backup every** | Hours between scheduled backups; `0` turns them off. The schedule is read from the newest archive on disk, so a restart does not postpone it. | `24`. `0`–`720`. |
+| **Keep** | How many archives to keep. Older ones are removed after each backup. | `7`. `0`–`365`. |
+| **Backup password** | Every archive taken from then on is encrypted with it, the ones sent to Telegram included. **Stop encrypting** removes it. | At least 10 characters. |
 
 Below the settings is every archive on the server, marked *encrypted* where it is, with **Download**, **Restore** and **Delete**; **Back up now**; and **Upload an archive**, to restore one from your computer. An archive holds the database, every interface key and every customer credential, so treat one like a password file. See [Backup and restore](/operations/backup-restore).
 
@@ -187,7 +187,7 @@ The password is kept on this server and never inside a backup. An encrypted arch
 
 ## System
 
-What this panel is: **Version**, with what it was built from, the platform and the uptime; **Storage**, the database driver and how many interfaces, customers and devices it holds; **Listening on**, where the panel answers now; and **Database**, where it is kept.
+What this panel is: **Version**, with what it was built from, the platform and the uptime; **Storage**, the database driver and how many interfaces, customers and devices it holds; **Listening on**, where the panel answers now; and **Database**, where it is kept (by default `<data dir>/wui.db`).
 
 ## Engine
 
@@ -195,4 +195,12 @@ Whether enforcement is running here. **Data limits** is *active* when the kernel
 
 ## Logs
 
-The panel's last few hundred lines, from memory, filtered by level. It is the same as the **Logs** window on the [Overview](/panel/overview#the-log), which can also read the system journal.
+The panel's last 200 lines, from memory, filtered by level. It is the same as the **Logs** window on the [Overview](/panel/overview#the-log), which can also read the system journal.
+
+## What can go wrong
+
+- **You lock yourself out after changing the port or path.** Open the new port in the firewall before restarting. If you are locked out, the `w-ui` menu on the server shows the current address and can reset the port.
+- **The panel still serves plain HTTP.** Both **Public Key Path** and **Private Key Path** must be set and point at a readable certificate pair; otherwise it falls back to plain HTTP. Applies at restart.
+- **A Save is refused.** Common limits: Session Duration `1`–`525600` minutes, Pagination Size `0`–`1000`, URI Path must start and end with `/`, the Report address and Reverse Proxy URI must start with `http://` or `https://`, and the owner and subscription ports must differ from the panel port.
+- **A test message or email never arrives.** Use **Send Test Message** / **Send Test Email**; check the token or SMTP credentials, and for Telegram set an alternate **Telegram API Server** where api.telegram.org is blocked.
+- **An encrypted backup will not restore.** It restores only on a panel with the same **Backup password**; the password is never stored inside the archive.

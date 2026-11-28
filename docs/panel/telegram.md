@@ -18,6 +18,14 @@ The bot serves two audiences: **you**, who can look after customers and the serv
 
 Where api.telegram.org is blocked, set **Telegram API Server** to a server that relays it, or send the panel's own traffic out through a working hop with *Settings → General → Panel Outbound*.
 
+::: tip The token is stored, not shown again
+Once you save a token, the field no longer shows it: it reads *Configured; leave blank to keep current token.* Leave it blank to keep the one you have, or type a new token to replace it.
+:::
+
+::: warning If the bot does not answer
+Check three things: **Enable Telegram Bot** is on, the token is right, and your numeric ID is in **Admin Chat ID** (several IDs are comma-separated). Press **Send Test Message** to prove the bot reaches you; if the test fails where Telegram is blocked, set **Telegram API Server** or a **Panel Outbound**. The bot picks up a saved change within 15 seconds, with no restart.
+:::
+
 ## For the operator
 
 **Commands:**
