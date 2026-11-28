@@ -4,20 +4,22 @@ description: "How a W-UI release is made: main green first, a soak on dev-latest
 
 # Release checklist
 
+This page is the maintainer's list for making a W-UI release, in order: what must be written first, which CI jobs must be green, the soak on the `dev-latest` build, pushing the tag, and what to check once the release is out. The workflows are `.github/workflows/ci.yml` and `.github/workflows/release.yml`.
+
 A release reaches every server that presses **Update** in its panel, runs `w-ui update`, or installs fresh. Nothing on this list is optional.
 
 ## 1. Before anything is tagged
 
 - [ ] **CHANGELOG**: a `## [X.Y.Z] — YYYY-MM-DD` section with what changed, under *Added*, *Fixed*, *Changed*, *Deprecated*, *Removed* or *Updating*. The release workflow refuses a tag without one, and its text becomes the release notes. Anything an operator must do by hand (an update order, a node to update itself) goes under *Updating*, in plain words.
 - [ ] The compare link for `[X.Y.Z]` at the bottom of the CHANGELOG, and `[Unreleased]` moved on.
-- [ ] The version in `docs/reference/w-ui.md` and `docs/fa/reference/w-ui.md`.
+- [ ] The version shown in the menu banner in `docs/reference/w-ui.md` and `docs/fa/reference/w-ui.md`.
 - [ ] Docs, in English and Persian, for anything an operator sees; `docs/reference/errors.md` for any new message (a test checks every documented message exists in the source).
 - [ ] An API, setting, link or CLI change follows the [deprecation policy](./deprecation-policy).
 
 ## 2. main is green
 
 - [ ] The commit, and an empty `W-UI X.Y.Z` commit, are on `main` and pushed.
-- [ ] **Every CI job is green on that commit**: the frontend, Go (vet, staticcheck, govulncheck, `go test -race`), the installer, the clean installs on every distribution, the upgrade jobs (installer, the panel's button and the menu, from the previous release and from v1.1.0), the PostgreSQL upgrade from every earlier release, and the panel-and-node compatibility job.
+- [ ] **Every CI job is green on that commit**: the frontend (`npm run lint`, `npm test`, a build), Go (gofmt, vet, staticcheck, govulncheck, `scripts/coverage-floor.sh`, `go test -race -short`, the full `go test` against SQLite and PostgreSQL, and a cross-compile for amd64 and arm64), the installer (`bash -n`, `scripts/test-install-questions.sh`, `scripts/test-install-output.sh`, shellcheck), the clean installs on every distribution, the upgrade jobs (installer, the panel's button and the menu, from the previous release and from v1.1.0), the PostgreSQL upgrade from every earlier release, and the panel-and-node compatibility job.
 - [ ] A test that failed and was "fixed" by regenerating a golden file or a fixture is looked at again: the golden files (`internal/api/testdata/routes.golden`, `cmd/wui/testdata/contract/`) change only when the change is the point.
 
 ## 3. A soak on dev-latest
@@ -38,7 +40,7 @@ git tag -a vX.Y.Z -m "W-UI X.Y.Z"
 git push origin vX.Y.Z
 ```
 
-Only once step 2 is green. The release workflow checks it anyway: its first job waits for CI on `main` to finish for exactly the tagged commit, looking every 30 seconds for up to 30 minutes, and nothing is built unless it finished green. If it finished red, never ran, or was still going when the wait ran out, the release stops; once CI is green, re-run the workflow from the Actions tab. It also refuses to publish without the signing key.
+Only once step 2 is green. The release workflow checks it anyway: its first job waits for CI on `main` to finish for exactly the tagged commit, looking every 30 seconds for up to 30 minutes, and nothing is built unless it finished green. If it finished red, never ran, or was still going when the wait ran out, the release stops; once CI is green, re-run the workflow from the Actions tab. It then rebuilds the frontend from source, runs `go test ./...` again, builds both binaries with the public key built in, signs them, takes the release notes from the CHANGELOG section, and publishes. It refuses to publish without the signing key.
 
 - [ ] The release has eight files: `wui-linux-amd64` and `wui-linux-arm64`, a `.sig` beside each, `SHA256SUMS`, `install.sh`, `w-ui.sh`, `update.sh`.
 

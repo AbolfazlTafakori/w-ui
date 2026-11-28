@@ -4,7 +4,9 @@ description: "How W-UI is put together: the layers from the HTTP API down to the
 
 # Architecture
 
-W-UI is one Go binary. It keeps everything in one database, and a loop makes the kernel match it. This page is the map: where each thing lives, and the rules that keep it there. The rules are checked by `internal/archtest` on every `go test ./...`, so a change that breaks one fails in CI, not in review.
+This page is for developers. It describes how the W-UI code is organised: the layers from the HTTP API down to the Linux kernel, which package owns which rule, and the architecture rules the test suite enforces on every change.
+
+W-UI is one Go binary. It keeps everything in one database, and a loop makes the kernel match it. This page is the map: where each thing lives, and the rules that keep it there. The rules are checked by `internal/archtest/arch_test.go` on every `go test ./...`, so a change that breaks one fails in CI, not in review.
 
 ## The layers
 
@@ -31,7 +33,7 @@ Each layer uses only the ones below it.
  ─────────────────────────────────────────────────────────────────────────────────
  Small pieces      fault, listfield, tunnelport, idset, optional, membership,
                    keyfile, wgkey, totp, certfile, each protocol's conf package,
-                   devguide
+                   devguide, handover (a node handing its own customers over)
 ```
 
 The **root agent** (`l2tpagent`, the `wui-l2tp` service) runs apart from the panel, as root, because pppd, strongSwan and ocserv need root. The panel never does. They talk through files in the data directory: the panel writes what each tunnel should be, the agent writes back a report, every second. `agentkit` is the panel's side of that.
@@ -53,14 +55,14 @@ The **root agent** (`l2tpagent`, the `wui-l2tp` service) runs apart from the pan
 | Only `cmd/wui` writes another package's variable | A plain setting (where files go) is set once, at start, before anything reads it. |
 | No tunnel driver imports another | What drivers share is in `backend/agentkit`, so changing one protocol cannot break another. |
 | `api` does not query the database | See above: handlers ask the services. |
-| `egress`, `fault`, `listfield`, `tunnelport`, `backend`, `idset`, `optional`, `membership`, `endpoints` and `panelconf` import none of `service`, `operators` or `fleet` | The domains are built on them, not the other way. |
+| `egress`, `fault`, `listfield`, `tunnelport`, `backend`, `idset`, `optional`, `membership`, `endpoints`, `panelconf` and `handover` import none of `service`, `operators` or `fleet` | The domains are built on them, not the other way. |
 | `service`, `operators` and `fleet` do not import each other | They are siblings. What one needs of another is a small interface it declares (`operators.Customers`, which `service.Clients` answers) or a package below them all (`membership`, whose functions take the caller's transaction, so a reseller's customers are handed over in the same transaction that deletes the reseller). |
 | `service` and `egress` do not import `oversight` | What reports on the panel reads it; it is never called back. |
-| No database error is discarded | `_ = db.Find(&x).Error` builds an answer out of nothing when the database is busy. |
+| No database error is discarded (`TestNoDatabaseErrorIsIgnored`) | `_ = db.Find(&x).Error` builds an answer out of nothing when the database is busy. |
 
 ## What is still one package, and why
 
-`service` is still the customers, the tunnels, the subscriptions, the groups, the engine page and the 3x-ui and Pasarguard side, about 10,500 lines. The customers and the tunnels are the next to part, and they do not part by moving files:
+`service` is still the customers, the tunnels, the subscriptions, the groups, the engine page and the 3x-ui and Pasarguard side, about 16,000 lines without its tests. The customers and the tunnels are the next to part, and they do not part by moving files:
 
 - The customers' side drives the tunnels' service itself in one place (`Interfaces`, `CreateInterfaceInput`), and answers with the tunnels' own failures (`ErrPoolExhausted`, `ErrDeviceLimit`) and their AmneziaWG preset.
 - The tunnels' side reads who is online (`onlineWithin`) and the customers' file usage.
@@ -84,4 +86,18 @@ Parting them means a small interface each way and the 3x-ui code split in two, o
 - **A new column**: on the model, with a JSON tag only if the API should show it, then `go test ./internal/database/model -update` and a look at the diff.
 - **Changing old data**: a new numbered migration at the end of the list, written so that running it twice changes nothing.
 
-Coverage of the packages that guard sign-in, reseller isolation, backups and billing has a floor (`scripts/coverage-floor.sh`); CI fails below it.
+## Coverage floors
+
+Coverage of the packages that guard sign-in, reseller isolation, backups and billing has a floor in `scripts/coverage-floor.sh`; CI fails below it.
+
+| Package | Floor | Guards |
+|---|---|---|
+| `internal/radiusd` | 85% | who an IKEv2 or OpenConnect sign-in lets in |
+| `internal/scope` | 80% | a reseller sees their own customers only |
+| `internal/keyfile` | 60% | the session key and the backup password |
+| `internal/backup` | 70% | sealed archives and restores |
+| `internal/database` | 50% | migrations and the portable dump |
+| `internal/backend/agentkit` | 50% | the panel's side of the root agent |
+| `internal/listfield` | 95% | a list (tags, domains, addresses) stored in one field |
+
+Raising a floor after adding tests is welcome; lowering one is a decision for review.

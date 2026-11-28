@@ -2,6 +2,26 @@
 description: "The stealth transports: veil, WireGuard in UDP packets that look like random bytes; drift, WireGuard as WebSocket behind a web server or a CDN; relay, the same as HTTP requests for a CDN without WebSocket; anchor, the same with the gateway as the web server itself; and bare, the same over plain HTTP where TLS itself is cut; the keys, the packets, the server's rules, and what a client must do."
 ---
 
+# Stealth transports
+
+This page is the exact specification of W-UI's seven stealth transports: what each one looks like on the network, how the panel sets it up, the keys and packet formats, what the server does with every datagram or request, and what a client must do to speak it. It is written so that someone can build a compatible client from it alone.
+
+## In plain words
+
+Some networks block VPNs by recognising them. WireGuard, for example, has a handshake with fixed sizes and fixed first bytes, so a censor's equipment can spot it and drop it. A **transport** is the wrapping a tunnel's traffic travels in on its way across the network. A **stealth transport** wraps WireGuard so the traffic looks like something else, or like nothing at all, while WireGuard inside stays unchanged and keeps its own encryption. A **CDN** (content delivery network, such as Cloudflare) is a large network of web servers that sits in front of websites; traffic sent through one looks like ordinary visits to a website.
+
+| Transport | Looks like | Use it when |
+|---|---|---|
+| **veil** | UDP packets of random bytes, with no fixed size or rhythm. | UDP works but WireGuard itself is blocked. |
+| **drift** | WebSocket behind a web server or a CDN. | Only web traffic gets through, and a CDN that carries WebSocket is available. |
+| **relay** | Ordinary HTTP requests through a CDN, without WebSocket. | The CDN does not carry WebSocket. |
+| **mold** | relay, with the shape of each request chosen by you. | A fixed request form is itself being recognised. |
+| **anchor** | A website on a port of its own, the gateway ending TLS itself; visitors see your own site. | There is no CDN or web server in front; no domain is needed. |
+| **bare** | WebSocket over plain HTTP, through your own web server. | TLS itself is what gets connections cut. The weakest: a last resort. |
+| **mirror** | A real website's TLS, borrowed: probes see that site. | You want the server to look exactly like a well-known site. |
+
+Each transport has its own part below. Every part begins with what you set in the panel (**On the panel**), then gives the profile a client receives, then the protocol in full.
+
 # Stealth transport: veil
 
 veil carries a WireGuard tunnel over UDP in packets that have nothing the network can name: no fixed byte, no fixed size, no fixed rhythm. A server answers nobody who does not hold a device's secret, so a probe learns nothing, not even that something is listening.

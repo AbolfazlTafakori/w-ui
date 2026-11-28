@@ -4,7 +4,21 @@ description: "The page a customer sees when they open their subscription link in
 
 # Subscription page
 
-This is the page a customer sees when they open their subscription link in a browser. It is rendered on the server, so it works without JavaScript and loads fast on a bad connection.
+This page covers the **subscription link** and the page behind it: what a customer sees, how sign-ins are protected, the twenty-one templates, the settings that shape the link, each user's own link, and the formats apps receive.
+
+A **subscription link** is one web address per customer, such as `https://vpn.example.com/subscribe/abc123…`. Opened in a browser it shows the customer's usage and every file they need. Added to a VPN app that reads subscriptions, it lets the app fetch the files itself and fetch them again when anything changes, so you never have to resend a file.
+
+The page is rendered on the server, so it works without JavaScript and loads fast on a bad connection.
+
+## Give a customer their link, step by step
+
+1. On **Clients**, press **QR Code** on the customer's row. The subscription link is first in the window.
+1. Copy the link and send it, or let the customer scan its QR code.
+1. The customer opens it in a browser, picks their device in the setup card, and follows the steps there; or pastes the link into an app such as v2rayNG or Hiddify.
+
+::: tip If the link does not open
+Check that **Subscription Service** is on under *Settings → Subscription*, and that the port in the link is open in the server's firewall.
+:::
 
 ## What is on it
 
@@ -63,6 +77,27 @@ Settings → Subscription → **Template** picks one of twenty-one looks. **Prev
 While it is open, the page refreshes itself every few seconds: usage, remaining data, the bar and the rings, downloaded and uploaded, last online, and the dot in the header. The dot reads **Online** while a device has a fresh handshake, **Idle** when the plan is active but nothing is connected, and **Off** when the plan is not active.
 
 Every look keeps the same content and the same controls: the theme toggle, the language, and the download and copy buttons. Only the dress changes.
+
+## The settings
+
+Under *Settings → Subscription*:
+
+| Setting | What it does |
+|---|---|
+| **Subscription Service** | Switches the whole service on or off. Off, no link answers. |
+| **Listen IP** | The address the service listens on. Blank listens on all. |
+| **Listen Port** | A port of its own for the service, which must be unused. |
+| **Certificate file** / **Private key file** | The certificate served on that port, as paths beginning with `/`. Empty uses the panel's own certificate. |
+| **URI Path** | The path in the link; it begins and ends with `/`. Choose your own: a path anybody could guess is a path somebody will. |
+| **Listen Domain** | The one host name the service answers to; see [below](#the-link). |
+| **Reverse Proxy URI** | The full base address, `scheme://domain[:port]/path/`, used for the link and QR code when the service is reached through a proxy or another domain or port. |
+| **Old addresses still answered** | When the port, certificate or path changes, the old address is added here and keeps answering, so links already handed out keep working. Remove one once no customer uses it. |
+| **Encode** | Text subscriptions are returned in Base64. Files are not affected. |
+| **Update Intervals** | How often, in hours, the customer's app is told to fetch again. |
+| **Subscription Title**, **Support URL**, **Profile URL**, **Announce** | What the VPN app shows: a title, a support link, a link to your site, and an announcement. Each may carry the tokens `{{EMAIL}}`, `{{ID}}`, `{{SHORT_ID}}`, `{{SUB_ID}}` and `{{TELEGRAM_ID}}`, filled in per customer. |
+| **Template** and **Preview** | The look of the page; see [Templates](#templates). |
+
+The full settings page is described on [Settings](/panel/settings).
 
 ## The link
 

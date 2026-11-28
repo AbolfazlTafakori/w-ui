@@ -4,7 +4,22 @@ description: "The first page after sign-in: how the customers are doing, how loa
 
 # Overview
 
-The first page after sign-in. It answers two questions, in this order: does anything need doing for the customers today, and how is the server doing. It refreshes every 3 seconds from one request, so every number on it is from the same moment.
+This page covers **Overview**, the first page you see after signing in. It tells you, at a glance, whether any customer needs attention today and how healthy the server is, and it holds the buttons that act on the whole server: restart or stop every tunnel, update the panel, look back at the server's history, read the log, and take or restore a backup.
+
+The page refreshes every 3 seconds from one request, so every number on it is from the same moment.
+
+::: tip A few words first
+- A **tunnel** is the encrypted connection between a customer's device and this server. Each tunnel type (WireGuard, OpenVPN, L2TP/IPsec, IKEv2, OpenConnect, PPTP) runs on an **interface**: one listener on one **port**, the numbered door on the server that the customer's app knocks on.
+- A **customer** (also called a client) is one person or account you sell to; see [Clients](/panel/clients).
+- An **allowance** is how much traffic a plan may use; the **end date** is when it stops.
+:::
+
+## A daily check, step by step
+
+1. Look at the three action tiles, **Depleting**, **Out of data** and **Expired**. If any is above zero, click it: the Clients page opens filtered to exactly those customers, ready to renew or top up.
+1. Glance at **● Tunnels**. A red dot means an interface is not carrying traffic; open [Interfaces](/panel/interfaces) to see which.
+1. Check the four vitals. CPU or RAM pinned near the top for long periods means the server is too small for its load.
+1. If a version button or **Update** shows, read the [update](#updating) section before installing.
 
 ## The action bar
 
@@ -24,6 +39,10 @@ At the start of the bar is what this server is running; at the end are the butto
 | **Settings** | Opens the [settings](/panel/settings). |
 
 On a narrow screen the buttons show only their icons.
+
+::: warning Stop is not a pause for one customer
+**Stop** disconnects everyone on this server and the tunnels stay off until you press **Start**, even across a reboot. To stop one customer, switch them off on the [Clients](/panel/clients) page instead.
+:::
 
 ## Customer tiles
 
@@ -63,6 +82,12 @@ Below them:
 A short table of the interfaces on this server: the name, protocol, endpoint and port, the mode (Standard or AmneziaWG), the subnet, and the **Address pool**, how many addresses are handed out of how many there are, with a bar. Above it are the totals and the active customers out of all. With no interface yet, the table offers a link to create one.
 
 ## Updating
+
+### Install an update
+
+1. Click the version, or **Update** when it shows.
+1. Read the version running and the newest one published.
+1. Press **Install and restart** and wait. The page reloads by itself on the new version.
 
 The update window shows the version running and the newest one published.
 
@@ -108,6 +133,22 @@ Reading is not logged, since opening a list is not an event. Nor is the traffic 
 
 ## Backup and restore
 
+A **backup** is one archive file holding the panel's whole database: every interface with its keys, every customer, every operator and the settings. With it you can rebuild the panel on a new server.
+
+### Take a backup
+
+1. Press **Backup & Restore** in the action bar.
+1. Press **Download backup**. A fresh archive is made and saved to your device.
+1. Keep it somewhere other than the server. It contains every key, so treat it like a password.
+
+### Restore a backup
+
+1. Press **Backup & Restore**, then **Choose a file**, and pick the archive.
+1. Read what the window says will happen, and decide on **Keep this server's addresses** (below).
+1. Confirm. The upload shows its progress, the panel restarts, and the page reloads by itself.
+1. Sign in again with the administrator account **from the archive**.
+
+
 | Line | What it does |
 |------|--------------|
 | **Download backup** | Takes a fresh archive of everything on this server, the database with every interface's keys and every customer, and saves it to your device. |
@@ -117,5 +158,9 @@ Reading is not logged, since opening a list is not an event. Nor is the traffic 
 Restoring replaces everything on this panel with the archive's contents and restarts it. The customers, keys and administrators come from the archive, so afterwards you sign in with the archive's administrator. How this panel is reached, its port, URL path and certificate, stays this server's. What is here now is saved first, so a restore can be undone from the list of backups.
 
 **Keep this server's addresses:** the archive names the server it was taken on. Leave this on when moving to a new server, so customers' configurations point here. Turn it off to make one server an exact copy of another.
+
+::: danger A restore replaces everything
+Every customer, key and operator on this panel is replaced by the archive's. What was here is saved first, so it can be brought back from *Settings → Backups*, but customers created after that archive was taken are not in it.
+:::
 
 The upload shows its progress, and the page reloads by itself once the panel is back with the restored data. See [Backup and restore](/operations/backup-restore).

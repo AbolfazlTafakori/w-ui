@@ -4,7 +4,16 @@ description: "Selling the panel on. A reseller signs in with their own username 
 
 # Resellers
 
-**Resellers** is in the main menu, and only the owner sees it.
+This page covers selling the panel on: the three roles (owner, admin, reseller), adding and editing an admin or a reseller field by field, how their users are counted, sales rules, the **Capacity & balance** page, what happens when one is switched off or runs out, acting on many at once, and removing one.
+
+**Resellers** is in the main menu for the owner, and for an admin who has been given that page. **Admins** is the owner's alone.
+
+::: tip Terms used on this page
+- The **owner** is the panel's first administrator, the one made at install.
+- An **operator** is anyone who signs in to sell: the owner, an admin or a reseller.
+- A **ceiling** is what an operator may sell in all: how many users, how much traffic between their customers, and until when.
+- A **user** is one person on a customer's plan; a three-user plan counts as three users against a ceiling.
+:::
 
 A panel with more capacity than customers gets sold on, and a reseller is how. The person you sell to signs in here with their own username and password, manages their own customers, and never reaches the machine underneath.
 
@@ -52,13 +61,50 @@ The dialog has three tabs. **Account** holds who they are and their ceiling; **A
 - **Group:** what their customers are filed under on your own customer list, so you can see whose they are. It defaults to `reseller:<username>`; type a name to use another, or pick an existing group of yours. The reseller never sees it. Two resellers cannot share one, since the list could then no longer tell them apart.
 - **Servers:** the tunnels they may put a customer on. Their own customer form offers exactly these, nothing more and nothing missing. Choose nothing and they cannot sell at all. A node reserved for one reseller, through the node's `ownerId` in the API, carries nobody else's customers.
 
-The presets fill in a typical reseller plan in one click.
+The presets fill in a typical reseller plan in one click: 30 days · 500 GB · 20 users, 30 days · 1 TB · 50 users, or 90 days · 3 TB · 100 users. Each also switches **On hold** on, so the term starts at their first sign-in.
+
+The fields' own rules:
+
+| Field | Rule |
+|---|---|
+| **Username** | 3 to 64 letters, digits, and `- _ .` only. |
+| **Password** | At least 8 characters. On an edit, empty keeps the current one; a new password signs them out everywhere. |
+| **Term** (with **On hold**) | 1 to 3650 days. |
+| **Until** | Empty means the account never ends. A new reseller is offered a month from today. |
+| **Enabled** | Off stops every customer they hold at once; see [Switching one off](#switching-one-off). |
+| **Note** | Free text for yourself. |
+
+The owner also sees **Role**, to make the account a *Reseller* or a *Panel administrator*. An admin creating accounts of their own always creates resellers.
+
+### How users count
+
+The owner chooses, for an admin and for a reseller directly under the owner, **How users count**:
+
+| Mode | What it means |
+|---|---|
+| **Seats at once** (the default) | A ceiling on users served at once. A customer that ends or is removed frees its users; renewing a live one costs nothing. |
+| **Units spent** | Each sale and each renewal spends one unit per user. Spent units never come back, whatever happens to the customer. |
+
+A reseller under an admin counts the way their admin does. When an admin gives a reseller users, those come out of the admin's own free users, and the form says so: *This takes N from your own capacity.*
+
+### API tokens
+
+For an admin, the owner also sets **API tokens**: how many [API tokens](/reference/api) the admin may issue, for themselves and their resellers. Each token issued spends one; revoking it gives nothing back. A reseller's tokens are issued by their admin.
+
+### Add a reseller, step by step
+
+1. Open **Resellers** and press **Add reseller**.
+1. Keep the drawn **Username** and **Password**, or type your own.
+1. Pick a preset, or set **Users**, **Traffic** and **Until** (or **On hold** with a **Term**).
+1. On **Access**, choose the **Servers** they may sell. With none, they cannot sell at all, and the form warns: *No server chosen: they will not be able to sell anything.*
+1. Optionally set **Sales rules**.
+1. Press **Create**, then **Copy sign-in details** and send them to the reseller.
 
 For an **admin**, the **Access** tab also has:
 
 - **See every customer:** off, they see only their own customers and those of the resellers they created, never another admin's. On, every customer on the panel.
 - **Sell every server:** off, they sell only the servers chosen above, as a reseller does, and the backend refuses any other. On, any server.
-- **Pages:** which of *Customers*, *Groups* and *Resellers* they may open. An unchecked page is hidden and refused by the backend. Settings, routing, the engine and the Admins page are never an admin's.
+- **Pages:** which of *Customers*, *Groups*, *Resellers*, *Sharing* and *Activity* they may open. A new admin starts with Customers, Groups and Resellers ticked. An unchecked page is hidden and refused by the backend. *Sharing* shows their own customers' devices seen from several places, by network, never the address in full; *Activity* shows what they and their resellers changed, the action and how it ended, never what was sent. Settings, routing, the engine and the Admins page are never an admin's.
 
 Changing the group later moves all their existing customers to the new name.
 
@@ -73,9 +119,22 @@ The **Sales rules** tab limits what one sale may give a customer. A box left emp
 
 Only what an admin or reseller asks for is held to these rules. What the owner does, and what the panel does on its own, is not.
 
+## Capacity & balance
+
+**Capacity & balance** is in the menu of every admin and reseller with a ceiling. Its cards show:
+
+- **Users:** *N of M users* in use with **Seats at once**, or *N units left* with **Units spent**, and how many were handed down to their resellers.
+- **API tokens:** *N of M tokens* issued.
+
 ### Capacity history
 
-Every customer made, extended, ended, removed or moved pays or gives back users through one ledger, in the same step as the change, so no path makes or revives a customer without paying. Each operator sees their own entries under **Capacity & balance → History**, with the reason for each, such as *New credentials*, *Customer received* or *Customer moved away*.
+Every customer made, extended, ended, removed or moved pays or gives back users through one ledger, in the same step as the change, so no path makes or revives a customer without paying, and two requests at once can never pass a ceiling. Below the cards, **History** lists every entry, newest first, filtered by **All**, **Users** or **Tokens**, 100 at a time with **Older** for more. Each row has the time, the account, **What** happened, the **Units** (+ for what came in, − for what went out), **For** which customer or token, and who did it, or **The panel** for what it did on its own.
+
+The reasons: *Customer made*, *Renewed*, *Users added*, *Users removed*, *Customer removed*, *Ended*, *Back on*, *New credentials*, *Customer received*, *Customer moved away*, *Added from above*, *Taken from above*, *Handed to a reseller*, *Received from above*, *Back from a reseller*, *Taken back from above*, *Token issued*, *Mode changed* and *Carried over on upgrade*.
+
+When a sale is refused for want of users, the panel says how many it needs: *This needs N at once, and F of your T users are free. Remove a customer or let one end, or ask for more.* with seats, or *This needs N units and you have L left. Ask whoever is above you for more.* with units.
+
+Lowering an operator's ceiling below what they use cuts nobody off; nothing new is let in until enough is free again.
 
 ## What the reseller sees
 

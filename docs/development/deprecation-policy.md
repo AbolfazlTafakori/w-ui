@@ -4,6 +4,8 @@ description: "What W-UI promises not to break, and how anything that has to go i
 
 # Deprecation policy
 
+This page says what W-UI promises not to break between releases (the API, subscription links, settings, the database, backups, the commands, files on disk and the node protocol), which tests hold each promise, and the steps anything must go through before it is removed.
+
 Thousands of servers update unattended, with scripts, client apps and other panels depending on what they do today. What follows is what they may rely on.
 
 ## What is covered
@@ -23,7 +25,7 @@ Thousands of servers update unattended, with scripts, client apps and other pane
 
 1. **Additive by default.** A new field, endpoint, setting, flag or file is added beside the old ones. Nothing an earlier release wrote or answered is renamed.
 2. **Nothing is removed in a patch or minor release** without the steps below. A removal in a major release (3.0) still follows them.
-3. **Deprecate first, in writing.** The CHANGELOG gets a *Deprecated* entry saying what replaces it; the docs mark it; the panel logs a warning each time it is used (an API answer also carries a `Deprecation: true` header).
+3. **Deprecate first, in writing.** The CHANGELOG gets a *Deprecated* entry saying what replaces it; the docs mark it; the panel logs a warning each time it is used, and a deprecated API endpoint answers with a `Deprecation: true` header. Nothing is deprecated today, so no such warning or header exists yet.
 4. **Keep it working for at least two minor releases and 90 days**, whichever is longer, after the release that deprecated it.
 5. **Remove it with a *Removed* entry** and what to do instead, under *Updating* if an operator must act.
 

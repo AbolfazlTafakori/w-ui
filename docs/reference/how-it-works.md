@@ -4,6 +4,12 @@ description: "Why a quota enforced by the kernel overshoots by one packet where 
 
 # How enforcement works
 
+This page explains how W-UI holds customers to what they bought: why its traffic limits are exact, how the panel keeps the server's state equal to its database every two seconds, which program runs each protocol, and how it shares a server with other software without disturbing it.
+
+## In plain words
+
+**Enforcement** means making a rule actually happen: a customer who bought 10 GB gets 10 GB and no more, and a customer whose plan has expired cannot connect. The **kernel** is the core of the Linux operating system; every packet the server sends or receives passes through it. **nftables** is the kernel's firewall, the part that decides what to do with each packet. W-UI writes each customer's limit into nftables, so the kernel itself stops the traffic at the limit, at the exact packet, without waiting for the panel to notice.
+
 ## The difference from a polling panel
 
 Most panels poll a byte counter every couple of seconds and disable the customer once the number crosses their quota. Between two polls the customer keeps transferring at full speed. On a 100 Mbit link that is roughly 25 MB of overshoot; on a gigabit link, 250 MB. If you sell a 1 GB plan, a fast customer silently gets 1.25 GB.

@@ -4,6 +4,10 @@ description: "The Telegram bot, and the same bot on Bale: the operator manages c
 
 # Telegram bot
 
+This page covers the Telegram bot and its twin on Bale: setting each up, every command and button for you as the operator, what customers can ask it, the notices it sends, and the automatic backup.
+
+A **bot** is an automated account in a messenger that answers messages. You create one with @BotFather, which gives you a **token**: a long secret string that lets the panel speak as that bot. Keep the token private; anyone holding it controls the bot.
+
 The bot serves two audiences: **you**, who can look after customers and the server from the chat, and **your customers**, who can ask it for their usage and their links. It also sends the panel's notices and, if you want, its backups.
 
 ## Setting it up
@@ -30,11 +34,15 @@ Where api.telegram.org is blocked, set **Telegram API Server** to a server that 
 
 **The menu:** 📊 Sorted traffic report · 🖥 Server usage · ♻️ Reset all traffic (asks first) · 💾 DB backup (the archive, as a file) · 🚫 Sign-in failures · 📥 Interfaces · ⏳ Running out · 📖 Commands · 🟢 Online · 👥 All customers · ➕ Add customer · 🔗 Subscription / 📄 Config files / 🔲 QR codes.
 
-**A customer's card** shows their plan and usage, with buttons: 🔄 Refresh · 📋 Device log · ♻️ Reset traffic · 📶 Traffic limit · 📅 Expiry · 📱 Users · 👤 Telegram id · 🔁 Enable / disable · and their links. Numbers are picked from a row of common values, or typed with ✏️ Custom. Changes go through the same checks as the panel's.
+**➕ Add customer** asks for a name and creates the customer at once, on every enabled interface, with the allowance, length and users from the defaults under *Settings*; then it shows their card.
+
+**🔗 Subscription**, **📄 Config files** and **🔲 QR codes** ask for a customer's name and send that customer's link, files or QR codes.
+
+**A customer's card** shows their plan and usage, with buttons: 🔄 Refresh · 📋 Device log · ♻️ Reset traffic · 📶 Traffic limit · 📅 Expiry · 📱 Users · 👤 Telegram id · 🔁 Enable / disable · and their links. Numbers are picked from a row of common values, or typed with ✏️ Custom: traffic limit in GB from 0, 5, 10, 20, 30, 50, 100, 200, 500 or 1000 (0 is unlimited); expiry in days from now from 0, 7, 10, 14, 20, 30, 60, 90, 180 or 365 (0 never expires); users from 1, 2, 3, 4, 5, 6, 8 or 10. Changes go through the same checks as the panel's.
 
 ## For customers
 
-A customer whose **Telegram ID** is set on their plan (*Clients → ✎ → Telegram ID*) can use the bot themselves. 📊 My usage shows what is used and left, and when the plan ends. 🔗 Subscription, 📄 Config files and 🔲 QR codes send their link and files. `/usage <name>` does the same as My usage. Anyone else gets a polite refusal. A customer can learn their ID with `/id`.
+A customer whose **Telegram ID** is set on their plan (*Clients → ✎ → Telegram ID*) can use the bot themselves. Their menu has 📊 My usage, 📖 Commands, 🔗 Subscription, 📄 Config files and 🔲 QR codes. 📊 My usage shows what is used and left, and when the plan ends. 🔗 Subscription, 📄 Config files and 🔲 QR codes send their link and files. `/usage <name>` does the same as My usage. Anyone else gets a polite refusal. A customer can learn their ID with `/id`.
 
 ## Notices
 

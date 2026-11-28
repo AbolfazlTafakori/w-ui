@@ -6,7 +6,30 @@ description: "Customers. One client is one plan, an allowance, a time and a numb
 
 A client is one customer and the plan they bought: how much traffic, for how long, for how many users, on which interfaces. Each user of a plan gets a file of their own, with its own key and address on every interface the customer is on, and each file works on one device at a time.
 
+This page covers everything on **Clients**: the summary and filters, every column of the table, every action on one customer and on many, each field of the client form tab by tab, handing customers to another operator, the customer's own page with its device grid, and how plans end, renew and limit their devices.
+
 The page refreshes itself every 3 seconds, and pauses while a form, a QR window or a confirmation is open.
+
+::: tip Terms used on this page
+- A **plan** is what the customer bought: an allowance of traffic, a length of time, and a number of users.
+- A **user** is one person on the plan. Each user gets their own **file**: a configuration that an app (WireGuard, OpenVPN and so on) imports to connect.
+- A **subscription link** is one web address per customer. Opened in a browser it shows their usage and files; added to an app it keeps the files up to date by itself. See [Subscription page](/panel/subscription).
+- An **interface** (shown as a *server* in the form) is one tunnel listener on this server or a node; see [Interfaces](/panel/interfaces).
+:::
+
+## Your first customer, step by step
+
+1. Make sure at least one interface exists. Until one does, **Add Clients** is greyed out.
+1. Press **Add Clients**. The form opens on **Basics**.
+1. Type a **Name**, or press ↻ for a random one.
+1. Pick a preset, such as **30GB · 30d · 1**, or fill in **Data allowance**, **Users** and **Valid for** yourself.
+1. Under **Servers this customer can use**, pick the interfaces they may connect to.
+1. Press the save button at the foot of the form.
+1. On the new row, press **QR Code** and send the customer the subscription link, or let them scan the QR code with their app.
+
+::: tip Defaults
+A new customer's form starts from the defaults set under *Settings*: data allowance, length, users, speed limit and renewal. Set them once and every new customer starts from your usual plan. Editing an existing customer never applies them.
+:::
 
 ## For a reseller: Your account
 
@@ -164,7 +187,18 @@ A reseller's selection reaches only their own customers.
 
 ## The client form
 
-**Add Clients** and ✎ open the same form, in three tabs. A value the server refuses is shown under its field, and the form switches to the tab that field is on. The **?** beside a label explains it on hover.
+**Add Clients** and ✎ open the same form, titled **Add client** or **Edit client**. It has three tabs, **Basics**, **Credentials** and **Links**, and for the owner and an admin a fourth, **Transfer**. A value the server refuses is shown under its field, and the form switches to the tab that field is on. The **?** beside a label explains it on hover.
+
+The form checks a few things itself before sending anything:
+
+| Message | Why |
+|---|---|
+| *Give the customer a name.* | **Name** is empty. |
+| *Choose at least one server.* | No interface is picked. |
+| *A plan on hold needs a number of days.* | **On hold** is on but the length is empty or 0. |
+| *8 to 64 characters: letters, digits, - and _.* | The **Subscription ID** is malformed. |
+
+For an operator with a user ceiling, a line beside the save button says what saving costs before you press it: *This takes N of your users.* with **Seats at once**, or *This spends N units.* with **Units spent**; see [Resellers](/panel/operators#how-users-count).
 
 ### Basics
 
@@ -175,8 +209,8 @@ For a new customer, **Presets** fill in the plan in one click: 30 GB · 30 days 
 | **Name** * | The customer's name; ↻ draws a random one. Their files are named after it. | Up to 64 characters in the form, no line breaks. Names need not be unique, but importing goes by name. |
 | **Data allowance** | Traffic for the whole plan, across every interface, in MB, GB or TB. | Empty or 0 is unlimited, on an edit too: clearing it removes the limit. |
 | **Users** | How many people the plan is for. Each gets a file of their own, and each file works on one device at a time. Raising it issues the missing files at once; lowering it removes the newest, so the oldest keeps working. | 0 to 50. Empty or 0 is one file with no device limit. A [reseller](/panel/operators) with a user limit must give 1 or more. |
-| **Valid for** | How long the plan runs from now, in hours, days or months. | Empty or 0 never expires, on an edit too. Saving a value starts the countdown again from now. |
-| **On hold** | The plan waits until the customer first connects, then runs for its length. The field above becomes **Expire days**: how long it runs once started. | A plan that waits needs a length. |
+| **Valid for** | How long the plan runs from now, in hours, days or months. On an edit the box shows the time left, and the hint under the tab reads *Counted from now, so saving restarts the countdown.* | Empty or 0 never expires, on an edit too. Saving a value starts the countdown again from now. |
+| **On hold** (*Start when they first connect*) | The plan waits until the customer first connects, then runs for its length. The field above becomes **Expire days**: how long it runs once started. | A plan that waits needs a length. |
 | **Speed limit** | A cap on the customer's download speed, in Mbit/s. Upload is not limited. | 0 is no limit. |
 | **Renews** | Never, Daily, Weekly or Monthly. A plan that renews gets its traffic back each period; see [Renewing plans](#renewing-plans). | |
 | **Telegram ID** | The customer's numeric Telegram user ID. With the [bot](/panel/telegram) on, they can ask it for their links and usage. | 0 is none. |
@@ -199,11 +233,15 @@ With no tunnel that signs in by username, the tab says WireGuard devices sign in
 
 ### Links
 
-For an existing customer: the subscription link, to copy or open. A new customer's link appears once the customer is created. When subscriptions are switched off in *Settings*, the tab says so.
+For an existing customer: the subscription link, to copy or open in a new tab. A new customer's link appears once the customer is created (*Links appear here once the customer is created.*). When subscriptions are switched off in *Settings*, the tab says *Subscriptions are switched off under Settings.* The files themselves are in **Client Information**, the ⓘ button on the row.
+
+### Transfer
+
+Shown to the owner and to an admin. **Belongs to** picks the operator this customer is counted under, with **Count past usage too**. Saving the form with another operator hands the customer over in the same change, all or nothing. What a handover does is described [below](#handing-customers-to-another-operator).
 
 ## Handing customers to another operator
 
-A customer can be handed to another admin or reseller: one at a time from the **Transfer** tab of the client form, or a selection at once with **more → Move to operator**.
+An **operator** is anyone who signs in to the panel to sell: the owner, an admin or a reseller (see [Resellers](/panel/operators)). A customer can be handed to another admin or reseller: one at a time from the **Transfer** tab of the client form, or a selection at once with **more → Move to operator**.
 
 **Who may:** the owner, any customer to any admin or reseller, or back to themselves; an admin, only within their own tree, between themselves and the resellers they created. A reseller hands nothing on.
 
@@ -214,6 +252,16 @@ A customer can be handed to another admin or reseller: one at a time from the **
 - **Groups:** they leave the giver's groups, so the giver no longer sees them anywhere.
 
 Their link, keys, passwords, plan and history are not touched, so nobody is cut off by a move.
+
+### Move customers, step by step
+
+1. Tick the customers on the Clients page.
+1. Open **more → Move to operator**.
+1. In **Belongs to**, search for the receiver by name or role.
+1. Read the preview: *N customers move*, *takes N users from …*, *servers: A added, R removed*.
+1. Decide on **Count past usage too**, then press **Move**.
+
+If the receiver has too few users free, the move is refused with how many it needs, and nothing changes.
 
 ## The customer page
 
@@ -237,6 +285,14 @@ Click a customer's name to open their own page. It shows their state, traffic, a
 
 If one cannot be created, those made before it are kept, and the message says how many were.
 
+## Renewing a customer, step by step
+
+1. Find the customer: click the **Expired** or **Out of data** tile on Overview, or use **Filter → Status**.
+1. Press ✎ and give **Valid for** a new length, or a larger **Data allowance**. Or press **Reset Traffic** to give back the same allowance.
+1. Save. A customer cut off for time or traffic is back within a tick; nothing needs to be sent to them, because their files and link have not changed.
+
+For many at once, tick them and use **more → Add or remove time** or **Add or remove traffic**.
+
 ## Statuses
 
 | Status | Meaning |
@@ -247,6 +303,12 @@ If one cannot be created, those made before it are kept, and the message says ho
 | **Expired** | The end date has passed. The panel switches the customer off within a tick, and more time brings them back at once. |
 
 Anything but Active has its files taken out of every server; nothing is deleted.
+
+Two more states come from outside the customer: **On hold**, a plan waiting for its first connection, and **Paused**, when the reseller who sold it is switched off, past their term or out of traffic. A paused customer comes back by themselves when their reseller does, if their own switch is on; see [Resellers](/panel/operators#switching-one-off).
+
+::: warning Delete cannot be undone
+Deleting a customer removes their files, addresses and usage at once. To stop someone temporarily, switch them off instead: their files and link come back exactly as they were when you switch them on.
+:::
 
 ## Renewing plans
 

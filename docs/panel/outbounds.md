@@ -6,6 +6,15 @@ description: "Where customers' traffic leaves the server: this server's own addr
 
 An outbound is a way out of the server. Every packet a customer sends leaves through exactly one: this server's own address, the bin, or a **hop**. A hop is another server the traffic is sent on to, so the customer appears to the world from there.
 
+This page covers the built-in outbounds, how the default is chosen and what happens when it is down, the table and its checks, the form for each protocol, the one-click WARP, NordVPN and PIA hops, and outbound subscriptions. Which traffic uses which outbound is decided on [Routing](/panel/routing).
+
+### Send every customer through another server, step by step
+
+1. Press **Outbounds** (+), give it a **Tag** such as `de-exit`, and choose a **Protocol**. For a WireGuard server you already have, **Upload .conf** fills everything; for a VLESS, VMess, Trojan or Shadowsocks server, paste its share link into **Import**.
+2. Save, choose **HTTP** in the measure switch, and press **Check** on the new row. The **Egress** and **Country** columns show where customers will appear from.
+3. Open the row menu and choose **Move to top**. It is now the default, and every customer's unmatched traffic leaves through it.
+4. Press **Save** to apply it at once.
+
 Two outbounds are built in, and cannot be deleted or switched off:
 
 | Tag | What it is |

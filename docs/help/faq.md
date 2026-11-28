@@ -1,55 +1,170 @@
 ---
-description: "Frequently asked questions: licence, supported systems, protocols, client apps, and how W-UI compares with Xray panels such as 3x-ui and Pasarguard."
+description: "Frequently asked questions about W-UI: what it is, what it costs, what it runs on, protocols, customers and limits, resellers, nodes, updates, backups, and how it compares with 3x-ui, Pasarguard and Marzban."
 ---
 
 # FAQ
 
-## Is W-UI free and open source?
+Short, plain answers to the questions people ask most, grouped by topic. Each answer links to the page with the full detail. If your question is about something broken, go to [Troubleshooting](/help/troubleshooting) instead.
 
-Yes, under [AGPL-3.0](https://github.com/AbolfazlTafakori/w-ui/blob/main/LICENSE). Use it, change it, and sell access through it. If you run a modified version as a service, offer your users its source.
+## The basics
 
-## What does it run on?
+### What is W-UI?
 
-Ubuntu 22.04, 24.04 and 26.04, Debian 12 and 13, AlmaLinux 9, Rocky Linux 9 and Fedora 41, on x86-64 and arm64. Each is installed clean in CI on every release. Other systemd distributions generally work, and the installer says what it could not do.
+A web control panel for selling VPN access from your own Linux server. You create tunnels (the encrypted connections customers use) and customers, give each customer a data allowance and an expiry, and hand them a link. See [What W-UI is](/).
 
-## Which protocols does it serve?
+### Is W-UI free and open source?
 
-WireGuard, AmneziaWG (an obfuscated WireGuard), OpenVPN, OpenConnect (the Cisco AnyConnect protocol), IKEv2, L2TP/IPsec and PPTP. The last four need no app on most devices, since phones, computers and routers have them built in. A standard WireGuard tunnel can also carry a [stealth transport](/reference/stealth) (veil, anchor, mirror, drift, relay, mold or bare) for W-UI's own app, where WireGuard itself is blocked. Through a 3x-ui or Pasarguard [node](/panel/nodes), a customer's one subscription can also carry VLESS, VMess, Trojan, Shadowsocks and the other Xray protocols.
+Yes, under [AGPL-3.0](https://github.com/AbolfazlTafakori/w-ui/blob/main/LICENSE). You may use it, change it, and sell access through it. If you run a modified version as a service for others, you must offer them its source.
 
-## How is it different from an Xray panel?
+### Do I need to know Linux?
 
-An Xray panel manages Xray proxies. W-UI manages VPN tunnels, with pages, menus and a script laid out the way operators of those panels already know. Its other difference is enforcement: data limits are nftables quota objects the kernel applies, not a counter polled every few seconds. See [How it works](/reference/how-it-works).
+Only enough to connect over SSH and paste one command. Installing is one command; after that you work in the browser. The `w-ui` menu on the server handles the rest by number (restart, logs, certificate, firewall).
 
-It does not replace an Xray panel; it can sit over one. Add a 3x-ui or Pasarguard panel as a node, bring in its users, and sell one plan across your tunnels and its inbounds.
+### What does it run on?
 
-## Can several people run one panel?
+Ubuntu 22.04, 24.04 and 26.04, Debian 12 and 13, AlmaLinux 9, Rocky Linux 9 and Fedora 41, on x86-64 (amd64) and arm64. Each of these is installed from scratch in CI. A small VPS is enough to start.
 
-Yes. There is one owner, any number of admins, who sell and can create resellers of their own within a ceiling you set, and [resellers](/panel/operators) who sell within a ceiling of customers, traffic and time.
+### Do I need a domain?
 
-## Which client apps work?
+No. Without a domain the installer gets a Let's Encrypt certificate for the server's own IP address and renews it automatically. A domain is easier to hand out and survives a move to another server, but it is not required. See [Certificates](/guide/certificates).
 
-The [W-UI app](https://github.com/AbolfazlTafakori/w-ui-app/releases/latest) for Android and Windows, which takes the subscription link and carries every protocol and stealth transport; the WireGuard and AmneziaWG apps, OpenVPN Connect, Cisco Secure Client or OpenConnect, and the VPN built into Android, iPhone, Mac, Windows and most routers for IKEv2, L2TP/IPsec and PPTP. See [Client apps](/guide/client-apps).
+### Which database does it use?
 
-## Can customers see how much they have used?
+SQLite by default, a single file under `/var/lib/wui`, which needs no setup. PostgreSQL is offered at install time and can be moved to later with `w-ui` → 25. Both hold the same data.
 
-Yes. Their subscription link opens a page with their usage, remaining data, expiry and every configuration, with setup steps for their own device. See [Subscription page](/panel/subscription).
+### Which languages does the panel speak?
 
-## Do I need a domain?
+English, Persian, Chinese, Russian and Turkish. Each operator picks their own; customers' subscription pages and the bots speak the customer's language.
 
-No. The installer gets a Let's Encrypt certificate for the server's own address, valid six days and renewed automatically. A domain is nicer to hand out, but not required.
+## Protocols and apps
 
-## Does restarting the panel disconnect customers?
+### Which protocols does it serve?
 
-No. Tunnels are kernel objects, and the panel only restarts an interface whose configuration actually changed. Updates, `systemctl restart wui` and `w-ui` → 15 all keep customers connected.
+WireGuard, AmneziaWG (WireGuard with obfuscation against filtering), OpenVPN, OpenConnect (the Cisco AnyConnect protocol), IKEv2, L2TP/IPsec and PPTP. You can run several tunnels of each on one server, each on its own port. See [Interfaces](/panel/interfaces).
 
-## How many customers can one server carry?
+### Which one should I use?
 
-The limit is the link and the CPU, not the panel. Enforcement costs a flat amount per customer in nftables, and the reconciler's two-second tick is a few SQL statements. Thousands of customers on one small VPS is ordinary.
+WireGuard is the fastest and simplest where it is not blocked. Where it is blocked, try AmneziaWG first, then OpenConnect or OpenVPN over TCP 443. IKEv2 and L2TP/IPsec need no app on most devices. PPTP is old and weakly encrypted; use it only for devices that support nothing else.
 
-## Where do I get help?
+### What are stealth transports?
 
-Start with [Troubleshooting](/help/troubleshooting). Then open a [GitHub issue](https://github.com/AbolfazlTafakori/w-ui/issues) with `wui version`, the OS and the relevant log lines.
+Seven ways (veil, anchor, mirror, drift, relay, mold, bare) of carrying a WireGuard tunnel inside traffic that looks like something else, for networks that block WireGuard. They work with the W-UI app; plain WireGuard files keep working beside them. See [Stealth transports](/reference/stealth).
 
-## How can I support the project?
+### Does it serve VLESS, VMess, Trojan or REALITY?
+
+Not by itself: W-UI runs VPN tunnels, not Xray. Add a 3x-ui or Pasarguard panel as a [node](/panel/nodes), and its inbounds appear here; one customer's subscription then carries both.
+
+### Which client apps work?
+
+- The [W-UI app](https://github.com/AbolfazlTafakori/w-ui-app/releases/latest) for Android and Windows: add the subscription link once and it carries every protocol and stealth transport.
+- The WireGuard app, and the AmneziaWG or AmneziaVPN app for AmneziaWG tunnels.
+- OpenVPN Connect for OpenVPN; Cisco Secure Client or an OpenConnect client for OpenConnect.
+- The VPN built into Android, iPhone, Mac, Windows and most routers for IKEv2, L2TP/IPsec and PPTP.
+
+See [Client apps](/guide/client-apps).
+
+## Customers and limits
+
+### How do I add a customer?
+
+On **Clients**, press the add button, give a name, tick the tunnels, set the data allowance and the days, and save. Hand them the subscription link or the files. **Add Bulk** creates many at once from a prefix and a count. See [First tunnel, first customer](/guide/first-steps).
+
+### What is a subscription link?
+
+One private address per customer. In a browser it opens a page with their usage, remaining data, expiry and every configuration, with setup steps for their device. In an app it imports everything and keeps it current. See [Subscription page](/panel/subscription).
+
+### How exact are the data limits?
+
+Exact to one packet. The allowance is an `nftables` quota object in the kernel, so the packet that crosses it is dropped there, whatever the line speed. Panels that poll a counter overshoot by whatever was downloaded between two readings. See [How enforcement works](/reference/how-it-works).
+
+### What happens when a customer runs out?
+
+Their status becomes **Out of data** (or **Expired** when the time ends) and their devices are taken off the tunnels. Add traffic or time and they are back within seconds; their files and link stay the same.
+
+### What does "Users" on a plan mean?
+
+How many devices may be connected at the same time, from 0 (unlimited) to 50. A device past that limit is held off for two minutes. A customer can hold up to 64 device files.
+
+### Can the time start when the customer first connects?
+
+Yes. Turn on **Start when they first connect**: the plan sits unused until the customer first connects, then runs for the plan length. A file handed out on Monday does not burn its month sitting in an inbox.
+
+### Can usage reset every month?
+
+Yes. A customer's reset cycle can be none, daily, weekly or monthly.
+
+### Can I limit speed?
+
+Yes, per customer. Speed limits need the kernel's HTB scheduler, which stock distribution kernels have.
+
+### Can customers check their own account?
+
+Yes, on their subscription page, and through the Telegram or Bale bot if their ID is on their plan. See [Telegram bot](/panel/telegram).
+
+## Running a business
+
+### Can other people sell from my panel?
+
+Yes. There is one owner, any number of administrators, and resellers. A reseller sells within a ceiling of customers, traffic and time you set, and sees only their own customers. Administrators can create resellers of their own within a ceiling. See [Resellers](/panel/operators).
+
+### Can one panel manage several servers?
+
+Yes. Other W-UI servers, and 3x-ui and Pasarguard panels, become [nodes](/panel/nodes). You create a customer once and choose which servers they may use. A node can carry a usage multiplier, so a gigabyte through an expensive server counts double.
+
+### How many customers can one server carry?
+
+The limit is the network link and the CPU, not the panel. Enforcement costs a fixed amount per customer in the kernel. Thousands of customers on one small VPS are normal.
+
+### Are there notifications?
+
+Yes. The Telegram and Bale bots tell you when a customer is running low or has expired, and can send you automatic backups. Email is also available under **Settings → Email**.
+
+## Updates, backups and safety
+
+### How do I update?
+
+Press **Update** in the panel when it offers one, or run `w-ui update` on the server. Both install the latest release and keep every customer and setting. See [Updating and uninstalling](/guide/update).
+
+### Does updating or restarting disconnect customers?
+
+No. Tunnels live in the kernel and outlive the panel process. The panel only restarts a tunnel whose configuration actually changed. Updates, `systemctl restart wui` and `w-ui` → 14 all keep customers connected.
+
+### How do I know an update is genuine?
+
+Every release binary is signed. The panel checks the signature against a key built into it and refuses anything unsigned. `w-ui update` checks the checksum, and the signature when the installed panel can.
+
+### How do I back up?
+
+Overview → **Backup & Restore** → **Download backup**, or `w-ui backup` → 1. Automatic backups can be scheduled and sent to Telegram. The archive holds every key and password: keep it like a password file. See [Backup and restore](/operations/backup-restore).
+
+### How do I move to a new server?
+
+Back up on the old server, install W-UI on the new one, restore the archive there, and point your domain at the new address. See [Move to another server](/examples/move-server).
+
+### Is the panel itself secure?
+
+It runs as an unprivileged `wui` user under a hardened systemd unit, serves HTTPS, uses a secret URL path, throttles failed sign-ins, and supports two-factor sign-in. See [Security](/operations/security).
+
+## Coming from another panel
+
+### How is it different from 3x-ui, Pasarguard or Marzban?
+
+Those manage Xray proxies; W-UI manages VPN tunnels, with pages laid out the way their users know. Limits are enforced in the kernel rather than by polling. W-UI can also sit over a 3x-ui or Pasarguard panel as a node. See [Coming from another panel](/help/migration).
+
+### Can I bring my existing users?
+
+From a 3x-ui or Pasarguard panel, yes: add it as a node and use **Bring in users**; they keep their links and credentials. From Marzban or wireguard-ui there is no importer; you create the customers again. See [Coming from another panel](/help/migration).
+
+## Help and support
+
+### Where do I get help?
+
+Start with [Troubleshooting](/help/troubleshooting) and the [Errors reference](/reference/errors). Then open a [GitHub issue](https://github.com/AbolfazlTafakori/w-ui/issues) with `wui version`, the distribution, the protocol and the relevant lines from `journalctl -u wui`.
+
+### Can I contribute?
+
+Yes: code, translations and documentation. See [Contributing](/help/contributing).
+
+### How can I support the project?
 
 W-UI is free, and its future depends on the people who use it. See [Support W-UI](/help/donate) for the donation addresses (USDT on BEP20, and TRON).

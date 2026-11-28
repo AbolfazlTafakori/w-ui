@@ -8,6 +8,42 @@ An interface is a tunnel the server listens on: one protocol on one port, handin
 
 Nothing can be sold until at least one interface exists, because a customer always lives on an interface.
 
+This page covers the Interfaces screen from top to bottom: the summary, the table and its menus, the form with every field, default and limit for each protocol, the stealth transports, AmneziaWG's obfuscation, how to size the MTU, and how to remove a tunnel together with its customers.
+
+A few words used below:
+
+- A **tunnel** is an encrypted connection between a customer's device and this server; everything the device sends travels inside it. On this panel, *tunnel* and *interface* mean the same thing.
+- A **port** is a numbered door on the server. Each tunnel listens on one, such as UDP 51820, and two programs cannot hold the same port on the same transport.
+- **UDP** and **TCP** are the two ways packets travel. UDP is faster; TCP gets through more networks.
+- A **subnet** is the range of private addresses the tunnel hands out, one per device, such as `10.66.0.0/16`.
+- The **MTU** (maximum transmission unit) is the largest packet, in bytes, the tunnel sends in one piece. See [Sizing the MTU](#sizing-the-mtu).
+
+## Create your first interface
+
+1. Open **Interfaces** in the sidebar and press **Add Interface**.
+2. Leave **Protocol** on **WireGuard** unless your customers need something else (see [Which protocol](#which-protocol)).
+3. In **Endpoint**, type the server's public IP address or a domain that points at it. This is what customers' apps dial.
+4. Keep the suggested name, port and subnet. The form already picks ones no other tunnel here uses.
+5. If WireGuard is filtered where your customers are, set **Mode** to **AmneziaWG** and leave **How the profile is set** on **Auto**.
+6. Save. The row appears with its switch on, and you can add customers on the [Clients](/panel/clients) page.
+
+If the save is refused, the reason is shown in red under the field it concerns, for example a port something else on the server already holds.
+
+## Which protocol
+
+| Protocol | Best for | Customer's app |
+|---|---|---|
+| **WireGuard** | Speed and battery life; the first choice wherever it is not blocked. | Any WireGuard app. |
+| **WireGuard, AmneziaWG mode** | Networks that recognise and block WireGuard. | An AmneziaWG or AmneziaVPN app. |
+| **WireGuard + a stealth transport** | Networks that block everything VPN-like. | W-UI's own app. |
+| **OpenVPN** | Wide device support; TCP on 443 passes many filters. | Any OpenVPN client. |
+| **OpenConnect** | Cisco Secure Client and `openconnect`; looks like a website. | Cisco Secure Client, `openconnect`. |
+| **IKEv2** | The VPN built into iPhone, Mac, Windows and Android 12+, with nothing to install. | Built-in VPN settings. |
+| **L2TP/IPsec** | Built-in VPN of older devices, and many routers and modems. | Built-in VPN settings. |
+| **PPTP** | Only old routers and modems that have nothing else. Not secure. | Built-in VPN settings. |
+
+The protocol list offers only what is installed on the chosen server.
+
 ## The summary card
 
 At the top of the page:
@@ -84,13 +120,23 @@ The table becomes a list of cards. Each card shows the ID, the name, the switch 
 
 Deleting destroys the interface's keys, and there is no undo: an interface made again with the same settings has new keys, and no configuration from the old one connects.
 
-An interface with customers on it is removed with them, in one step. Before anything happens, the dialog says what will:
+An interface with customers on it is removed with them, in one step. The **Remove tunnel** dialog first says what will happen:
 
+- *Nobody is on it.* when the tunnel is empty.
 - **Customers who have another server** keep it and only lose this one.
-- **Customers on this tunnel and no other** are named, and you choose: **move** them to another tunnel of this panel, or **remove** them. Nobody is left with no server.
+- **Customers on this tunnel and no other** are named (the first few, then *and n more*), and you choose: **Move them to** another tunnel of this panel, or remove them. Nobody is left with no server.
 - Then the tunnel itself is deleted, and its port is free when the dialog closes.
 
-The panel checks again as it runs, since the tunnel may have changed since the dialog opened. **Take All Clients Off** is still in the row menu, to empty a tunnel without deleting it.
+### Removing a tunnel, step by step
+
+1. Open the row menu ⋮ and choose **Delete**.
+2. Read who is affected.
+3. If customers are on this tunnel alone, choose **Move them to** and pick the tunnel, or choose **Remove these n customers** and type the tunnel's name where the dialog asks for it.
+4. Press **Remove tunnel**. The panel reports how many customers were moved or removed, then that the tunnel was removed.
+
+The tunnel they move to must be one of this panel's own: not the one being removed, and not an inbound of a 3x-ui or Pasarguard node. If there is none, the dialog says *There is no other tunnel to move them to.* and only removal is offered. The panel checks again as it runs, since the tunnel may have changed since the dialog opened.
+
+Ticking several rows and pressing **Delete** removes only empty tunnels; one that still has customers is named, and you are told to delete it from its own row, where they are moved or removed in the same step. **Take All Clients Off** is still in the row menu, to empty a tunnel without deleting it.
 
 An inbound of a 3x-ui or Pasarguard node cannot be removed this way: it is that panel's. Remove it on that panel, or remove the node.
 
@@ -103,16 +149,47 @@ An inbound of a 3x-ui or Pasarguard node cannot be removed this way: it is that 
 | **Enabled** | On | Off creates the interface, or keeps it, without serving anyone. | |
 | **Server** | This server | Shown only when [nodes](/panel/nodes) exist: which server runs it. On a 3x-ui or Pasarguard node, the form becomes that panel's own inbound form instead; see [Nodes](/panel/nodes). | A switched-off node is refused. It cannot change after creation, since every customer on it would be stranded. |
 | **Protocol** * | WireGuard | WireGuard, OpenVPN, OpenConnect, IKEv2, L2TP/IPsec or PPTP; only the protocols the server has installed are offered. Changing it resets the name, port, range and MTU to that protocol's defaults. | It cannot change after creation. |
-| **Interface** (name) * | `wg0` / `ovpn0` | Its name, which is also the network device's name on the server. | Up to 15 characters, no spaces or slashes; unique on its server. |
-| **Endpoint** * | | The hostname or IP address customers connect to, written into every configuration. | A hostname or an IP; an IPv6 address goes in brackets, `[2001:db8::1]`. |
-| **Port** * | 51820 / 1194 | The port it listens on. | 1 to 65535. Refused when something on this server already listens on it, checked for the right transport. Not checked for a tunnel on a node. |
+| **Interface** (name) * | [by protocol](#defaults-by-protocol) | Its name, which is also the network device's name on the server. | Up to 15 characters, no spaces or slashes; unique on its server. |
+| **Endpoint** * | | The hostname or IP address customers connect to, written into every configuration. | Up to 253 characters. A hostname or an IP; an IPv6 address goes in brackets, `[2001:db8::1]`. |
+| **Port** * | [by protocol](#defaults-by-protocol) | The port it listens on. | 1 to 65535. Refused when something on this server already listens on it, checked for the right transport. Not checked for a tunnel on a node. |
 | **Transport** | UDP | **OpenVPN:** **UDP** is faster; **TCP** gets through networks that block UDP, and on port 443 looks like an ordinary HTTPS connection. **Standard WireGuard:** **UDP** is WireGuard as it is; veil, anchor, mirror, drift, relay, mold and bare add a [stealth transport](#stealth-transports-wireguard) beside it. | AmneziaWG is always UDP. |
-| **Subnet** * | `10.66.0.0/16` / `10.8.0.0/16` | The range customer addresses come from. A /16 holds about 65,000 devices, and freed addresses are reused. | IPv4, from /10 (about 4 million) to /30. It cannot overlap another interface on the same server, or a network another program uses there, such as Docker, another VPN or the server's own. |
-| **MTU** | 1420 / 1500 | The largest packet. Lower it, to 1280 for example, when some sites hang for some customers. | 576 to 9000. |
+| **Subnet** * | [by protocol](#defaults-by-protocol) | The range customer addresses come from. A /16 holds about 65,000 devices, and freed addresses are reused. | IPv4, from /10 (about 4 million) to /30. It cannot overlap another interface on the same server, or a network another program uses there, such as Docker, another VPN or the server's own. |
+| **MTU** | [by protocol](#defaults-by-protocol) | The largest packet. See [Sizing the MTU](#sizing-the-mtu). | WireGuard and OpenVPN 576 to 9000; L2TP, PPTP and IKEv2 576 to 1500; OpenConnect 1200 to 1460. |
 | **DNS** | `1.1.1.1` | The DNS servers handed to customers. | One or more IP addresses, separated by commas. |
 | **Egress interface** | `eth0` | The server's network card that customer traffic leaves through to the internet. | A device name, up to 15 characters. |
 | **Mode** | Standard | WireGuard only. **AmneziaWG** pads and disguises the handshake so it does not look like WireGuard to a filter; its obfuscation values are generated for you (see [below](#amneziawg-obfuscation)). Customers need an AmneziaWG app (see [Client apps](/guide/client-apps)). | Needs AmneziaWG installed on the server. |
-| **Pre-shared key (IPsec)** | Generated | L2TP/IPsec only. Every device types it in beside its own username and password. | Left empty, a strong key is generated. Some routers take at most 32 characters, such as the TP-Link Archer AX23's VPN client. Changing it later means every device needs the new key, and every session on the tunnel ends. |
+| **Pre-shared key (IPsec)** | Generated | L2TP/IPsec only. Every device types it in beside its own username and password. | 1 to 64 printable characters, with no spaces, quotes, `#` or backslash; a key under 8 characters is marked **Weak**. Left empty, a strong key is generated. Some routers take at most 32 characters, such as the TP-Link Archer AX23's VPN client. Changing it later means every device needs the new key, and every session on the tunnel ends. |
+
+### Defaults by protocol
+
+Choosing a protocol fills these in. When a value is already taken by another tunnel, the form suggests the next free one (`wg0` → `wg1`, `10.66.0.0/16` → `10.67.0.0/16`, the next free port).
+
+| Protocol | Name | Port | Subnet | MTU |
+|---|---|---|---|---|
+| WireGuard / AmneziaWG | `wg0` | UDP 51820 | `10.66.0.0/16` | 1420; AmneziaWG fitted to the server |
+| OpenVPN | `ovpn0` | 1194 | `10.8.0.0/16` | 1500 |
+| OpenConnect | `oc0` | 443 | `10.81.0.0/16` | 1400 |
+| IKEv2 | `ike0` | UDP 500 and 4500 | `10.79.0.0/16` | 1400 |
+| L2TP/IPsec | `l2tp0` | UDP 1701 | `10.77.0.0/16` | 1400 |
+| PPTP | `pptp0` | TCP 1723 | `10.78.0.0/16` | 1400 |
+
+**DNS** defaults to `1.1.1.1` and **Egress interface** to `eth0`. A subnet is at most a /10; the subnet of an OpenConnect, IKEv2, L2TP or PPTP tunnel must also be IPv4 and a /30 or larger.
+
+## Sizing the MTU
+
+Every packet a customer sends is wrapped in the tunnel's own headers before it crosses the internet. If the wrapped packet is bigger than the path can carry, it is split or dropped, and the symptom is odd: pages that start and then hang, apps that connect but never load, large downloads that stall, while small things such as chat messages still work.
+
+The rule is **tunnel MTU = what the path carries − the tunnel's overhead.** Most internet links carry 1500 bytes. WireGuard adds 60 bytes over IPv4 and 80 over IPv6, which is why its default is 1420: it fits a 1500-byte link either way. The PPP-based tunnels (L2TP/IPsec, PPTP) and IKEv2 add more headers, and OpenConnect adds DTLS, so they start at 1400.
+
+Lower the MTU when:
+
+- **some sites hang for some customers**, usually on mobile data, PPPoE home internet, or behind another VPN. Try 1380, then 1280. 1280 is the smallest IPv6 allows and works almost everywhere;
+- **the server's own link carries less than 1500**, as some cloud networks do (1450 or 1400): subtract the overhead from that number instead. For AmneziaWG on this server the panel does this for you;
+- **the tunnel runs inside another tunnel**: subtract both overheads.
+
+To measure a path, from a computer on the customer's network run `ping -M do -s 1472 SERVER-IP` on Linux or `ping -f -l 1472 SERVER-IP` on Windows, and lower the number until the ping passes. The largest size that passes, plus 28, is what the path carries.
+
+It does not have to be perfect: every TCP connection through a tunnel has its MSS clamped to the tunnel's MTU (see [Engine](/panel/engine#servers)), so most web traffic adapts by itself. A WireGuard tunnel can also give devices a different value with **Client MTU** under [Advanced (WireGuard)](#advanced-wireguard). Changing the MTU applies in place and disconnects nobody.
 
 Each protocol's own settings follow.
 
@@ -155,6 +232,8 @@ The **Advanced (WireGuard)** section of a WireGuard or AmneziaWG tunnel's form s
 
 An L2TP/IPsec tunnel is the VPN built into Windows, macOS, iPhone and many routers. Devices sign in with their own username and password, plus the tunnel's pre-shared key. A PPTP tunnel is for routers and modems that have nothing else. It requires MS-CHAPv2 with 128-bit MPPE and refuses a device without encryption.
 
+**Also accept routers without IPsec** (L2TP only, off by default) lets in routers and modems whose L2TP client has no IPsec at all, such as the Irancell TF-i60 and GP-2101, Huawei 4G/5G, TP-Link, D-Link, Tenda, Xiaomi, ASUS and OpenWrt. Phones and computers keep using IPsec either way, and a modem that asks for a tunnel password is given the pre-shared key. The form warns that these sessions are not encrypted and their sign-in can be cracked from a recording; changing the switch restarts the tunnel. Customers' pages then list devices under **With IPsec — encrypted** and **Without IPsec — not encrypted**.
+
 The form warns about PPTP, and the warning stands: PPTP's encryption has been broken for years, and a recording of a session can be read. Offer it only to a device that has nothing better, and prefer WireGuard, OpenVPN or L2TP/IPsec wherever a device has one.
 
 A server carries one tunnel of each of these kinds, because the devices' built-in clients use fixed ports. The panel runs both through its own agent: strongSwan and `xl2tpd` for L2TP, and a PPTP server of the panel's own with `pppd`, started when a tunnel is made and stopped when it goes.
@@ -165,7 +244,7 @@ An OpenConnect tunnel is what Cisco Secure Client (formerly AnyConnect) dials, a
 
 - **Sign-in:** a username and password per device, as on OpenVPN and L2TP. The server checks each sign-in with the panel's agent. The agent knows each device's password and address, and ends a device's other session before it lets the new one in, so a second device on one sign-in takes the connection over. A device that was cut off cannot come back on its old session either.
 - **DTLS:** on by default. Off sends everything over TLS on TCP.
-- **Camouflage:** on by default. The server answers like an ordinary website unless the address carries its secret, so a scanner or a filter that probes it sees nothing to block. Customers dial the address with `/?secret` on it, and their page gives it whole. It needs ocserv 1.2 or later (Ubuntu 24.04, Debian 13). On an older one the tunnel runs without camouflage, and the panel says so in its log.
+- **Camouflage:** on by default. Its secret is 8 to 64 letters and digits; left empty, one is drawn. The server answers like an ordinary website unless the address carries its secret, so a scanner or a filter that probes it sees nothing to block. Customers dial the address with `/?secret` on it, and their page gives it whole. It needs ocserv 1.2 or later (Ubuntu 24.04, Debian 13). On an older one the tunnel runs without camouflage, and the panel says so in its log.
 - **Certificate:** with **Use the panel's certificate**, a tunnel whose address the panel has a certificate for uses it, and devices trust it as it is. Otherwise the tunnel makes one of its own and renews it. In that case Cisco Secure Client has to be told to accept it (*Block Untrusted Servers* off), and the customer's page says how.
 
 The installer installs ocserv, and the panel installs it when the first tunnel is made if it is missing. The panel's agent runs it from its own files and leaves it running across the panel's updates.
@@ -176,7 +255,7 @@ Choosing AmneziaWG opens the obfuscation values in the form, already filled in. 
 
 They are fitted to the server, too. On this server the panel reads what its way out to the internet carries (the MTU of the device its default route leaves by) and sets the tunnel's MTU to what fits it, as WireGuard's 1420 fits a 1500-byte link; the form says the number under the MTU field. On a cloud network that carries 1450 or 1400 the tunnel gets a smaller MTU, so no packet, padding included, is split on the way. Type an MTU of your own and the values are fitted to that instead. A node's link is taken to be 1500.
 
-The profile is set in one of two ways:
+**How the profile is set** has two modes:
 
 - **Auto:** the panel fills every value, fitted to this server, with nothing left blank (all five I-slots and a header-protection key included). Pick a strength: **AmneziaWG 2**, lighter, read by every AmneziaWG app and easy on a weak server; or **AmneziaWG 3**, stronger, with identifier ranges and a disguised packet before each handshake, read by the current AmneziaWG and AmneziaVPN apps. A server too old for AmneziaWG 3 gets AmneziaWG 2, and the form says so. A node running W-UI before 3.0 always gets AmneziaWG 2.
 - **Manual:** every field is yours to write. Each is still checked against AmneziaWG's rules, and choosing AmneziaWG 2 drops the fields it does not have, so what is saved is a real AmneziaWG 2 profile.

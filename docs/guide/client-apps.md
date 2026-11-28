@@ -4,7 +4,7 @@ description: "Which app a customer needs for each kind of tunnel on every platfo
 
 # Client apps
 
-What a customer installs for each kind of tunnel, and how they load what you give them. The customer's subscription page has step-by-step device guides for 78 phones, routers and modems, chosen from two lists: the device, then the connection it can make. This page is the overview.
+This page tells you which app a customer installs for each kind of tunnel, on each platform, and how they load what you give them: a QR code, a file, or a subscription link. A **QR code** is a square barcode the app scans with the phone's camera; a **subscription link** is one address that carries all of a customer's configurations and keeps them up to date. The customer's subscription page also has step-by-step setup guides for phones, computers, routers and modems, chosen from two lists: the device, then the connection it can make. This page is the overview.
 
 ## The W-UI app
 

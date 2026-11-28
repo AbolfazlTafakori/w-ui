@@ -6,6 +6,10 @@ description: "Sell one plan across several servers. What a node is, how to prepa
 
 A **node** is another server, added to this panel by its address. It can be a second W-UI, a 3x-ui panel or a Pasarguard panel. Once it is added you manage everything from here: you create tunnels *on* the node, put customers on them, and each customer's one subscription carries a configuration for every server. One plan, one allowance, several servers: when one is blocked, the rest keep working.
 
+This page covers what a node is, how to add a W-UI, 3x-ui or Pasarguard panel as one, how customers and connection limits work across servers, how to bring in a panel's existing users, how the connection between the panels is secured, and how to update or remove a node.
+
+A few words used below: a **token** is a long secret that lets one program use another's [API](/reference/api) without a password; a **certificate** is what proves a server is who it says it is over HTTPS; a **subscription link** is the one address a customer's app reads to get every configuration they are allowed.
+
 There is no separate agent to install. A W-UI node is a full W-UI panel, and this panel talks to it over the same API you use, with a token that panel issued. If this panel ever goes away, the node is still a panel someone can sign in to.
 
 ## How it fits together
@@ -234,11 +238,19 @@ A node on any of these releases refuses its managing panel's token. It shows as 
 
 ## Removing a node
 
-Remove it from the **Nodes** page. A node with customers is removed with them in one step, by the same rules as [deleting a tunnel](/panel/interfaces#deleting-an-interface), over all of its tunnels at once:
+Remove it from the **Nodes** page with 🗑. A node with customers is removed with them in one step, by the same rules as [deleting a tunnel](/panel/interfaces#deleting-an-interface), over all of its tunnels at once. The **Remove server** dialog lists how many tunnels it has and says:
 
-- **Customers who also have a server elsewhere** keep it and only lose this one.
-- **Customers on this server and no other** are named, and you choose: **move** them to a tunnel on another server, or **remove** them. A customer on two of this node's tunnels counts as on it alone, since both go.
-- Then the node's tunnels are deleted and the node is removed. A W-UI node is told to take down every tunnel this panel gave it, so nothing keeps serving there with nobody managing it.
+- **Customers who also have a server elsewhere** keep it and only lose these tunnels.
+- **Customers on this server and no other** are named, and you choose: **Move them to** a tunnel on another server, or remove them, typing the node's name to confirm. A customer on two of this node's tunnels counts as on it alone, since both go. The tunnel they move to cannot be on the node being removed, nor an inbound of a 3x-ui or Pasarguard node.
+- Its tunnels' keys are destroyed and the server leaves this panel; this cannot be undone. A W-UI node is told to take down every tunnel this panel gave it, so nothing keeps serving there with nobody managing it.
+- A node with no tunnels from this panel only leaves the list; anything it runs of its own stays as it is.
+
+Steps:
+
+1. On the node's row, press 🗑.
+2. Read who keeps a server and who is on this node alone.
+3. Choose **Move them to** and a tunnel, or the remove option and type the node's name.
+4. Press **Remove server**.
 
 Its token stays valid until you revoke it on the node, under Settings → Authentication → API Token.
 

@@ -4,6 +4,10 @@ description: "Customers' files used from three or more places at once, the sign 
 
 # Sharing
 
+This page covers **Sharing**: the report of customer files used from several places at once, what each tab and column shows, how to act on a flagged file, the history kept, and how it works behind a relay.
+
+A **public address** (IP address) is the address the internet sees a device connect from: your home router's, or your mobile carrier's. **Sharing** a file means passing one customer's configuration to other people, who then use the plan without paying.
+
 This page lists files that are being used from **three or more public addresses within ten minutes**, the sign that a configuration has been copied to other people. It is a report, and nothing here disconnects anyone. Look at the addresses and decide.
 
 It has two tabs: **Now**, what is true at this moment, and **History**, every time it has happened.
@@ -36,6 +40,12 @@ When nothing is suspicious, the page says *Nothing to review. No credential has 
 
 ## What to do about a flagged file
 
+Step by step:
+
+1. Press 👁 **Open** on the row to go to the customer's page.
+1. Look at **Seen from**. Addresses in three different countries or carriers at once are a strong sign; two addresses from one carrier are not.
+1. Choose one of the steps below.
+
 - Ask the customer. Someone who is travelling, or using two phones on two networks, can explain it.
 - Replace that one file, on the customer's page or with **Replace a user's keys** in the client form. Only that file stops working, and the customer fetches the new one from their link.
 - If the link itself was passed on, **New keys and link** on the customer's row replaces every file and the link at once.
@@ -67,5 +77,9 @@ Reading the log needs the panel's user to be allowed to read the system journal,
 ## Behind a relay
 
 Nothing here depends on how traffic reaches the server: directly, through a forwarder on another machine, a tunnel endpoint, a load balancer, or a relay on the server itself. An address carrying five or more different customers at once is taken for a relay, and the port the relay gives each connection is used to tell its connections apart, so the report still sees separate devices. A household behind one router is two or three customers, not five, and is read as one address as before. There is nothing to configure.
+
+## For an admin
+
+An admin given the **Sharing** page sees only their own customers and their resellers' customers, and sees each place by network, never the address in full.
 
 Addresses are kept for 30 days after they stop being used, so that a pattern can be seen. The history is kept for 400 days.

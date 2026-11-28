@@ -6,6 +6,17 @@ description: "The addresses customers' configurations point at. Without hosts, e
 
 A host is an address customers connect to. Without hosts, every configuration dials the interface's own **Endpoint**. With hosts, one customer fans out to several addresses, such as a CDN front, a second IP, or a domain and an IP of the same server, and gets one configuration, one QR code and one subscription entry **per host**. When one address is blocked, the customer switches to another without a new file from you.
 
+This page covers what a host is, the table and its check, every field of the form, what each kind of customer receives, and which address and port win when several are set.
+
+### Add a host, step by step
+
+1. Create at least one interface first; **Add Host** stays greyed out until one exists.
+2. Press **Add Host**. Give it a **Remark**, such as `cdn`, and tick the **Interfaces** it applies to.
+3. In **Address**, type each address customers should be able to dial, such as `cdn.example.com` and `203.0.113.7`. Leave it empty to reuse the interface's own endpoint.
+4. Leave **Port** at `0` to keep the interface's port.
+5. Save, then press ⚡ **Check now** on the row.
+6. Customers pick the new address up at their next subscription refresh.
+
 Hosts apply to WireGuard and AmneziaWG interfaces, and to OpenVPN as extra `remote` lines; see [What a customer gets](#what-a-customer-gets). OpenConnect, IKEv2, L2TP/IPsec and PPTP always use the interface's own endpoint.
 
 One entry on this page is one name over several addresses and several interfaces. It is stored as one host per address per interface, and shown and edited as one.

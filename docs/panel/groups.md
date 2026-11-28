@@ -4,11 +4,25 @@ description: "Labels on customers, such as a reseller, a region, a plan or a bat
 
 # Groups
 
+This page covers **Groups**: what a group is, the figures and table on the page, every item of a group's menu, how groups appear on the Clients page, how resellers' groups are kept apart, and the API.
+
 A group is a label on customers: a reseller's batch, a region, a plan tier, a trial. Use it to filter the customer list, and to act on everyone carrying the label at once: extend them, top them up, reset them, or switch them on or off.
 
 A group holds a name and a note, nothing else. It gives its members no plan of its own, and a customer put into a group keeps their own allowance, end date and users.
 
 A customer can be in **several groups**, say a reseller's, a region's and a plan tier's, so the groups' counts can add up to more than the number of customers.
+
+::: tip Example
+You sell a summer promotion to 40 people. Put them all in a group named `summer`. In August, open the group's menu and choose **Extend validity** with 7 days: all 40 get a week more, each counted from their own end date.
+:::
+
+## Create a group and fill it, step by step
+
+1. Press **Add group**, type a **Group** name and, if you like, a **Note**, and save.
+1. Open the group's ☰ menu and choose **Add customers to group**.
+1. Search, tick the customers, and press **Save**.
+
+You can also do it from the Clients page: tick customers and choose **more → Add to group**, or type a new group name straight into a customer's **Groups** box.
 
 ## The strip
 
@@ -47,6 +61,10 @@ Items that act on members are greyed out while the group is empty. The items bel
 | **Dissolve group** | Takes everyone out of the group and leaves it empty. The customers are kept. |
 | **Delete all clients** | Deletes every customer in the group, with all their files. This deletes the people, not just the label. |
 | **Delete group** | Removes the group. Its customers are kept and simply lose this label. |
+
+::: danger Delete all clients deletes people
+**Delete all clients** deletes every customer in the group and every file they hold, and cannot be undone. To remove only the label, use **Delete group** or **Dissolve group**.
+:::
 
 ## Groups on the Clients page
 

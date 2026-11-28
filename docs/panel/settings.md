@@ -10,6 +10,17 @@ The sidebar has six settings tabs, **General**, **Authentication**, **Telegram B
 - **System**, from Overview → *System*;
 - **Engine** and **Logs**, by their address: `/settings/engine` and `/settings/logs`.
 
+This page covers every settings tab and inner tab: where the panel listens, the account and two-factor sign-in, API tokens, the Telegram and Bale bots, mail, the subscription service, and the pages reached from elsewhere (backups, the system report, the engine's state and the log).
+
+A **port** is the number in the panel's address after the colon; the **URI path** is the secret part after it, such as `/AbCd…/`; a **reverse proxy** is a web server such as nginx that sits in front of the panel and passes requests on; **two-factor authentication** asks for a code from your phone besides the password.
+
+### Move the panel to a new port, step by step
+
+1. Open **Settings → General**, type the new **Listen Port**, and press **Save**.
+2. Write down the new address: `https://` + your domain or IP + `:` + the port + the URI path.
+3. Press **Restart Panel** and confirm. The panel answers only at the new address from now on.
+4. If your server has a firewall, open the new port first; otherwise you lock yourself out. The `w-ui` menu on the server can always show the address and set the port.
+
 ## Saving and restarting
 
 The top of every tab has **Save**, enabled once something has changed, and **Restart Panel**, enabled when nothing is unsaved; it asks first. Changes are kept once you press Save, and most take effect at once. These take effect at the **next restart** of the panel:

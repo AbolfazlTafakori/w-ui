@@ -6,6 +6,18 @@ description: "Which traffic goes where: the default outbound, what is blocked or
 
 Routing decides which [outbound](/panel/outbounds) each customer connection leaves through. It is done in the kernel, by address. The panel turns everything on this page, domains, countries and customers alike, into addresses and marks, so routing costs nothing per connection and needs no proxy in the way.
 
+This page covers each tab: the default outbound and the simple block and direct lists, ordered rules, balancers, and the tester. An **outbound** is a way out of the server, such as this server's own address or a hop to another server ([Outbounds](/panel/outbounds)). A **rule** says "traffic that looks like this leaves through that outbound".
+
+### Example: send one country's sites direct, everything else through a hop
+
+1. On [Outbounds](/panel/outbounds), put the hop at the top so it is the default.
+2. On **Basic Routing**, add `geoip:ir` to **Direct IPs** and press **Save**.
+3. On **Route Tester**, test an address in that country: the answer is **direct**. Test any other address: the answer is the hop.
+
+### Example: block a port for everyone
+
+On **Basic Routing**, add `25` to **Block Ports** and press **Save**. Customers can no longer send mail from your server's address.
+
 The page has four tabs: **Basic Routing**, **Routing Rules**, **Balancers** and **Route Tester**.
 
 **Saving.** Basic Routing is stored and applied when you press **Save** at the top; the button is enabled once something has changed. Rules and balancers are stored when their own form is saved, and applied within seconds. No restart is needed.

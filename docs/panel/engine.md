@@ -6,6 +6,10 @@ description: "The core's own settings: how often traffic is read, what counts as
 
 The engine is the part of the panel that reads traffic, enforces limits and routes. The Linux kernel does that work, not a proxy process. **Engine** in the sidebar opens **Basics**, **Balancers**, **DNS** and **Advanced**, and two read-only pages, **Generated** and **Logs**.
 
+This page covers every engine setting: how often traffic is counted, when a device counts as online, how balancer members are checked, the log, the balancers' live state, the DNS resolver customers use, the whole configuration as one JSON document, and the read-only views of what the kernel is really running. The defaults suit almost every server; change them when you have a reason.
+
+A few words used below: an **outbound** is a way traffic leaves the server ([Outbounds](/panel/outbounds)); a **balancer** is a group of outbounds traffic is spread over; a **DNS resolver** turns names such as `example.com` into addresses; **nftables** is the Linux kernel's firewall and packet-counting system the panel programs.
+
 **Save** at the top keeps the changes. The collection interval and the log format apply at the next restart; everything else applies at once.
 
 ## Basics

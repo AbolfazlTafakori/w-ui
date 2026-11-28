@@ -36,6 +36,20 @@ The `code` beside a refusal is fixed: a script can tell the cases apart by it, w
 
 An error that says **internal error** is a bug or a broken server, not bad input: read `journalctl -u wui -n 50` for the line that starts with `request failed`, and report it with that line.
 
+### Problem codes
+
+Some faults are not the answer to a request but a state of the server. **Overview** shows them, and `GET /api/problems` lists them, each with a fixed code:
+
+| Code | Meaning | What to do |
+|---|---|---|
+| `loop.failed` | The enforcement loop's last pass failed. | `journalctl -u wui -n 50`; see [The enforcement engine](#the-enforcement-engine). |
+| `enforce.failed` | The firewall table could not be written. | Check that `nft` works and the kernel modules are loaded. |
+| `usage.notWritten` | Usage could not be written to the database. | Disk space; on PostgreSQL, that the server is up. |
+| `limit.disconnectFailed` | A device held off for too many connections could not be disconnected. | The detail says which tunnel; restart it. |
+| `node.unreachable` | A node did not answer. | Check the node is up and reachable from this server. |
+| `node.limitPartial` | A node's sessions could not be counted, so connection limits were counted without it. | As above; it clears when the node answers. |
+| `tunnel.down` | A tunnel that is switched on is not running. | **Restart** the tunnel; its error says why it stopped. |
+
 ## Signing in and sessions
 
 | Message | Meaning | What to do |
@@ -256,6 +270,7 @@ What a reseller is told, and what the owner is told on the Resellers page.
 | Message | Meaning | What to do |
 |---|---|---|
 | `panel port … is out of range` | | 1–65535. |
+| `owner port … is out of range` / `the owner's port must differ from the panel's port` | **Owner port**: a port for the owner alone. | 1–65535, and not the panel's own port; 0 turns it off. |
 | `listen IP "…" is not an address` | | |
 | `the URI path is one segment, like /panel/` | The base path has a slash in the middle. | One segment. |
 | `session duration must be between 1 and … minutes` / `page size must be between 0 and 1000` | | |
@@ -268,6 +283,7 @@ What a reseller is told, and what the owner is told on the Resellers page.
 | `backup time: …` / `… is more often than a backup may be taken, once every … minutes` / `… does not come round within a year` / `choose when the automatic backup is sent` | Settings → Telegram Bot → Backup: a time the bot cannot keep, or none with it switched on. | Choose one of the offered times, or a crontab line no more often than every 10 minutes. |
 | `could not take the automatic backup` / `could not send the automatic backup` (log, and said in the chat) | The archive could not be made, or Telegram refused it: past 50 MB it is not sent at all. | `error=`; a large database is downloaded from the panel instead. The next goes at the next time. |
 | `could not read when the last automatic backup went` / `could not record when the automatic backup went` (log) | The database could not be read or written. | Check the database: disk space, permissions. |
+| `the Bale bot needs a chat id` / `unknown Bale bot language "…"` / `Bale report time: …` / `Bale backup time: …` | Settings → Bale bot: switched on without a chat, or a language or time it cannot use. | Fill in the chat id; `en` or `fa`; a time the form offers. |
 | `the Telegram API server must begin with http:// or https://` / `the external traffic URI must begin with http:// or https://` / `the test URL must begin with http:// or https://` | | |
 | `a mail server is required to send email` / `a from address is required to send email` / `at least one recipient is required to send email` / `mail port … is out of range` / `unknown mail encryption "…"` | | |
 | `could not deliver a notification` / `telegram bot could not send` / `telegram bot could not poll` (log) | Telegram was unreachable, or the token is wrong. | `error=`: a 401 is a bad token; a timeout is the network. |
