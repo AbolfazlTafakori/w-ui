@@ -133,6 +133,48 @@ type Backend interface {
 	Close() error
 }
 
+// AccountUsage is one account's bytes since the last call, read-and-zeroed:
+// whatever a SelfMetered driver returns is exactly what flowed since it was
+// last asked, so the caller needs no delta arithmetic and no reset detection
+// -- the same contract the kernel's counter drain gives the address-based
+// protocols, in a driver that has no kernel counter to drain.
+type AccountUsage struct {
+	Account uint
+	// Up is what the device sent, Down what it received, from the customer's
+	// point of view, so the two add up to what the account carried.
+	Up   uint64
+	Down uint64
+}
+
+// SelfMetered is a driver whose traffic does not pass an nftables counter on a
+// tunnel address, so it reports its own usage rather than being metered below
+// this layer by package enforce. xray's userspace proxies are the first and,
+// for now, only case: an account there is an L7 identity -- a UUID or a
+// password keyed by an email -- not an address inside the tunnel subnet, and
+// its bytes terminate in the proxy process where no per-address rule can see
+// them. enforce, which keys on the tunnel address, never meters these accounts
+// at all.
+//
+// Only accounting is reported here; cutoff is not a separate action, and this
+// interface deliberately does not add one. A customer who reaches their
+// allowance is marked exhausted by the reconciler's own sweep -- the usage
+// reported here is exactly what raises their stored UsedBytes to meet the
+// quota -- which makes them non-serviceable, which leaves their accounts out
+// of the next desired set, which this driver's Sync then removes. That is the
+// same path that cuts off a suspended or expired customer, so a self-metered
+// protocol needs no enforcement code of its own. Because there is no kernel
+// packet drop, the cutoff is as precise as the collection interval rather than
+// to the byte -- the one honest cost of a userspace data plane.
+type SelfMetered interface {
+	Backend
+
+	// Usage reports each account's bytes since the last call. It is read once
+	// per collection tick, read-and-zero, and may return nothing for an idle
+	// interface. Accounts it does not mention carried nothing since the last
+	// call.
+	Usage(ctx context.Context) ([]AccountUsage, error)
+}
+
 // Destroyer is a driver that can also take the tunnel down for good: the
 // kernel device removed, the server process stopped. Close deliberately does
 // not -- a panel restart must not disconnect anyone -- so this is separate,

@@ -539,6 +539,11 @@ func (r *Reconciler) collect(ctx context.Context) (uint64, error) {
 	r.maybePrune(ctx, now)
 	r.maybeRecordSharing(ctx, now)
 
+	// The userspace drivers (xray) have no kernel counter in the drain above;
+	// they report their own usage, folded into the same billing path. Added to
+	// the total so the throughput figure counts them too.
+	total += r.collectSelfMetered(ctx, now)
+
 	return total, nil
 }
 
