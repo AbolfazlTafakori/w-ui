@@ -107,7 +107,15 @@ func recordEndpoints(ctx context.Context, db *gorm.DB, seen map[uint]string, cli
 		// when", and an upsert that refreshed it would erase that.
 		DoUpdates: clause.Assignments(map[string]any{
 			"last_seen": now,
-			"hits":      gorm.Expr("hits + 1"),
+			// Qualified with the table name: bare "hits + 1" is ambiguous on
+			// PostgreSQL, which sees both the existing row's hits and the
+			// proposed row's (excluded.hits) as candidates for an unqualified
+			// reference inside ON CONFLICT ... DO UPDATE, and refuses the
+			// statement with "column reference \"hits\" is ambiguous"
+			// (SQLSTATE 42702). SQLite resolves the same bare name to the
+			// existing row without complaint, which is why this only showed up
+			// on PostgreSQL deployments.
+			"hits": gorm.Expr("account_endpoints.hits + 1"),
 		}),
 	}).Create(&rows).Error
 	if err != nil {
