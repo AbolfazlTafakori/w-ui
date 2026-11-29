@@ -464,3 +464,84 @@ type XUIInbound struct {
 	Up      uint64 `json:"up"`
 	Down    uint64 `json:"down"`
 }
+
+// XrayVariant is the inbound protocol a native xray interface serves.
+type XrayVariant string
+
+const (
+	XrayVLESS       XrayVariant = "vless"
+	XrayVMess       XrayVariant = "vmess"
+	XrayTrojan      XrayVariant = "trojan"
+	XrayShadowsocks XrayVariant = "shadowsocks"
+)
+
+// XrayTransport is the stream an xray inbound rides.
+type XrayTransport string
+
+const (
+	XrayTCP         XrayTransport = "tcp"
+	XrayWS          XrayTransport = "ws"
+	XrayGRPC        XrayTransport = "grpc"
+	XrayHTTPUpgrade XrayTransport = "httpupgrade"
+	XrayXHTTP       XrayTransport = "xhttp"
+)
+
+// XraySecurity is the TLS layer an xray inbound presents.
+type XraySecurity string
+
+const (
+	XraySecurityNone    XraySecurity = "none"
+	XraySecurityTLS     XraySecurity = "tls"
+	XraySecurityReality XraySecurity = "reality"
+)
+
+// XrayParams is a native xray inbound: the listener the panel's own xray
+// serves. It belongs to the interface, like every other protocol's settings;
+// a device's own identity (a UUID for VLESS/VMess, a password for
+// Trojan/Shadowsocks) is on its account's Secret, and its stats key is derived
+// from the account id, never stored.
+//
+// It is distinct from XUIInbound, which describes a foreign node's inbound
+// read through 3x-ui; this is one this panel runs itself.
+type XrayParams struct {
+	Variant   XrayVariant   `json:"variant"`
+	Transport XrayTransport `json:"transport"`
+	Security  XraySecurity  `json:"security"`
+
+	// Flow is the VLESS flow control ("xtls-rprx-vision") or empty. Only VLESS
+	// on TLS or Reality carries one.
+	Flow string `json:"flow,omitempty"`
+
+	// Transport detail: Path and Host serve ws, httpupgrade and xhttp;
+	// ServiceName serves grpc. Method is a Shadowsocks cipher.
+	Path        string `json:"path,omitempty"`
+	Host        string `json:"host,omitempty"`
+	ServiceName string `json:"serviceName,omitempty"`
+	Method      string `json:"method,omitempty"`
+
+	// TLS is set when Security is "tls".
+	TLS XrayTLS `json:"tls,omitzero"`
+	// Reality is set when Security is "reality".
+	Reality XrayReality `json:"reality,omitzero"`
+}
+
+// XrayTLS is an xray inbound's ordinary TLS.
+type XrayTLS struct {
+	ServerName string `json:"serverName,omitempty"`
+	// UsePanelCert puts the panel's own certificate on the inbound; otherwise
+	// Cert and Key are the PEM the operator supplied.
+	UsePanelCert bool   `json:"usePanelCert"`
+	Cert         string `json:"cert,omitempty"`
+	Key          string `json:"key,omitempty"`
+}
+
+// XrayReality holds a Reality inbound's keys and the site whose TLS handshake
+// it borrows. PrivateKey stays on the server; PublicKey and a ShortID are what
+// a client is given. Dest and ServerNames name the real site that is fronted.
+type XrayReality struct {
+	Dest        string   `json:"dest,omitempty"`        // e.g. "www.cloudflare.com:443"
+	ServerNames []string `json:"serverNames,omitempty"` // the SNIs the inbound accepts
+	PrivateKey  string   `json:"privateKey,omitempty"`  // x25519, server side
+	PublicKey   string   `json:"publicKey,omitempty"`   // x25519, handed to clients
+	ShortIDs    []string `json:"shortIds,omitempty"`
+}

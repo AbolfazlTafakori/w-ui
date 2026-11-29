@@ -53,6 +53,7 @@ Interface
 	stealth model.JSONField[github.com/abolfazl/w-ui/internal/database/model.StealthParams] omitzero
 	wgAdvanced model.JSONField[github.com/abolfazl/w-ui/internal/database/model.WGAdvancedParams] omitzero
 	xui model.JSONField[github.com/abolfazl/w-ui/internal/database/model.XUIInbound] omitzero
+	xray model.JSONField[github.com/abolfazl/w-ui/internal/database/model.XrayParams] omitzero
 	configured bool (not stored)
 	originId uint omitempty
 	managed bool
@@ -171,6 +172,30 @@ XUIInbound
 	clients int
 	up uint64
 	down uint64
+JSONField[github.com/abolfazl/w-ui/internal/database/model.XrayParams]
+	V model.XrayParams
+XrayParams
+	variant model.XrayVariant
+	transport model.XrayTransport
+	security model.XraySecurity
+	flow string omitempty
+	path string omitempty
+	host string omitempty
+	serviceName string omitempty
+	method string omitempty
+	tls model.XrayTLS omitzero
+	reality model.XrayReality omitzero
+XrayTLS
+	serverName string omitempty
+	usePanelCert bool
+	cert string omitempty
+	key string omitempty
+XrayReality
+	dest string omitempty
+	serverNames []string omitempty
+	privateKey string omitempty
+	publicKey string omitempty
+	shortIds []string omitempty
 Client
 	id uint
 	name string

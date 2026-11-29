@@ -347,6 +347,11 @@ type Interface struct {
 	// XUI is the 3x-ui inbound this tunnel is, on a 3x-ui node.
 	XUI JSONField[XUIInbound] `gorm:"type:text;column:xui" json:"xui,omitzero"`
 
+	// Xray is a native xray inbound this panel serves itself, left out of the
+	// API while there is no driver to serve it. Distinct from XUI, which is a
+	// foreign node's inbound.
+	Xray JSONField[XrayParams] `gorm:"type:text;column:xray" json:"xray,omitzero"`
+
 	// Configured is set on the way out of the API, not stored. It lets a page
 	// say that certificates exist without being handed them.
 	Configured bool `gorm:"-" json:"configured"`

@@ -32,6 +32,17 @@ const (
 	// xray. It is never made here: the inbound is read from the node, and
 	// what the panel adds is its customers, as that panel's clients.
 	ProtocolXray Protocol = "xray"
+	// ProtocolXrayNative is an xray inbound this panel runs itself: VLESS,
+	// VMess, Trojan or Shadowsocks over xray-core the panel supervises, as
+	// opposed to ProtocolXray above, which is a foreign node's inbound read
+	// through XUIInbound and never served here. Its inbound is Interface.Xray;
+	// a device's identity (a UUID or password) is on its account's Secret.
+	//
+	// It is deliberately not in Valid() yet: the panel cannot serve it until
+	// its driver is registered, and Valid() is what lets an interface of a
+	// protocol be created. The tag, its column and its predicates exist first
+	// so the later phases are additive; creation is enabled with the driver.
+	ProtocolXrayNative Protocol = "xray-native"
 )
 
 // Valid reports whether p is a protocol the panel knows how to serve.
@@ -52,6 +63,14 @@ func (p Protocol) UsesCredentials() bool {
 // IsPPP reports whether a protocol's sessions are pppd's, run by the root
 // agent: L2TP and PPTP.
 func (p Protocol) IsPPP() bool { return p == ProtocolL2TP || p == ProtocolPPTP }
+
+// SelfMetered reports whether a protocol's traffic is counted by its own
+// driver rather than by the kernel. xray terminates its traffic in a userspace
+// proxy and identifies a device by an L7 key, not by an address inside the
+// tunnel subnet, so package enforce -- which keys a counter on that address --
+// cannot meter it; the driver reports the bytes instead (backend.SelfMetered).
+// This is the model-level truth the driver's capability mirrors.
+func (p Protocol) SelfMetered() bool { return p == ProtocolXrayNative }
 
 // ByAgent reports whether a protocol's tunnel is carried by the root agent
 // rather than by the panel itself: L2TP and PPTP (pppd), IKEv2 (strongSwan)
