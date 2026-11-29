@@ -1,0 +1,231 @@
+// Package xraygen turns the panel's state into an xray config.json.
+//
+// It is the agent's, not the panel's: it is free of the database model and of
+// xray-core, and it adds no dependency. The agent writes this config, runs
+// xray against it, and from then on adds and removes users and reads usage
+// through xray's own `xray api` subcommands -- so nothing here, and nothing in
+// the one wui binary, links xray-core or gRPC.
+//
+// The config always carries an api inbound (a dokodemo-door on the loopback)
+// and the stats policy, because that is what `xray api inbounduser` and
+// `xray api statsquery` talk to. The served inbound is built from the panel's
+// XrayParams, carried opaque through xrayconf and parsed here.
+package xraygen
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/abolfazl/w-ui/internal/xrayconf"
+)
+
+// APITag and apiListen are the loopback control inbound xray's own CLI talks
+// to. StatsService reads per-user bytes; HandlerService adds and removes users
+// with no restart.
+const (
+	APITag    = "api"
+	apiListen = "127.0.0.1"
+)
+
+// inbound mirrors model.XrayParams' JSON shape, so this package need not import
+// the model (and its gorm) to read what the panel wrote.
+type inbound struct {
+	Variant     string      `json:"variant"`
+	Transport   string      `json:"transport"`
+	Security    string      `json:"security"`
+	Flow        string      `json:"flow"`
+	Path        string      `json:"path"`
+	Host        string      `json:"host"`
+	ServiceName string      `json:"serviceName"`
+	Method      string      `json:"method"`
+	TLS         inboundTLS  `json:"tls"`
+	Reality     inboundReal `json:"reality"`
+}
+
+type inboundTLS struct {
+	ServerName string `json:"serverName"`
+	Cert       string `json:"cert"`
+	Key        string `json:"key"`
+}
+
+type inboundReal struct {
+	Dest        string   `json:"dest"`
+	ServerNames []string `json:"serverNames"`
+	PrivateKey  string   `json:"privateKey"`
+	ShortIDs    []string `json:"shortIds"`
+}
+
+// Config builds the xray config.json for one inbound and its devices. apiPort
+// is where the control inbound listens on the loopback, chosen by the agent so
+// it does not collide.
+//
+// VLESS is served now; the other variants return an error until their phase,
+// rather than a config xray would reject in a way that names nothing.
+func Config(state *xrayconf.State, apiPort int) ([]byte, error) {
+	if state == nil {
+		return nil, fmt.Errorf("xraygen: no state")
+	}
+	var in inbound
+	if len(state.Interface.Inbound) > 0 {
+		if err := json.Unmarshal(state.Interface.Inbound, &in); err != nil {
+			return nil, fmt.Errorf("xraygen: inbound is not readable: %w", err)
+		}
+	}
+	if in.Variant != "vless" {
+		return nil, fmt.Errorf("xraygen: variant %q is not served yet", in.Variant)
+	}
+
+	served, err := vlessInbound(state.Interface, in)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg := map[string]any{
+		"log": map[string]any{"loglevel": "warning"},
+		"api": map[string]any{
+			"tag":      APITag,
+			"services": []string{"HandlerService", "StatsService"},
+		},
+		"stats": map[string]any{},
+		"policy": map[string]any{
+			"levels": map[string]any{
+				"0": map[string]any{"statsUserUplink": true, "statsUserDownlink": true},
+			},
+			"system": map[string]any{
+				"statsInboundUplink":   true,
+				"statsInboundDownlink": true,
+			},
+		},
+		"inbounds": []any{
+			map[string]any{
+				"tag":      APITag,
+				"listen":   apiListen,
+				"port":     apiPort,
+				"protocol": "dokodemo-door",
+				"settings": map[string]any{"address": apiListen},
+			},
+			served,
+		},
+		"outbounds": []any{
+			map[string]any{"protocol": "freedom", "tag": "direct"},
+		},
+	}
+	return json.Marshal(cfg)
+}
+
+// vlessInbound builds the served VLESS inbound: its clients, and the stream it
+// rides.
+func vlessInbound(iface xrayconf.Iface, in inbound) (map[string]any, error) {
+	clients := make([]any, 0, len(iface.Accounts))
+	for _, a := range iface.Accounts {
+		c := map[string]any{"id": a.Secret, "email": a.Email}
+		if a.Flow != "" {
+			c["flow"] = a.Flow
+		}
+		clients = append(clients, c)
+	}
+
+	stream, err := streamSettings(in)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"tag":      fmt.Sprintf("inbound-%d", iface.ID),
+		"listen":   "0.0.0.0",
+		"port":     iface.Port,
+		"protocol": "vless",
+		"settings": map[string]any{
+			"clients":    clients,
+			"decryption": "none",
+		},
+		"streamSettings": stream,
+	}, nil
+}
+
+// streamSettings is the network and security layer the inbound rides.
+func streamSettings(in inbound) (map[string]any, error) {
+	s := map[string]any{"network": in.Transport}
+
+	switch in.Transport {
+	case "tcp":
+		// nothing extra
+	case "ws":
+		ws := map[string]any{}
+		if in.Path != "" {
+			ws["path"] = in.Path
+		}
+		if in.Host != "" {
+			ws["host"] = in.Host
+		}
+		s["wsSettings"] = ws
+	case "httpupgrade":
+		hu := map[string]any{}
+		if in.Path != "" {
+			hu["path"] = in.Path
+		}
+		if in.Host != "" {
+			hu["host"] = in.Host
+		}
+		s["httpupgradeSettings"] = hu
+	case "xhttp":
+		xh := map[string]any{}
+		if in.Path != "" {
+			xh["path"] = in.Path
+		}
+		if in.Host != "" {
+			xh["host"] = in.Host
+		}
+		s["xhttpSettings"] = xh
+	case "grpc":
+		s["grpcSettings"] = map[string]any{"serviceName": in.ServiceName}
+	default:
+		return nil, fmt.Errorf("xraygen: transport %q is not served yet", in.Transport)
+	}
+
+	switch in.Security {
+	case "none", "":
+		s["security"] = "none"
+	case "tls":
+		s["security"] = "tls"
+		tls := map[string]any{}
+		if in.TLS.ServerName != "" {
+			tls["serverName"] = in.TLS.ServerName
+		}
+		if in.TLS.Cert != "" && in.TLS.Key != "" {
+			tls["certificates"] = []any{map[string]any{
+				"certificate": pemLines(in.TLS.Cert),
+				"key":         pemLines(in.TLS.Key),
+			}}
+		}
+		s["tlsSettings"] = tls
+	case "reality":
+		s["security"] = "reality"
+		shortIDs := in.Reality.ShortIDs
+		if len(shortIDs) == 0 {
+			shortIDs = []string{""}
+		}
+		s["realitySettings"] = map[string]any{
+			"show":        false,
+			"dest":        in.Reality.Dest,
+			"serverNames": in.Reality.ServerNames,
+			"privateKey":  in.Reality.PrivateKey,
+			"shortIds":    shortIDs,
+		}
+	default:
+		return nil, fmt.Errorf("xraygen: security %q is not served yet", in.Security)
+	}
+	return s, nil
+}
+
+// pemLines splits a PEM block into the line array xray's inline certificate
+// field expects.
+func pemLines(pem string) []string {
+	var out []string
+	for _, l := range strings.Split(strings.ReplaceAll(pem, "\r\n", "\n"), "\n") {
+		if strings.TrimSpace(l) != "" {
+			out = append(out, l)
+		}
+	}
+	return out
+}

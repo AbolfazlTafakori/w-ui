@@ -1,0 +1,177 @@
+package xraygen
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/abolfazl/w-ui/internal/xrayconf"
+)
+
+// stateWith builds a state whose inbound is the given JSON and with two
+// devices on it, as the panel would write.
+func stateWith(inboundJSON string) *xrayconf.State {
+	return &xrayconf.State{Interface: xrayconf.Iface{
+		ID: 7, Name: "xr0", Port: 443,
+		Inbound: json.RawMessage(inboundJSON),
+		Accounts: []xrayconf.Account{
+			{ID: 1, Secret: "uuid-1", Email: "acct-1@wui", Flow: "xtls-rprx-vision"},
+			{ID: 2, Secret: "uuid-2", Email: "acct-2@wui", Flow: "xtls-rprx-vision"},
+		},
+	}}
+}
+
+// parse decodes the generated config and returns it as a tree, with the served
+// (non-api) inbound found for the caller.
+func parse(t *testing.T, body []byte) (cfg map[string]any, served map[string]any) {
+	t.Helper()
+	if err := json.Unmarshal(body, &cfg); err != nil {
+		t.Fatalf("generated config is not JSON: %v", err)
+	}
+	ins, _ := cfg["inbounds"].([]any)
+	for _, raw := range ins {
+		in, _ := raw.(map[string]any)
+		if in["tag"] != APITag {
+			served = in
+		}
+	}
+	if served == nil {
+		t.Fatal("no served inbound in the config")
+	}
+	return cfg, served
+}
+
+// The config always carries the api control inbound and the stats policy, or
+// `xray api` has nothing to talk to and usage cannot be read.
+func TestConfigAlwaysHasApiAndStats(t *testing.T) {
+	body, err := Config(stateWith(`{"variant":"vless","transport":"tcp","security":"reality","reality":{"dest":"d:443","serverNames":["d"],"privateKey":"priv"}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := parse(t, body)
+	if _, ok := cfg["stats"]; !ok {
+		t.Error("no stats block")
+	}
+	api, _ := cfg["api"].(map[string]any)
+	svcs, _ := api["services"].([]any)
+	if len(svcs) != 2 {
+		t.Errorf("api services: %v", svcs)
+	}
+	// The api inbound listens on the loopback at the chosen port.
+	ins, _ := cfg["inbounds"].([]any)
+	var found bool
+	for _, raw := range ins {
+		in, _ := raw.(map[string]any)
+		if in["tag"] == APITag {
+			found = true
+			if in["listen"] != apiListen || in["port"].(float64) != 10085 {
+				t.Errorf("api inbound wrong: %v", in)
+			}
+		}
+	}
+	if !found {
+		t.Error("no api inbound")
+	}
+}
+
+// The served inbound is VLESS with the devices as clients, each with its id,
+// email and flow.
+func TestVlessClientsCarryIdentityEmailAndFlow(t *testing.T) {
+	body, err := Config(stateWith(`{"variant":"vless","transport":"tcp","security":"reality","flow":"xtls-rprx-vision","reality":{"dest":"d:443","serverNames":["d"],"privateKey":"priv"}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served := parse(t, body)
+	if served["protocol"] != "vless" || served["port"].(float64) != 443 {
+		t.Fatalf("served inbound wrong: %v", served)
+	}
+	settings, _ := served["settings"].(map[string]any)
+	if settings["decryption"] != "none" {
+		t.Error("vless decryption must be none")
+	}
+	clients, _ := settings["clients"].([]any)
+	if len(clients) != 2 {
+		t.Fatalf("clients: %v", clients)
+	}
+	c0, _ := clients[0].(map[string]any)
+	if c0["id"] != "uuid-1" || c0["email"] != "acct-1@wui" || c0["flow"] != "xtls-rprx-vision" {
+		t.Fatalf("client 0 wrong: %v", c0)
+	}
+}
+
+func TestRealityStreamSettings(t *testing.T) {
+	body, err := Config(stateWith(`{"variant":"vless","transport":"tcp","security":"reality","reality":{"dest":"www.cloudflare.com:443","serverNames":["www.cloudflare.com"],"privateKey":"priv","shortIds":["0123abcd"]}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served := parse(t, body)
+	stream, _ := served["streamSettings"].(map[string]any)
+	if stream["network"] != "tcp" || stream["security"] != "reality" {
+		t.Fatalf("stream: %v", stream)
+	}
+	r, _ := stream["realitySettings"].(map[string]any)
+	if r["dest"] != "www.cloudflare.com:443" || r["privateKey"] != "priv" {
+		t.Fatalf("reality: %v", r)
+	}
+	// The private key stays server-side; the public key never appears in the
+	// server config.
+	if _, leaked := r["publicKey"]; leaked {
+		t.Error("the reality public key must not be in the server config")
+	}
+}
+
+// An empty short-id list becomes the single empty id xray needs, not an empty
+// array it rejects.
+func TestRealityDefaultsAShortId(t *testing.T) {
+	body, err := Config(stateWith(`{"variant":"vless","transport":"tcp","security":"reality","reality":{"dest":"d:443","serverNames":["d"],"privateKey":"priv"}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served := parse(t, body)
+	stream, _ := served["streamSettings"].(map[string]any)
+	r, _ := stream["realitySettings"].(map[string]any)
+	ids, _ := r["shortIds"].([]any)
+	if len(ids) != 1 || ids[0] != "" {
+		t.Fatalf("shortIds: %v", ids)
+	}
+}
+
+func TestWebSocketAndGrpcTransports(t *testing.T) {
+	body, err := Config(stateWith(`{"variant":"vless","transport":"ws","security":"tls","path":"/p","host":"h.example.com","tls":{"serverName":"h.example.com","cert":"-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----","key":"-----BEGIN PRIVATE KEY-----\nBBB\n-----END PRIVATE KEY-----"}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served := parse(t, body)
+	stream, _ := served["streamSettings"].(map[string]any)
+	if stream["network"] != "ws" || stream["security"] != "tls" {
+		t.Fatalf("stream: %v", stream)
+	}
+	ws, _ := stream["wsSettings"].(map[string]any)
+	if ws["path"] != "/p" || ws["host"] != "h.example.com" {
+		t.Fatalf("ws: %v", ws)
+	}
+	tls, _ := stream["tlsSettings"].(map[string]any)
+	certs, _ := tls["certificates"].([]any)
+	if len(certs) != 1 {
+		t.Fatalf("tls certificates: %v", certs)
+	}
+
+	// grpc carries its serviceName.
+	body, err = Config(stateWith(`{"variant":"vless","transport":"grpc","security":"reality","serviceName":"gun","reality":{"dest":"d:443","serverNames":["d"],"privateKey":"priv"}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served = parse(t, body)
+	stream, _ = served["streamSettings"].(map[string]any)
+	g, _ := stream["grpcSettings"].(map[string]any)
+	if stream["network"] != "grpc" || g["serviceName"] != "gun" {
+		t.Fatalf("grpc: %v", stream)
+	}
+}
+
+// A variant that is not served yet is refused with a named error, not a config
+// xray would reject obscurely.
+func TestUnservedVariantIsRefused(t *testing.T) {
+	if _, err := Config(stateWith(`{"variant":"trojan","transport":"tcp","security":"tls"}`), 10085); err == nil {
+		t.Fatal("trojan should be refused until its phase")
+	}
+}
