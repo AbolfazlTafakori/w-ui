@@ -3,7 +3,7 @@ layout: home
 
 hero:
   name: W-UI
-  text: A VPN panel for people who sell access
+  text: A VPN panel for secure, stable access — personal or organizational
   tagline: Install it on a Linux server, create tunnels and customers in a web page, and hand each customer a link. The kernel enforces every data limit to the packet.
   image:
     src: /logo.png
