@@ -1,0 +1,168 @@
+// Package xrayconf is the file contract between the panel and the agent that
+// runs xray, the same shape every agent-run protocol keeps (compare occonf):
+// the panel writes a state file saying what the inbound is and which devices
+// are on it, and the agent writes back a report of what each device has
+// carried and who is online.
+//
+// It is deliberately free of the database model and of xray-core: the agent
+// links this package, not the panel's innards, and the heavy gRPC that drives
+// xray is the agent's own. The inbound is carried as raw JSON (the panel's
+// model.XrayParams, marshalled) so this package need not restate that shape or
+// move with it.
+package xrayconf
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+)
+
+// SchemaVersion is the shape of State and Report. The agent refuses a state of
+// another version rather than guessing, and the panel the same for a report.
+const SchemaVersion = 1
+
+// MaxAccounts bounds a single inbound's device set, so a corrupt state cannot
+// ask the agent for an unbounded one.
+const MaxAccounts = 1 << 16
+
+// Paths is where the panel and the agent meet for the xray engine, under the
+// panel's data directory.
+type Paths struct{ Dir string }
+
+// NewPaths is the xray engine's own directory, beside the other protocols'.
+func NewPaths(dataDir string) Paths { return Paths{Dir: filepath.Join(dataDir, "xray")} }
+
+// State is the file the panel writes; Report is the one the agent writes.
+func (p Paths) State() string  { return filepath.Join(p.Dir, "state.json") }
+func (p Paths) Report() string { return filepath.Join(p.Dir, "report.json") }
+
+// State is the whole of what the panel asks the agent for. An absent state
+// file means no native xray inbound on this server.
+type State struct {
+	Version   int   `json:"version"`
+	Interface Iface `json:"interface"`
+}
+
+// Iface is one native xray inbound.
+type Iface struct {
+	ID   uint   `json:"id"`
+	Name string `json:"name"`
+	// Port is where xray listens for this inbound.
+	Port int `json:"port"`
+	// Inbound is the panel's model.XrayParams, marshalled: the variant,
+	// transport, security and their detail. Carried opaque so this contract
+	// does not restate that shape.
+	Inbound json.RawMessage `json:"inbound"`
+	// Accounts are the devices on the inbound. The agent makes xray hold
+	// exactly these, adding and removing clients over its gRPC with no
+	// restart.
+	Accounts []Account `json:"accounts"`
+}
+
+// Account is one device on the inbound.
+type Account struct {
+	ID uint `json:"id"`
+	// Secret is the device's identity: a UUID for VLESS and VMess, a password
+	// for Trojan and Shadowsocks.
+	Secret string `json:"secret"`
+	// Email is the device's stable stats key in xray, derived from its account
+	// id, never a real address. It is what the agent reads usage against.
+	Email string `json:"email"`
+	// Flow is the VLESS flow, empty for the rest.
+	Flow string `json:"flow,omitempty"`
+}
+
+// Report is what the agent writes back each collection round.
+type Report struct {
+	Version int `json:"version"`
+	// At is when this was written, Unix seconds. A report older than a few
+	// collection ticks means the agent is not running.
+	At int64 `json:"at"`
+	// State is "running", "installing" or "failed"; Error says why when it is
+	// not running.
+	State string `json:"state"`
+	Error string `json:"error,omitempty"`
+	// Notice is something the operator should know of an inbound that is
+	// otherwise running.
+	Notice string `json:"notice,omitempty"`
+	// Applied is the fingerprint of the state xray is carrying, so the panel
+	// can tell a report about the state it just wrote from a stale one.
+	Applied string `json:"applied,omitempty"`
+	// Accounts is each device's usage since the last report (read-and-zero at
+	// the agent, from xray's StatsService) and whether it is online.
+	Accounts []ReportAccount `json:"accounts"`
+}
+
+// ReportAccount is one device's line in the report.
+type ReportAccount struct {
+	Account uint `json:"account"`
+	// Up and Down are bytes since the last report: what the agent read from
+	// xray and zeroed, so the panel bills exactly what flowed, as the kernel
+	// drain gives every other protocol.
+	Up   uint64 `json:"up"`
+	Down uint64 `json:"down"`
+	// Online is whether the device has a live session; Endpoint is its public
+	// source address, for the sharing detector.
+	Online   bool   `json:"online,omitempty"`
+	Endpoint string `json:"endpoint,omitempty"`
+}
+
+// The agent's State values.
+const (
+	StateRunning    = "running"
+	StateInstalling = "installing"
+	StateFailed     = "failed"
+)
+
+// ErrInvalid is wrapped by every decode failure.
+var ErrInvalid = errors.New("xrayconf: invalid")
+
+// EncodeState marshals a state for the panel to write.
+func EncodeState(s *State) ([]byte, error) {
+	s.Version = SchemaVersion
+	b, err := json.Marshal(s)
+	if err != nil {
+		return nil, fmt.Errorf("xrayconf: encode state: %w", err)
+	}
+	return b, nil
+}
+
+// DecodeState reads a state file the panel wrote, as the agent does.
+func DecodeState(raw []byte) (*State, error) {
+	var s State
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return nil, fmt.Errorf("%w: state is not JSON: %v", ErrInvalid, err)
+	}
+	if s.Version != SchemaVersion {
+		return nil, fmt.Errorf("%w: state version %d, this build reads %d", ErrInvalid, s.Version, SchemaVersion)
+	}
+	if len(s.Interface.Accounts) > MaxAccounts {
+		return nil, fmt.Errorf("%w: %d accounts, more than %d", ErrInvalid, len(s.Interface.Accounts), MaxAccounts)
+	}
+	return &s, nil
+}
+
+// EncodeReport marshals a report for the agent to write.
+func EncodeReport(r *Report) ([]byte, error) {
+	r.Version = SchemaVersion
+	b, err := json.Marshal(r)
+	if err != nil {
+		return nil, fmt.Errorf("xrayconf: encode report: %w", err)
+	}
+	return b, nil
+}
+
+// DecodeReport reads a report the agent wrote, as the panel does. A report of
+// another schema is refused rather than read as if its fields meant what this
+// build expects.
+func DecodeReport(raw []byte) (*Report, error) {
+	var r Report
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return nil, fmt.Errorf("%w: report is not JSON: %v", ErrInvalid, err)
+	}
+	if r.Version != SchemaVersion {
+		return nil, fmt.Errorf("%w: report version %d, this build reads %d", ErrInvalid, r.Version, SchemaVersion)
+	}
+	return &r, nil
+}

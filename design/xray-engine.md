@@ -107,27 +107,40 @@ collection interval's worth of traffic — the very thing `enforce.go:7`
 describes the kernel path as fixing. That is inherent to a userspace proxy and
 is stated to the operator, not hidden.
 
-## Driving xray
+## Driving xray: through the agent, as every other daemon is
 
-The driver speaks to a local xray over its gRPC command API on the loopback,
-never by rewriting the config file and restarting:
+The panel does not run xray itself, exactly as it does not run strongSwan,
+ocserv or pppd itself. Those are run by the root agent (package l2tpagent),
+and the pattern is always the same (package agentkit): the driver writes the
+desired state to a file in the panel's data directory, the agent reads it,
+makes the data plane match, and writes back a report the driver polls. The
+panel's own binary never execs a daemon and never opens a privileged socket.
 
-- `app/proxyman/command` **HandlerService** — `AlterInbound` with
-  `AddUserOperation` / `RemoveUserOperation` adds and removes clients with no
-  restart. This is what makes `Sync` idempotent and cheap on every tick, and
-  what gives the same "no restart to change the account set" promise WireGuard
-  and OpenVPN already make.
-- `app/stats/command` **StatsService** — `QueryStats` /
-  `GetStats("user>>>"+email+">>>traffic>>>uplink"/"downlink")` is the source
-  for `Usage`. The `email` is the account's stable stat key.
+xray follows that pattern unchanged, and this is what keeps the panel lean.
+The gRPC that drives xray -- the one thing that would otherwise pull
+google.golang.org/grpc, protobuf and xray's own protos into the binary -- lives
+in the agent, which is a separate program installed only where xray is enabled.
+The panel binary stays exactly as small and as dependency-free as it is today;
+a server that runs no xray links none of it.
 
-The inbound itself (the listener, transport, Reality/TLS) is written once into
-the xray config when the interface opens; only clients churn, over gRPC.
+- **Panel side** (`internal/xrayconf`, `internal/backend/xraydriver`): the
+  state/report file contract and the `backend.Backend` driver. The driver
+  writes the inbound and the client set to the state file on `Open` and `Sync`,
+  reads the report for `Stats` (who is online) and `Usage` (the self-metered
+  bytes), and reports `Health` from the report's freshness. Pure file I/O, no
+  new dependency.
+- **Agent side** (a `wui-xray` agent, or the existing one extended): runs
+  xray-core as a process, and speaks its gRPC command API on the loopback --
+  `app/proxyman/command` HandlerService (`AlterInbound` with
+  `AddUserOperation` / `RemoveUserOperation`, so clients churn with no restart)
+  and `app/stats/command` StatsService (`QueryStats`, read-and-zero, the source
+  of the report's per-account bytes). The inbound itself is written once when
+  the interface opens; only clients churn. Whatever heavy dependency the gRPC
+  needs is the agent's, not the panel's.
 
-xray is supervised like the other agent-run data planes: started on
-`Open` for an enabled interface, health-checked by `Health` (a gRPC ping),
-and its crash is contained — a dead xray degrades its interface, as a dead
-strongSwan degrades IKEv2, and never the panel.
+A dead xray degrades its own interface and nothing else, the way a dead
+strongSwan degrades only IKEv2: the agent reports the failure, the driver
+surfaces it, and the panel carries on.
 
 ## The data, additively
 
