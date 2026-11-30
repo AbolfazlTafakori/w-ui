@@ -168,10 +168,51 @@ func TestWebSocketAndGrpcTransports(t *testing.T) {
 	}
 }
 
+// A VMess inbound serves the devices as vmess clients, each a UUID keyed by
+// email, with no decryption field (that is VLESS's).
+func TestVmessInbound(t *testing.T) {
+	body, err := Config(stateWith(`{"variant":"vmess","transport":"ws","security":"tls","path":"/m","tls":{"serverName":"h"}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served := parse(t, body)
+	if served["protocol"] != "vmess" {
+		t.Fatalf("protocol: %v", served["protocol"])
+	}
+	settings, _ := served["settings"].(map[string]any)
+	if _, hasDecryption := settings["decryption"]; hasDecryption {
+		t.Error("vmess must not carry a decryption field")
+	}
+	clients, _ := settings["clients"].([]any)
+	c0, _ := clients[0].(map[string]any)
+	if c0["id"] != "uuid-1" || c0["email"] != "acct-1@wui" {
+		t.Fatalf("vmess client: %v", c0)
+	}
+}
+
+// A Trojan inbound serves the devices as trojan clients, each a password keyed
+// by email.
+func TestTrojanInbound(t *testing.T) {
+	body, err := Config(stateWith(`{"variant":"trojan","transport":"tcp","security":"tls","tls":{"serverName":"h"}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served := parse(t, body)
+	if served["protocol"] != "trojan" {
+		t.Fatalf("protocol: %v", served["protocol"])
+	}
+	settings, _ := served["settings"].(map[string]any)
+	clients, _ := settings["clients"].([]any)
+	c0, _ := clients[0].(map[string]any)
+	if c0["password"] != "uuid-1" || c0["email"] != "acct-1@wui" {
+		t.Fatalf("trojan client: %v", c0)
+	}
+}
+
 // A variant that is not served yet is refused with a named error, not a config
 // xray would reject obscurely.
 func TestUnservedVariantIsRefused(t *testing.T) {
-	if _, err := Config(stateWith(`{"variant":"trojan","transport":"tcp","security":"tls"}`), 10085); err == nil {
-		t.Fatal("trojan should be refused until its phase")
+	if _, err := Config(stateWith(`{"variant":"shadowsocks","transport":"tcp","security":"tls","method":"x"}`), 10085); err == nil {
+		t.Fatal("shadowsocks should be refused until its phase")
 	}
 }

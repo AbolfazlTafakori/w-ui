@@ -72,11 +72,8 @@ func Config(state *xrayconf.State, apiPort int) ([]byte, error) {
 			return nil, fmt.Errorf("xraygen: inbound is not readable: %w", err)
 		}
 	}
-	if in.Variant != "vless" {
-		return nil, fmt.Errorf("xraygen: variant %q is not served yet", in.Variant)
-	}
 
-	served, err := vlessInbound(state.Interface, in)
+	served, err := servedInbound(state.Interface, in)
 	if err != nil {
 		return nil, err
 	}
@@ -114,31 +111,48 @@ func Config(state *xrayconf.State, apiPort int) ([]byte, error) {
 	return json.Marshal(cfg)
 }
 
-// vlessInbound builds the served VLESS inbound: its clients, and the stream it
-// rides.
-func vlessInbound(iface xrayconf.Iface, in inbound) (map[string]any, error) {
-	clients := make([]any, 0, len(iface.Accounts))
-	for _, a := range iface.Accounts {
-		c := map[string]any{"id": a.Secret, "email": a.Email}
-		if a.Flow != "" {
-			c["flow"] = a.Flow
-		}
-		clients = append(clients, c)
-	}
-
+// servedInbound builds the served inbound: its protocol, its clients and the
+// stream it rides.
+func servedInbound(iface xrayconf.Iface, in inbound) (map[string]any, error) {
 	stream, err := streamSettings(in)
 	if err != nil {
 		return nil, err
 	}
+
+	var settings map[string]any
+	switch in.Variant {
+	case "vless":
+		clients := make([]any, 0, len(iface.Accounts))
+		for _, a := range iface.Accounts {
+			c := map[string]any{"id": a.Secret, "email": a.Email}
+			if a.Flow != "" {
+				c["flow"] = a.Flow
+			}
+			clients = append(clients, c)
+		}
+		settings = map[string]any{"clients": clients, "decryption": "none"}
+	case "vmess":
+		clients := make([]any, 0, len(iface.Accounts))
+		for _, a := range iface.Accounts {
+			clients = append(clients, map[string]any{"id": a.Secret, "email": a.Email})
+		}
+		settings = map[string]any{"clients": clients}
+	case "trojan":
+		clients := make([]any, 0, len(iface.Accounts))
+		for _, a := range iface.Accounts {
+			clients = append(clients, map[string]any{"password": a.Secret, "email": a.Email})
+		}
+		settings = map[string]any{"clients": clients}
+	default:
+		return nil, fmt.Errorf("xraygen: variant %q is not served yet", in.Variant)
+	}
+
 	return map[string]any{
-		"tag":      fmt.Sprintf("inbound-%d", iface.ID),
-		"listen":   "0.0.0.0",
-		"port":     iface.Port,
-		"protocol": "vless",
-		"settings": map[string]any{
-			"clients":    clients,
-			"decryption": "none",
-		},
+		"tag":            fmt.Sprintf("inbound-%d", iface.ID),
+		"listen":         "0.0.0.0",
+		"port":           iface.Port,
+		"protocol":       string(in.Variant),
+		"settings":       settings,
 		"streamSettings": stream,
 	}, nil
 }

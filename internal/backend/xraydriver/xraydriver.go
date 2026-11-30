@@ -289,7 +289,7 @@ func (d *Driver) Render(_ context.Context, acc *model.Account, iface *model.Inte
 	return backend.ClientProfile{
 		Filename: acc.DeviceName + "-vless.txt",
 		MIMEType: "text/plain; charset=utf-8",
-		Body:     []byte(xraylink.VLESS(iface, acc, iface.Name)),
+		Body:     []byte(xraylink.Link(iface, acc, iface.Name)),
 	}, nil
 }
 

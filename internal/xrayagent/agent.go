@@ -36,11 +36,13 @@ import (
 // `xray api` to reach. Fixed: a server carries one xray engine.
 const APIPort = 10085
 
-// User is one device as the engine is told to add it.
+// User is one device as the engine is told to add it. Variant decides the
+// shape xray's api is given: a UUID for vless and vmess, a password for trojan.
 type User struct {
-	Email  string
-	Secret string
-	Flow   string
+	Variant string
+	Email   string
+	Secret  string
+	Flow    string
 }
 
 // Engine is what the agent does to the machine: everything that touches xray.
@@ -91,8 +93,10 @@ type Agent struct {
 	// applied is the device set xray is carrying, by account id, so a pass can
 	// tell what to add and what to remove.
 	applied map[uint]xrayconf.Account
-	// tag is the served inbound's tag, which `xray api` addresses.
-	tag string
+	// tag is the served inbound's tag, which `xray api` addresses; variant is
+	// the inbound's protocol, which decides a user's shape.
+	tag     string
+	variant string
 	// idle is whether the last pass found no inbound and took xray down.
 	idle bool
 }
@@ -153,6 +157,7 @@ func (a *Agent) Step(ctx context.Context) error {
 // change, the devices added and removed in place when only they do.
 func (a *Agent) apply(ctx context.Context, want *xrayconf.State) error {
 	a.tag = fmt.Sprintf("inbound-%d", want.Interface.ID)
+	a.variant = inboundVariant(want)
 	fp := inboundFingerprint(want)
 
 	if fp != a.appliedInbound {
@@ -197,7 +202,7 @@ func (a *Agent) diffUsers(ctx context.Context, want []xrayconf.Account) error {
 			// A changed device: drop the old identity before the new one.
 			_ = a.sys.RemoveUser(ctx, a.tag, prev.Email)
 		}
-		if err := a.sys.AddUser(ctx, a.tag, User{Email: acc.Email, Secret: acc.Secret, Flow: acc.Flow}); err != nil {
+		if err := a.sys.AddUser(ctx, a.tag, User{Variant: a.variant, Email: acc.Email, Secret: acc.Secret, Flow: acc.Flow}); err != nil {
 			return fmt.Errorf("adding a device: %w", err)
 		}
 		a.applied[id] = acc
@@ -344,6 +349,17 @@ func inboundFingerprint(s *xrayconf.State) string {
 	fmt.Fprintf(h, "%d\x00%d\x00", s.Interface.ID, s.Interface.Port)
 	h.Write(s.Interface.Inbound)
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// inboundVariant reads the inbound's protocol from the carried settings, so a
+// user is added in the shape that protocol takes. Empty when it cannot be
+// read; the engine then falls back to vless.
+func inboundVariant(s *xrayconf.State) string {
+	var in struct {
+		Variant string `json:"variant"`
+	}
+	_ = json.Unmarshal(s.Interface.Inbound, &in)
+	return in.Variant
 }
 
 // byID indexes accounts by their id.

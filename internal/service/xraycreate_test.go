@@ -85,3 +85,18 @@ func TestBuildAccountNativeXrayGetsUuidAndAddress(t *testing.T) {
 func uuidLike(s string) bool {
 	return len(s) == 36 && s[8] == '-' && s[13] == '-' && s[14] == '4'
 }
+
+// A Trojan device is given a password, not a UUID: trojan authenticates by one.
+func TestBuildAccountTrojanGetsAPassword(t *testing.T) {
+	db := testDB(t)
+	s := NewClients(db, ipam.NewPools(), quietLog())
+	iface := &model.Interface{ID: 7, Protocol: model.ProtocolXrayNative, Subnet: "10.88.0.0/24",
+		Xray: model.JSON(model.XrayParams{Variant: model.XrayTrojan, Transport: model.XrayTCP, Security: model.XraySecurityTLS})}
+	acc, err := s.buildAccount(&model.Client{ID: 1, Name: "Ali"}, iface, "phone", netip.MustParseAddr("10.88.0.2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if acc.Secret == "" || uuidLike(acc.Secret) {
+		t.Fatalf("trojan secret should be a password, not a UUID: %q", acc.Secret)
+	}
+}

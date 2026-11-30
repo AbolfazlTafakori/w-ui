@@ -1,11 +1,13 @@
-// Package xraylink renders a native xray inbound and a device as the
-// vless:// link every proxy app imports -- v2rayNG, v2rayN, Hiddify, NekoBox,
-// Streisand. It is the client side of what xraygen writes the server side, the
-// same inbound seen from the other end, so the two cannot disagree about a
-// transport or a security layer.
+// Package xraylink renders a native xray inbound and a device as the link every
+// proxy app imports -- vless://, vmess://, trojan:// for v2rayNG, v2rayN,
+// Hiddify, NekoBox, Streisand. It is the client side of what xraygen writes the
+// server side, the same inbound seen from the other end, so the two cannot
+// disagree about a transport or a security layer.
 package xraylink
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -14,22 +16,27 @@ import (
 )
 
 // clientFingerprint is the TLS fingerprint a client presents. Chrome's is the
-// safe default Reality and TLS both expect; it is not a per-inbound choice
-// worth a column yet.
+// safe default Reality and TLS both expect.
 const clientFingerprint = "chrome"
 
-// VLESS is the device's link: its UUID at the inbound's address, with the
-// stream and security the inbound serves as query parameters, and name as the
-// label the app lists it under.
-func VLESS(iface *model.Interface, acc *model.Account, name string) string {
-	p := iface.Xray.V
+// Link is the device's link in the form its inbound's variant takes.
+func Link(iface *model.Interface, acc *model.Account, name string) string {
+	switch iface.Xray.V.Variant {
+	case model.XrayVMess:
+		return vmess(iface, acc, name)
+	case model.XrayTrojan:
+		return trojan(iface, acc, name)
+	default:
+		return VLESS(iface, acc, name)
+	}
+}
+
+// streamQuery is the transport-and-security parameters a vless or trojan link
+// carries, shared because the two read them the same way.
+func streamQuery(p model.XrayParams) url.Values {
 	q := url.Values{}
-	q.Set("encryption", "none")
 	q.Set("type", str(p.Transport, string(model.XrayTCP)))
 	q.Set("security", str(p.Security, string(model.XraySecurityNone)))
-	if p.Flow != "" {
-		q.Set("flow", p.Flow)
-	}
 
 	switch p.Transport {
 	case model.XrayWS, model.XrayHTTPUpgrade, model.XrayXHTTP:
@@ -59,26 +66,95 @@ func VLESS(iface *model.Interface, acc *model.Account, name string) string {
 		}
 		q.Set("fp", clientFingerprint)
 	case model.XraySecurityTLS:
-		sni := p.TLS.ServerName
-		if sni == "" {
-			sni = p.Host
-		}
-		if sni != "" {
+		if sni := tlsSNI(p); sni != "" {
 			q.Set("sni", sni)
 		}
 		q.Set("fp", clientFingerprint)
 	}
-
-	host := hostport(iface.EndpointHost, iface.ListenPort)
-	return fmt.Sprintf("vless://%s@%s?%s#%s", acc.Secret, host, q.Encode(), url.PathEscape(name))
+	return q
 }
 
-// hostport joins a host and port, bracketing a bare IPv6 address.
-func hostport(host string, port int) string {
+// VLESS is the device's link: its UUID at the inbound's address, with the
+// stream and security the inbound serves, and name as the label the app lists
+// it under.
+func VLESS(iface *model.Interface, acc *model.Account, name string) string {
+	p := iface.Xray.V
+	q := streamQuery(p)
+	q.Set("encryption", "none")
+	if p.Flow != "" {
+		q.Set("flow", p.Flow)
+	}
+	return fmt.Sprintf("vless://%s@%s?%s#%s", acc.Secret, hostport(iface), q.Encode(), url.PathEscape(name))
+}
+
+// trojan is the device's link: its password at the inbound's address, with the
+// same stream parameters a vless link carries.
+func trojan(iface *model.Interface, acc *model.Account, name string) string {
+	// url.User escapes the password by the userinfo rules (a space becomes
+	// %20, not +), so a special character cannot break the link.
+	return fmt.Sprintf("trojan://%s@%s?%s#%s", url.User(acc.Secret).String(), hostport(iface), streamQuery(iface.Xray.V).Encode(), url.PathEscape(name))
+}
+
+// vmess is the device's link: a base64-encoded JSON object, the shape v2rayN
+// defined and every app reads.
+func vmess(iface *model.Interface, acc *model.Account, name string) string {
+	p := iface.Xray.V
+	j := map[string]string{
+		"v":    "2",
+		"ps":   name,
+		"add":  iface.EndpointHost,
+		"port": strconv.Itoa(iface.ListenPort),
+		"id":   acc.Secret,
+		"aid":  "0",
+		"scy":  "auto",
+		"net":  str(p.Transport, string(model.XrayTCP)),
+		"type": "none",
+	}
+	switch p.Transport {
+	case model.XrayWS, model.XrayHTTPUpgrade, model.XrayXHTTP:
+		j["path"], j["host"] = p.Path, p.Host
+	case model.XrayGRPC:
+		j["path"] = p.ServiceName // v2rayN carries the grpc service name in "path"
+	}
+	switch p.Security {
+	case model.XraySecurityReality:
+		j["tls"] = "reality"
+		if len(p.Reality.ServerNames) > 0 {
+			j["sni"] = p.Reality.ServerNames[0]
+		}
+		j["pbk"] = p.Reality.PublicKey
+		if len(p.Reality.ShortIDs) > 0 {
+			j["sid"] = p.Reality.ShortIDs[0]
+		}
+		j["fp"] = clientFingerprint
+	case model.XraySecurityTLS:
+		j["tls"] = "tls"
+		if sni := tlsSNI(p); sni != "" {
+			j["sni"] = sni
+		}
+		j["fp"] = clientFingerprint
+	default:
+		j["tls"] = ""
+	}
+	body, _ := json.Marshal(j)
+	return "vmess://" + base64.StdEncoding.EncodeToString(body)
+}
+
+// tlsSNI is a TLS inbound's server name, falling back to the transport host.
+func tlsSNI(p model.XrayParams) string {
+	if p.TLS.ServerName != "" {
+		return p.TLS.ServerName
+	}
+	return p.Host
+}
+
+// hostport is the inbound's dialable address.
+func hostport(iface *model.Interface) string {
+	host := iface.EndpointHost
 	if host == "" {
 		host = "127.0.0.1"
 	}
-	return host + ":" + strconv.Itoa(port)
+	return host + ":" + strconv.Itoa(iface.ListenPort)
 }
 
 // str is value, or fallback when value is empty.

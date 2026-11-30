@@ -203,7 +203,7 @@ func renderXray(acc *model.Account, iface *model.Interface, v endpoints.HostVari
 	return &Profile{
 		Filename: fmt.Sprintf("%s.txt", filenameFor(acc)),
 		MIMEType: "text/plain; charset=utf-8",
-		Body:     xraylink.VLESS(iface, acc, name),
+		Body:     xraylink.Link(iface, acc, name),
 	}
 }
 

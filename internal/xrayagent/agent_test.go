@@ -261,6 +261,28 @@ func TestARefusedApiAddRecoversByRestart(t *testing.T) {
 	}
 }
 
+// The inbound's variant reaches the engine with each added device, so xray is
+// told the right shape -- a vmess user, not a vless one.
+func TestVariantReachesTheEngine(t *testing.T) {
+	a, e, f := newAgent()
+	vmess := stateOf(acct(1, "uuid-1"))
+	vmess.Interface.Inbound = json.RawMessage(`{"variant":"vmess","transport":"tcp","security":"tls"}`)
+	f.set(t, vmess)
+	if err := a.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// Add a device so the api is used, carrying the variant.
+	vmess2 := stateOf(acct(1, "uuid-1"), acct(2, "uuid-2"))
+	vmess2.Interface.Inbound = vmess.Interface.Inbound
+	f.set(t, vmess2)
+	if err := a.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.added) != 1 || e.added[0].Variant != "vmess" {
+		t.Fatalf("the engine was not told the variant: %+v", e.added)
+	}
+}
+
 // No state means the inbound is gone: xray is stopped and the report removed.
 func TestNoStateStopsXray(t *testing.T) {
 	a, e, f := newAgent()

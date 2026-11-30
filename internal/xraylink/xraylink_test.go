@@ -1,7 +1,10 @@
 package xraylink
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/abolfazl/w-ui/internal/database/model"
@@ -93,6 +96,58 @@ func TestGrpcLink(t *testing.T) {
 	if q.Get("type") != "grpc" || q.Get("serviceName") != "gun" || q.Get("mode") != "gun" {
 		t.Errorf("grpc params: %v", q)
 	}
+}
+
+// Link dispatches on the variant: a vmess inbound gives a base64 vmess link, a
+// trojan inbound a trojan link with the password in the userinfo.
+func TestLinkDispatchesByVariant(t *testing.T) {
+	// VMess: a base64 JSON object with the device and the stream.
+	iface := ifaceWith(model.XrayParams{
+		Variant: model.XrayVMess, Transport: model.XrayWS, Security: model.XraySecurityTLS,
+		Path: "/m", Host: "h.example.com", TLS: model.XrayTLS{ServerName: "h.example.com"},
+	})
+	link := Link(iface, dev(), "vm")
+	if !strings.HasPrefix(link, "vmess://") {
+		t.Fatalf("not a vmess link: %q", link)
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(link, "vmess://"))
+	if err != nil {
+		t.Fatalf("vmess body not base64: %v", err)
+	}
+	var j map[string]string
+	if err := json.Unmarshal(raw, &j); err != nil {
+		t.Fatalf("vmess body not JSON: %v", err)
+	}
+	if j["id"] != "11111111-1111-1111-1111-111111111111" || j["add"] != "vpn.example.com" || j["port"] != "443" ||
+		j["net"] != "ws" || j["path"] != "/m" || j["tls"] != "tls" {
+		t.Fatalf("vmess json wrong: %v", j)
+	}
+
+	// Trojan: the password at the inbound's address, same stream params.
+	iface = ifaceWith(model.XrayParams{
+		Variant: model.XrayTrojan, Transport: model.XrayGRPC, Security: model.XraySecurityTLS,
+		ServiceName: "gun", TLS: model.XrayTLS{ServerName: "h"},
+	})
+	acc := &model.Account{Secret: "p@ss word", DeviceName: "phone"}
+	link = Link(iface, acc, "tj")
+	u, q := parseLink2(t, link, "trojan")
+	// The password is percent-escaped in the userinfo, so a special character
+	// cannot break the link; url.Parse hands it back decoded.
+	if u.User.Username() != "p@ss word" || u.Host != "vpn.example.com:443" {
+		t.Fatalf("trojan userinfo/host wrong: user=%q host=%q", u.User.Username(), u.Host)
+	}
+	if q.Get("type") != "grpc" || q.Get("serviceName") != "gun" || q.Get("security") != "tls" {
+		t.Fatalf("trojan stream params: %v", q)
+	}
+}
+
+func parseLink2(t *testing.T, link, scheme string) (*url.URL, url.Values) {
+	t.Helper()
+	u, err := url.Parse(link)
+	if err != nil || u.Scheme != scheme {
+		t.Fatalf("link %q is not a %s URL: %v", link, scheme, err)
+	}
+	return u, u.Query()
 }
 
 // Plain security carries no sni or key, and no flow without a security layer.

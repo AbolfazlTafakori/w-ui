@@ -484,15 +484,24 @@ func (s *Clients) buildAccount(client *model.Client, iface *model.Interface, nam
 		acc.Secret = secret
 
 	case model.ProtocolXrayNative:
-		// The device's VLESS/VMess UUID. It carries no tunnel traffic by its
-		// address -- xray meters it by its email -- but it still gets one from
-		// the pool, like every other device, so it is unique on the inbound and
-		// flows through the same desired set and sync.
-		id, err := xraykey.NewUUID()
-		if err != nil {
-			return nil, err
+		// The device's identity: a UUID for VLESS and VMess, a password for
+		// Trojan. It carries no tunnel traffic by its address -- xray meters it
+		// by its email -- but it still gets one from the pool, like every other
+		// device, so it is unique on the inbound and flows through the same
+		// desired set and sync.
+		if iface.Xray.V.Variant == model.XrayTrojan {
+			secret, err := ovpnconf.NewSecret(16)
+			if err != nil {
+				return nil, err
+			}
+			acc.Secret = secret
+		} else {
+			id, err := xraykey.NewUUID()
+			if err != nil {
+				return nil, err
+			}
+			acc.Secret = id
 		}
-		acc.Secret = id
 	}
 	return acc, nil
 }
