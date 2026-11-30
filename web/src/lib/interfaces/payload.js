@@ -3,7 +3,7 @@
 // settings while it is plain UDP, the protocols not chosen), and the server
 // refuses a field it does not know, so a request is built from the fields the
 // server takes, named one by one, never from the form with a few taken out.
-import { ocPayload, proven, wsOf, wsPayload } from './rows.js'
+import { ocPayload, proven, wsOf, wsPayload, xrayPayload } from './rows.js'
 
 // A WireGuard tunnel's transport as the form asks for it: plain UDP, or a
 // stealth one and its port, and anchor's, drift's, relay's or bare's name, path and
@@ -97,6 +97,7 @@ export function createPayload(input) {
     ...(p === 'l2tp' && input.l2tpPlain ? { l2tpPlain: true } : {}),
     ...(p === 'ikev2' ? { ikev2Modes: input.ikev2Modes } : {}),
     ...(p === 'openconnect' ? { openconnect: ocPayload(input.oc) } : {}),
+    ...(p === 'xray-native' ? { xrayNative: xrayPayload(input.xray) } : {}),
     ...(p === 'wireguard' && wgTransportOf(input).transport !== 'udp' ? wgTransportOf(input) : {}),
     // The profile the form shows, as drawn for this server and perhaps
     // changed: what is created is what the operator saw.

@@ -48,7 +48,26 @@ const defaults = {
   ikev2: { name: 'ike0', listenPort: 500, subnet: '10.79.0.0/16', mtu: 1400 },
   // Any port; 443, where it looks like the web, unless something holds it.
   openconnect: { name: 'oc0', listenPort: 443, subnet: '10.81.0.0/16', mtu: 1400 },
+  // Native xray: VLESS behind Reality on 443, the common choice.
+  'xray-native': { name: 'xray0', listenPort: 443, subnet: '10.90.0.0/16', mtu: 1420 },
 }
+
+// A native xray inbound as the form holds it: the panel draws the Reality keys,
+// so the operator chooses only the transport, the security and the site Reality
+// borrows a handshake from.
+const XRAY_DEFAULTS = { transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true }
+const xrayForm = (x) =>
+  x
+    ? {
+        transport: x.transport || 'tcp',
+        security: x.security || 'reality',
+        site: x.reality?.serverNames?.[0] || x.tls?.serverName || '',
+        path: x.path || '',
+        host: x.host || '',
+        serviceName: x.serviceName || '',
+        usePanelCert: x.tls ? !!x.tls.usePanelCert : true,
+      }
+    : { ...XRAY_DEFAULTS }
 
 // The four ways into an IKEv2 tunnel, each a type in a device's own VPN
 // settings.
@@ -90,6 +109,9 @@ const form = ref(
           camouflageSecret: props.iface.openconnect?.camouflageSecret || '',
           usePanelCert: props.iface.openconnect ? !!props.iface.openconnect.usePanelCert : true,
         },
+        // Native xray's inbound as the form holds it, read from the stored
+        // settings; empty for any other protocol.
+        xray: xrayForm(props.iface.protocol === 'xray-native' ? props.iface.xray : null),
         // A copy to edit; what is sent is compared with the tunnel's own.
         awg: { ...(props.iface.awg || {}) },
         awgLevel: usesAwg2(props.iface.awg) ? 'modern' : 'classic',
@@ -125,6 +147,8 @@ const form = ref(
         // (its secret drawn by the server unless one is typed), and the
         // panel's own certificate when it covers the address.
         oc: { dtls: true, camouflage: true, camouflageSecret: '', usePanelCert: true },
+        // Native xray's inbound; the panel draws the Reality keys on create.
+        xray: { ...XRAY_DEFAULTS },
         // Drawn by the panel for this server the moment AmneziaWG is chosen.
         awg: null,
         awgLevel: 'modern',
@@ -140,7 +164,7 @@ const busy = ref(false)
 
 // The protocols in the order they are usually chosen, whatever order the
 // server lists them in; one it adds later goes at the end.
-const ORDER = ['wireguard', 'openvpn', 'openconnect', 'ikev2', 'l2tp', 'pptp']
+const ORDER = ['wireguard', 'openvpn', 'xray-native', 'openconnect', 'ikev2', 'l2tp', 'pptp']
 const rank = (p) => (ORDER.includes(p) ? ORDER.indexOf(p) : ORDER.length)
 const ownProtocols = computed(() => [...(store.meta?.protocols || ['wireguard'])].sort((a, b) => rank(a) - rank(b)))
 // A 3x-ui or Pasarguard node serves what its xray does, not what this panel
@@ -171,6 +195,7 @@ const isL2TP = computed(() => form.value.protocol === 'l2tp')
 const isPPTP = computed(() => form.value.protocol === 'pptp')
 const isIKEv2 = computed(() => form.value.protocol === 'ikev2')
 const isOC = computed(() => form.value.protocol === 'openconnect')
+const isXrayNative = computed(() => form.value.protocol === 'xray-native')
 // A camouflage secret drawn here, from the same alphabet the server draws
 // from: letters and digits.
 function drawCamouflage() {
@@ -394,6 +419,7 @@ function chooseProtocol(p) {
   form.value.transport = 'udp'
   form.value.transportPort = ''
   form.value.ws = wsOf(null)
+  form.value.xray = { ...XRAY_DEFAULTS }
 }
 
 const fieldError = ref('')
@@ -1011,6 +1037,84 @@ defineExpose({ showError })
                 <span>{{ t(props.iface.openconnect.certSource === 'panel' ? 'interface.ocCertPanel' : 'interface.ocCertOwn') }}</span>
               </div>
             </div>
+          </section>
+
+          <!-- Native xray: a VLESS inbound this panel runs. The operator picks
+               the transport, the security and (for Reality) the site to borrow
+               a handshake from; the panel draws the keys on create. -->
+          <section v-if="isXrayNative" class="l2tp-box" aria-labelledby="if-xray">
+            <div id="if-xray" class="l2tp-head"><AntIcon name="SafetyCertificateOutlined" />{{ t('interface.xraySection') }}</div>
+            <div class="arow16">
+              <div class="acol6">
+                <div class="aform-item">
+                  <label class="aform-label" for="if-xray-sec">{{ t('interface.xraySecurity') }}</label>
+                  <div class="aselect has-ic">
+                    <span class="in-ic ok"><AntIcon name="SafetyCertificateOutlined" /></span>
+                    <select id="if-xray-sec" v-model="form.xray.security">
+                      <option value="reality">Reality</option>
+                      <option value="tls">TLS</option>
+                      <option value="none">{{ t('interface.xrayNone') }}</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+              <div class="acol6">
+                <div class="aform-item">
+                  <label class="aform-label" for="if-xray-net">{{ t('interface.xrayTransport') }}</label>
+                  <div class="aselect has-ic">
+                    <span class="in-ic ok"><AntIcon name="ApiOutlined" /></span>
+                    <select id="if-xray-net" v-model="form.xray.transport">
+                      <option value="tcp">TCP</option>
+                      <option value="ws">WebSocket</option>
+                      <option value="grpc">gRPC</option>
+                      <option value="httpupgrade">HTTPUpgrade</option>
+                      <option value="xhttp">XHTTP</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div v-if="form.xray.security === 'reality'" class="aform-item">
+              <label class="aform-label required" for="if-xray-site">{{ t('interface.xraySni') }}</label>
+              <label class="ainput block has-ic" :class="{ invalid: fieldName === 'xrayNative' }">
+                <span class="in-ic mono-ic">@</span>
+                <input id="if-xray-site" v-model="form.xray.site" class="ltr" autocomplete="off" spellcheck="false" placeholder="www.speedtest.net" @input="clearError('xrayNative')" />
+              </label>
+              <p v-if="fieldName === 'xrayNative'" class="field-error" role="alert">{{ fieldError }}</p>
+              <p v-else class="field-hint">{{ t('interface.xraySniHint') }}</p>
+            </div>
+
+            <div v-else-if="form.xray.security === 'tls'" class="aform-item">
+              <div class="opt-card" :class="{ on: form.xray.usePanelCert }">
+                <div class="opt-text">
+                  <div class="opt-title">{{ t('interface.ocPanelCert') }}</div>
+                  <div class="opt-desc">{{ t('interface.ocPanelCertDesc') }}</div>
+                </div>
+                <Toggle v-model="form.xray.usePanelCert" :label="t('interface.ocPanelCert')" />
+              </div>
+            </div>
+
+            <div v-if="form.xray.transport === 'ws' || form.xray.transport === 'httpupgrade' || form.xray.transport === 'xhttp'" class="arow16">
+              <div class="acol6">
+                <div class="aform-item">
+                  <label class="aform-label" for="if-xray-path">{{ t('interface.xrayPath') }}</label>
+                  <label class="ainput block"><input id="if-xray-path" v-model="form.xray.path" class="ltr" autocomplete="off" spellcheck="false" placeholder="/" /></label>
+                </div>
+              </div>
+              <div class="acol6">
+                <div class="aform-item">
+                  <label class="aform-label" for="if-xray-host">{{ t('interface.xrayHost') }}</label>
+                  <label class="ainput block"><input id="if-xray-host" v-model="form.xray.host" class="ltr" autocomplete="off" spellcheck="false" /></label>
+                </div>
+              </div>
+            </div>
+            <div v-else-if="form.xray.transport === 'grpc'" class="aform-item">
+              <label class="aform-label" for="if-xray-svc">{{ t('interface.xrayServiceName') }}</label>
+              <label class="ainput block"><input id="if-xray-svc" v-model="form.xray.serviceName" class="ltr" autocomplete="off" spellcheck="false" /></label>
+            </div>
+
+            <div class="aalert info slim"><AntIcon name="InfoCircleOutlined" /><span>{{ t('interface.xrayKeysNote') }}</span></div>
           </section>
 
           <!-- IKEv2: the ways a device may sign in, each a type in its own

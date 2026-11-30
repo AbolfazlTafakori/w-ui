@@ -161,6 +161,29 @@ export function ocPayload(oc) {
   return out
 }
 
+// A native xray inbound as the server's model.XrayParams takes it. VLESS is the
+// one variant the form makes; the panel draws a Reality inbound's keys, so the
+// form sends only the site Reality borrows a handshake from, as the dest and
+// the one server name. A flow rides TCP, where xtls-rprx-vision belongs.
+export function xrayPayload(x) {
+  const transport = x?.transport || 'tcp'
+  const security = x?.security || 'reality'
+  const out = { variant: 'vless', transport, security }
+  const site = (x?.site || '').trim()
+  if (security === 'reality') {
+    out.reality = { dest: site ? `${site}:443` : '', serverNames: site ? [site] : [] }
+  } else if (security === 'tls') {
+    out.tls = { usePanelCert: x?.usePanelCert !== false, serverName: site }
+  }
+  if (security !== 'none' && transport === 'tcp') out.flow = 'xtls-rprx-vision'
+  if (transport === 'ws' || transport === 'httpupgrade' || transport === 'xhttp') {
+    out.path = (x?.path || '').trim()
+    out.host = (x?.host || '').trim()
+  }
+  if (transport === 'grpc') out.serviceName = (x?.serviceName || '').trim()
+  return out
+}
+
 // fronted says a WireGuard transport is behind the operator's web server:
 // drift, relay, or bare without TLS.
 export function fronted(transport) {
