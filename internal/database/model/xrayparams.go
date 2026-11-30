@@ -16,7 +16,18 @@ var (
 	// Only the AES 2022 methods: they alone take more than one user, which a
 	// panel's inbound always has. chacha20 is single-user, so it is left out.
 	xraySSMethods = []string{"2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm"}
+	// The uTLS browser fingerprints a client may present on a TLS or Reality
+	// handshake, so it looks like a real browser's.
+	xrayFingerprints = []string{"chrome", "firefox", "safari", "ios", "android", "edge", "360", "qq", "random", "randomized"}
+	// The protocols a TLS inbound may offer.
+	xrayALPNs = []string{"h2", "http/1.1", "h3"}
 )
+
+// XrayFingerprints is the uTLS fingerprints a native inbound offers.
+func XrayFingerprints() []string { return append([]string(nil), xrayFingerprints...) }
+
+// DefaultXrayFingerprint is what an inbound uses when none is chosen.
+const DefaultXrayFingerprint = "chrome"
 
 // XraySSMethods is the Shadowsocks ciphers a native inbound offers.
 func XraySSMethods() []string { return append([]string(nil), xraySSMethods...) }
@@ -50,6 +61,15 @@ func (p *XrayParams) Normalize() {
 	// is a client-breaking mismatch, so it is cleared rather than trusted.
 	if p.Variant != XrayVLESS || p.Security == XraySecurityNone {
 		p.Flow = ""
+	}
+	// A fingerprint is a TLS/Reality handshake's; plain and Shadowsocks have no
+	// handshake to shape, so it is cleared there and defaulted where it applies.
+	if p.Security == XraySecurityTLS || p.Security == XraySecurityReality {
+		if p.Fingerprint == "" {
+			p.Fingerprint = DefaultXrayFingerprint
+		}
+	} else {
+		p.Fingerprint = ""
 	}
 }
 
@@ -101,6 +121,14 @@ func (p XrayParams) ValidateShape() error {
 		}
 		if p.Flow != "xtls-rprx-vision" {
 			return fmt.Errorf("xray: unknown flow %q", p.Flow)
+		}
+	}
+	if p.Fingerprint != "" && !slices.Contains(xrayFingerprints, p.Fingerprint) {
+		return fmt.Errorf("xray: unknown fingerprint %q", p.Fingerprint)
+	}
+	for _, a := range p.TLS.ALPN {
+		if !slices.Contains(xrayALPNs, a) {
+			return fmt.Errorf("xray: unknown alpn %q", a)
 		}
 	}
 	return nil

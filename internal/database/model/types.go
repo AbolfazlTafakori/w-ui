@@ -512,6 +512,11 @@ type XrayParams struct {
 	// on TLS or Reality carries one.
 	Flow string `json:"flow,omitempty"`
 
+	// Fingerprint is the uTLS browser fingerprint a client presents on a TLS or
+	// Reality connection, so the handshake looks like a real browser's. Empty
+	// is the panel's default (chrome).
+	Fingerprint string `json:"fingerprint,omitempty"`
+
 	// Transport detail: Path and Host serve ws, httpupgrade and xhttp;
 	// ServiceName serves grpc. Method is a Shadowsocks cipher, and SSPassword
 	// its inbound-wide server key (base64), which the panel draws and every
@@ -536,6 +541,9 @@ type XrayTLS struct {
 	UsePanelCert bool   `json:"usePanelCert"`
 	Cert         string `json:"cert,omitempty"`
 	Key          string `json:"key,omitempty"`
+	// ALPN is the protocols the inbound offers, in order ("h2", "http/1.1").
+	// Empty leaves xray's default.
+	ALPN []string `json:"alpn,omitempty"`
 }
 
 // XrayReality holds a Reality inbound's keys and the site whose TLS handshake
@@ -547,4 +555,7 @@ type XrayReality struct {
 	PrivateKey  string   `json:"privateKey,omitempty"`  // x25519, server side
 	PublicKey   string   `json:"publicKey,omitempty"`   // x25519, handed to clients
 	ShortIDs    []string `json:"shortIds,omitempty"`
+	// SpiderX is the crawler path a client walks on the borrowed site before
+	// the real handshake, "/" or empty for none. Client-side, carried in links.
+	SpiderX string `json:"spiderX,omitempty"`
 }

@@ -172,6 +172,31 @@ func TestShadowsocksLink(t *testing.T) {
 	}
 }
 
+// The chosen fingerprint, the spiderX path and ALPN reach the link, so a
+// device presents the handshake the operator picked.
+func TestTlsRealityDetailInLinks(t *testing.T) {
+	// Reality: the chosen fingerprint and spiderX.
+	link := VLESS(ifaceWith(model.XrayParams{
+		Variant: model.XrayVLESS, Transport: model.XrayTCP, Security: model.XraySecurityReality,
+		Fingerprint: "firefox",
+		Reality:     model.XrayReality{ServerNames: []string{"d"}, PublicKey: "P", SpiderX: "/x"},
+	}), dev(), "r")
+	_, q := parseLink(t, link)
+	if q.Get("fp") != "firefox" || q.Get("spx") != "/x" {
+		t.Fatalf("reality fp/spx: fp=%q spx=%q", q.Get("fp"), q.Get("spx"))
+	}
+
+	// TLS: the chosen fingerprint and ALPN.
+	link = VLESS(ifaceWith(model.XrayParams{
+		Variant: model.XrayVLESS, Transport: model.XrayWS, Security: model.XraySecurityTLS,
+		Fingerprint: "safari", TLS: model.XrayTLS{ServerName: "h", ALPN: []string{"h2", "http/1.1"}},
+	}), dev(), "t")
+	_, q = parseLink(t, link)
+	if q.Get("fp") != "safari" || q.Get("alpn") != "h2,http/1.1" {
+		t.Fatalf("tls fp/alpn: fp=%q alpn=%q", q.Get("fp"), q.Get("alpn"))
+	}
+}
+
 // Plain security carries no sni or key, and no flow without a security layer.
 func TestNoSecurityLink(t *testing.T) {
 	link := VLESS(ifaceWith(model.XrayParams{

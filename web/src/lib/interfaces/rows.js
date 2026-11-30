@@ -175,11 +175,18 @@ export function xrayPayload(x) {
   const transport = x?.transport || 'tcp'
   const security = x?.security || 'reality'
   const out = { variant, transport, security }
-  const site = (x?.site || '').trim()
+  // A comma or space separated list, trimmed; the first is the handshake's.
+  const sites = (x?.site || '').split(/[,\s]+/).map((s) => s.trim()).filter(Boolean)
   if (security === 'reality') {
-    out.reality = { dest: site ? `${site}:443` : '', serverNames: site ? [site] : [] }
+    out.fingerprint = x?.fingerprint || 'chrome'
+    out.reality = { dest: sites[0] ? `${sites[0]}:443` : '', serverNames: sites }
+    const spx = (x?.spiderX || '').trim()
+    if (spx) out.reality.spiderX = spx
   } else if (security === 'tls') {
-    out.tls = { usePanelCert: x?.usePanelCert !== false, serverName: site }
+    out.fingerprint = x?.fingerprint || 'chrome'
+    out.tls = { usePanelCert: x?.usePanelCert !== false, serverName: sites[0] || '' }
+    const alpn = (x?.alpn || '').split(/[,\s]+/).map((s) => s.trim()).filter(Boolean)
+    if (alpn.length) out.tls.alpn = alpn
   }
   if (variant === 'vless' && security !== 'none' && transport === 'tcp') out.flow = 'xtls-rprx-vision'
   if (transport === 'ws' || transport === 'httpupgrade' || transport === 'xhttp') {

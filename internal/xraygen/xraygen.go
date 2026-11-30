@@ -45,9 +45,10 @@ type inbound struct {
 }
 
 type inboundTLS struct {
-	ServerName string `json:"serverName"`
-	Cert       string `json:"cert"`
-	Key        string `json:"key"`
+	ServerName string   `json:"serverName"`
+	Cert       string   `json:"cert"`
+	Key        string   `json:"key"`
+	ALPN       []string `json:"alpn"`
 }
 
 type inboundReal struct {
@@ -219,6 +220,9 @@ func streamSettings(in inbound) (map[string]any, error) {
 		tls := map[string]any{}
 		if in.TLS.ServerName != "" {
 			tls["serverName"] = in.TLS.ServerName
+		}
+		if len(in.TLS.ALPN) > 0 {
+			tls["alpn"] = in.TLS.ALPN
 		}
 		if in.TLS.Cert != "" && in.TLS.Key != "" {
 			tls["certificates"] = []any{map[string]any{

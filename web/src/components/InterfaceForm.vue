@@ -55,7 +55,7 @@ const defaults = {
 // A native xray inbound as the form holds it: the panel draws the Reality keys,
 // so the operator chooses only the transport, the security and the site Reality
 // borrows a handshake from.
-const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm' }
+const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '' }
 const xrayForm = (x) =>
   x
     ? {
@@ -63,11 +63,14 @@ const xrayForm = (x) =>
         transport: x.transport || 'tcp',
         security: x.security || 'reality',
         method: x.method || '2022-blake3-aes-128-gcm',
-        site: x.reality?.serverNames?.[0] || x.tls?.serverName || '',
+        site: (x.reality?.serverNames || []).join(', ') || x.tls?.serverName || '',
         path: x.path || '',
         host: x.host || '',
         serviceName: x.serviceName || '',
         usePanelCert: x.tls ? !!x.tls.usePanelCert : true,
+        fingerprint: x.fingerprint || 'chrome',
+        alpn: (x.tls?.alpn || []).join(', '),
+        spiderX: x.reality?.spiderX || '',
       }
     : { ...XRAY_DEFAULTS }
 
@@ -198,6 +201,9 @@ const isPPTP = computed(() => form.value.protocol === 'pptp')
 const isIKEv2 = computed(() => form.value.protocol === 'ikev2')
 const isOC = computed(() => form.value.protocol === 'openconnect')
 const isXrayNative = computed(() => form.value.protocol === 'xray-native')
+// The uTLS fingerprints a device may present, so a TLS or Reality handshake
+// looks like a real browser's.
+const xrayFingerprints = ['chrome', 'firefox', 'safari', 'ios', 'android', 'edge', '360', 'qq', 'random', 'randomized']
 // Each variant's security is its own: Trojan cannot ride Reality (it has no
 // handshake of its own to hide), and Shadowsocks carries its own encryption
 // over plain TCP, so it takes no transport security at all.
@@ -1111,25 +1117,48 @@ defineExpose({ showError })
               </div>
             </div>
 
-            <div v-if="form.xray.security === 'reality'" class="aform-item">
-              <label class="aform-label required" for="if-xray-site">{{ t('interface.xraySni') }}</label>
-              <label class="ainput block has-ic" :class="{ invalid: fieldName === 'xrayNative' }">
-                <span class="in-ic mono-ic">@</span>
-                <input id="if-xray-site" v-model="form.xray.site" class="ltr" autocomplete="off" spellcheck="false" placeholder="www.speedtest.net" @input="clearError('xrayNative')" />
-              </label>
-              <p v-if="fieldName === 'xrayNative'" class="field-error" role="alert">{{ fieldError }}</p>
-              <p v-else class="field-hint">{{ t('interface.xraySniHint') }}</p>
+            <div v-if="form.xray.security === 'reality' || form.xray.security === 'tls'" class="aform-item">
+              <label class="aform-label" for="if-xray-fp">{{ t('interface.xrayFingerprint') }}</label>
+              <div class="aselect has-ic">
+                <span class="in-ic ok"><AntIcon name="SafetyCertificateOutlined" /></span>
+                <select id="if-xray-fp" v-model="form.xray.fingerprint">
+                  <option v-for="fp in xrayFingerprints" :key="fp" :value="fp">{{ fp }}</option>
+                </select>
+              </div>
+              <p class="field-hint">{{ t('interface.xrayFingerprintHint') }}</p>
             </div>
 
-            <div v-else-if="form.xray.security === 'tls'" class="aform-item">
-              <div class="opt-card" :class="{ on: form.xray.usePanelCert }">
-                <div class="opt-text">
-                  <div class="opt-title">{{ t('interface.ocPanelCert') }}</div>
-                  <div class="opt-desc">{{ t('interface.ocPanelCertDesc') }}</div>
-                </div>
-                <Toggle v-model="form.xray.usePanelCert" :label="t('interface.ocPanelCert')" />
+            <template v-if="form.xray.security === 'reality'">
+              <div class="aform-item">
+                <label class="aform-label required" for="if-xray-site">{{ t('interface.xraySni') }}</label>
+                <label class="ainput block has-ic" :class="{ invalid: fieldName === 'xrayNative' }">
+                  <span class="in-ic mono-ic">@</span>
+                  <input id="if-xray-site" v-model="form.xray.site" class="ltr" autocomplete="off" spellcheck="false" placeholder="www.speedtest.net" @input="clearError('xrayNative')" />
+                </label>
+                <p v-if="fieldName === 'xrayNative'" class="field-error" role="alert">{{ fieldError }}</p>
+                <p v-else class="field-hint">{{ t('interface.xraySniHint') }}</p>
               </div>
-            </div>
+              <div class="aform-item">
+                <label class="aform-label" for="if-xray-spx">{{ t('interface.xraySpiderX') }}</label>
+                <label class="ainput block"><input id="if-xray-spx" v-model="form.xray.spiderX" class="ltr" autocomplete="off" spellcheck="false" placeholder="/" /></label>
+              </div>
+            </template>
+
+            <template v-else-if="form.xray.security === 'tls'">
+              <div class="aform-item">
+                <div class="opt-card" :class="{ on: form.xray.usePanelCert }">
+                  <div class="opt-text">
+                    <div class="opt-title">{{ t('interface.ocPanelCert') }}</div>
+                    <div class="opt-desc">{{ t('interface.ocPanelCertDesc') }}</div>
+                  </div>
+                  <Toggle v-model="form.xray.usePanelCert" :label="t('interface.ocPanelCert')" />
+                </div>
+              </div>
+              <div class="aform-item">
+                <label class="aform-label" for="if-xray-alpn">{{ t('interface.xrayAlpn') }}</label>
+                <label class="ainput block"><input id="if-xray-alpn" v-model="form.xray.alpn" class="ltr" autocomplete="off" spellcheck="false" placeholder="h2, http/1.1" /></label>
+              </div>
+            </template>
 
             <div v-if="form.xray.transport === 'ws' || form.xray.transport === 'httpupgrade' || form.xray.transport === 'xhttp'" class="arow16">
               <div class="acol6">

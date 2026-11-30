@@ -179,6 +179,7 @@ XrayParams
 	transport model.XrayTransport
 	security model.XraySecurity
 	flow string omitempty
+	fingerprint string omitempty
 	path string omitempty
 	host string omitempty
 	serviceName string omitempty
@@ -191,12 +192,14 @@ XrayTLS
 	usePanelCert bool
 	cert string omitempty
 	key string omitempty
+	alpn []string omitempty
 XrayReality
 	dest string omitempty
 	serverNames []string omitempty
 	privateKey string omitempty
 	publicKey string omitempty
 	shortIds []string omitempty
+	spiderX string omitempty
 Client
 	id uint
 	name string

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/abolfazl/w-ui/internal/database/model"
 )
@@ -76,14 +77,28 @@ func streamQuery(p model.XrayParams) url.Values {
 		if len(p.Reality.ShortIDs) > 0 && p.Reality.ShortIDs[0] != "" {
 			q.Set("sid", p.Reality.ShortIDs[0])
 		}
-		q.Set("fp", clientFingerprint)
+		if p.Reality.SpiderX != "" {
+			q.Set("spx", p.Reality.SpiderX)
+		}
+		q.Set("fp", fingerprint(p))
 	case model.XraySecurityTLS:
 		if sni := tlsSNI(p); sni != "" {
 			q.Set("sni", sni)
 		}
-		q.Set("fp", clientFingerprint)
+		if len(p.TLS.ALPN) > 0 {
+			q.Set("alpn", strings.Join(p.TLS.ALPN, ","))
+		}
+		q.Set("fp", fingerprint(p))
 	}
 	return q
+}
+
+// fingerprint is the uTLS fingerprint a client presents, or the default.
+func fingerprint(p model.XrayParams) string {
+	if p.Fingerprint != "" {
+		return p.Fingerprint
+	}
+	return clientFingerprint
 }
 
 // VLESS is the device's link: its UUID at the inbound's address, with the
@@ -138,13 +153,19 @@ func vmess(iface *model.Interface, acc *model.Account, name string) string {
 		if len(p.Reality.ShortIDs) > 0 {
 			j["sid"] = p.Reality.ShortIDs[0]
 		}
-		j["fp"] = clientFingerprint
+		if p.Reality.SpiderX != "" {
+			j["spx"] = p.Reality.SpiderX
+		}
+		j["fp"] = fingerprint(p)
 	case model.XraySecurityTLS:
 		j["tls"] = "tls"
 		if sni := tlsSNI(p); sni != "" {
 			j["sni"] = sni
 		}
-		j["fp"] = clientFingerprint
+		if len(p.TLS.ALPN) > 0 {
+			j["alpn"] = strings.Join(p.TLS.ALPN, ",")
+		}
+		j["fp"] = fingerprint(p)
 	default:
 		j["tls"] = ""
 	}
