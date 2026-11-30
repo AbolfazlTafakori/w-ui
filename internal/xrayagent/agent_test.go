@@ -3,6 +3,7 @@ package xrayagent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"testing"
@@ -19,6 +20,7 @@ type fakeEngine struct {
 	stopped    int
 	stats      []byte
 	online     []string
+	addErr     error
 }
 
 func (e *fakeEngine) EnsureInstalled(context.Context) error { return nil }
@@ -31,6 +33,11 @@ func (e *fakeEngine) Restart(_ context.Context, cfg []byte) error {
 func (e *fakeEngine) Stop(context.Context) error { e.stopped++; e.running = false; return nil }
 func (e *fakeEngine) Running() bool              { return e.running }
 func (e *fakeEngine) AddUser(_ context.Context, _ string, u User) error {
+	if e.addErr != nil {
+		err := e.addErr
+		e.addErr = nil // fails once, then recovers
+		return err
+	}
 	e.added = append(e.added, u)
 	return nil
 }
@@ -225,6 +232,32 @@ func TestReportMapsUsageAndOnlineBackToAccounts(t *testing.T) {
 	}
 	if !byAcc[2].Online {
 		t.Fatalf("account 2 should be online: %+v", byAcc[2])
+	}
+}
+
+// A live add xray refuses is recovered: the agent forgets the applied inbound,
+// so the next pass rewrites the config and restarts, seeding every device.
+func TestARefusedApiAddRecoversByRestart(t *testing.T) {
+	a, e, f := newAgent()
+	f.set(t, stateOf(acct(1, "uuid-1")))
+	if err := a.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if e.restarts != 1 {
+		t.Fatalf("restarts = %d", e.restarts)
+	}
+	// Add device 2, but the api refuses the add this once.
+	e.addErr = errors.New("duplicate")
+	f.set(t, stateOf(acct(1, "uuid-1"), acct(2, "uuid-2")))
+	if err := a.Step(context.Background()); err == nil {
+		t.Fatal("expected the refused add to surface")
+	}
+	// The next pass restarts and seeds, no api needed.
+	if err := a.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if e.restarts != 2 {
+		t.Fatalf("a refused add should have forced a restart: restarts = %d", e.restarts)
 	}
 }
 

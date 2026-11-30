@@ -63,6 +63,8 @@ func dispatch(args []string) (handled bool, err error) {
 		return true, applyUpdateCommand(args[1:])
 	case "l2tp-agent":
 		return true, l2tpAgentCommand(args[1:])
+	case "xray-agent":
+		return true, xrayAgentCommand(args[1:])
 	case "pptpd":
 		return true, pptpdCommand(args[1:])
 	case "firewall-sync":

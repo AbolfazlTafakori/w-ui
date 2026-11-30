@@ -172,7 +172,16 @@ func (a *Agent) apply(ctx context.Context, want *xrayconf.State) error {
 
 	// The inbound is unchanged: bring only the device set in line, through the
 	// api, with no restart.
-	return a.diffUsers(ctx, want.Interface.Accounts)
+	if err := a.diffUsers(ctx, want.Interface.Accounts); err != nil {
+		// A live add or remove that xray refused -- a version that will not, a
+		// duplicate it rejects -- is recovered by forgetting the applied
+		// inbound, so the next pass rewrites the config and restarts, which
+		// seeds every device correctly. The api is the fast path, the restart
+		// the fallback, as the community tooling does it.
+		a.appliedInbound = ""
+		return err
+	}
+	return nil
 }
 
 // diffUsers adds the devices xray does not have and removes the ones it should

@@ -1,0 +1,29 @@
+//go:build !linux
+
+package xrayagent
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+)
+
+// errNotLinux is returned by every engine call off Linux: the xray engine runs
+// xray and systemd, which are the server's, not a developer's laptop.
+var errNotLinux = errors.New("xrayagent: the xray engine runs only on Linux")
+
+type otherEngine struct{}
+
+// NewEngine off Linux is a stand-in whose every call fails, so the one wui
+// binary still builds for every platform while the agent runs only on the
+// server.
+func NewEngine(*slog.Logger) Engine { return otherEngine{} }
+
+func (otherEngine) EnsureInstalled(context.Context) error            { return errNotLinux }
+func (otherEngine) Restart(context.Context, []byte) error            { return errNotLinux }
+func (otherEngine) Stop(context.Context) error                       { return errNotLinux }
+func (otherEngine) Running() bool                                    { return false }
+func (otherEngine) AddUser(context.Context, string, User) error      { return errNotLinux }
+func (otherEngine) RemoveUser(context.Context, string, string) error { return errNotLinux }
+func (otherEngine) StatsQuery(context.Context) ([]byte, error)       { return nil, errNotLinux }
+func (otherEngine) OnlineEmails(context.Context) ([]string, error)   { return nil, errNotLinux }
