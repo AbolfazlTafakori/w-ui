@@ -58,7 +58,7 @@ const defaults = {
 const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '', headerType: 'none', seed: '', fallbackDest: '', xhttpMode: 'auto', sniffing: false }
 // The transports a Reality handshake can wrap: it reads a TLS ClientHello, which
 // the UDP and WebSocket streams do not carry.
-const XRAY_REALITY_NETWORKS = ['tcp', 'http', 'grpc', 'xhttp']
+const XRAY_REALITY_NETWORKS = ['tcp', 'grpc', 'xhttp']
 const xrayForm = (x) =>
   x
     ? {
@@ -1124,7 +1124,6 @@ defineExpose({ showError })
                       <option value="grpc">gRPC</option>
                       <option value="httpupgrade">HTTPUpgrade</option>
                       <option value="xhttp">XHTTP</option>
-                      <option value="http">HTTP/2</option>
                       <option value="kcp">mKCP</option>
                     </select>
                   </div>
@@ -1175,7 +1174,7 @@ defineExpose({ showError })
               </div>
             </template>
 
-            <div v-if="['ws', 'httpupgrade', 'xhttp', 'http'].includes(form.xray.transport)" class="arow16">
+            <div v-if="['ws', 'httpupgrade', 'xhttp'].includes(form.xray.transport)" class="arow16">
               <div class="acol6">
                 <div class="aform-item">
                   <label class="aform-label" for="if-xray-path">{{ t('interface.xrayPath') }}</label>

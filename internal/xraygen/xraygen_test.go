@@ -233,8 +233,9 @@ func TestShadowsocksInbound(t *testing.T) {
 
 // A variant that is not served is refused with a named error, not a config
 // xray would reject obscurely.
-// mKCP carries its camouflage header and seed; HTTP/2 its host and path.
-func TestKcpAndHttpTransports(t *testing.T) {
+// mKCP carries its camouflage header and seed. (HTTP/2 is gone from xray-core,
+// migrated into XHTTP, so the engine does not offer it.)
+func TestKcpTransport(t *testing.T) {
 	body, err := Config(stateWith(`{"variant":"vless","transport":"kcp","security":"none","headerType":"wechat-video","seed":"s3cret"}`), 10085)
 	if err != nil {
 		t.Fatal(err)
@@ -245,18 +246,6 @@ func TestKcpAndHttpTransports(t *testing.T) {
 	hdr, _ := kcp["header"].(map[string]any)
 	if stream["network"] != "kcp" || hdr["type"] != "wechat-video" || kcp["seed"] != "s3cret" {
 		t.Fatalf("kcp: %v", stream)
-	}
-
-	body, err = Config(stateWith(`{"variant":"vless","transport":"http","security":"tls","host":"h.example.com","path":"/h2","tls":{"serverName":"h.example.com"}}`), 10085)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, served = parse(t, body)
-	stream, _ = served["streamSettings"].(map[string]any)
-	h, _ := stream["httpSettings"].(map[string]any)
-	hosts, _ := h["host"].([]any)
-	if stream["network"] != "http" || len(hosts) != 1 || hosts[0] != "h.example.com" || h["path"] != "/h2" {
-		t.Fatalf("http: %v", stream)
 	}
 }
 

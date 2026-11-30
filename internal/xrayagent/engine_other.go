@@ -23,7 +23,7 @@ func (otherEngine) EnsureInstalled(context.Context) error            { return er
 func (otherEngine) Restart(context.Context, []byte) error            { return errNotLinux }
 func (otherEngine) Stop(context.Context) error                       { return errNotLinux }
 func (otherEngine) Running() bool                                    { return false }
-func (otherEngine) AddUser(context.Context, string, User) error      { return errNotLinux }
+func (otherEngine) AddUser(context.Context, []byte) error            { return errNotLinux }
 func (otherEngine) RemoveUser(context.Context, string, string) error { return errNotLinux }
 func (otherEngine) StatsQuery(context.Context) ([]byte, error)       { return nil, errNotLinux }
 func (otherEngine) OnlineEmails(context.Context) ([]string, error)   { return nil, errNotLinux }

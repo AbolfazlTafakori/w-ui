@@ -15,12 +15,31 @@ type fakeEngine struct {
 	running    bool
 	restarts   int
 	lastConfig []byte
-	added      []User
+	added      [][]byte // each an adu document
 	removed    []string
 	stopped    int
 	stats      []byte
 	online     []string
 	addErr     error
+}
+
+// addedUser pulls the one device out of the nth adu document the engine was
+// given, as the fields a test checks.
+func (e *fakeEngine) addedUser(n int) (email, id, password, flow, protocol string) {
+	var doc struct {
+		Inbounds []struct {
+			Protocol string `json:"protocol"`
+			Settings struct {
+				Clients []struct {
+					Email, ID, Password, Flow string
+				} `json:"clients"`
+			} `json:"settings"`
+		} `json:"inbounds"`
+	}
+	_ = json.Unmarshal(e.added[n], &doc)
+	in := doc.Inbounds[0]
+	c := in.Settings.Clients[0]
+	return c.Email, c.ID, c.Password, c.Flow, in.Protocol
 }
 
 func (e *fakeEngine) EnsureInstalled(context.Context) error { return nil }
@@ -32,13 +51,13 @@ func (e *fakeEngine) Restart(_ context.Context, cfg []byte) error {
 }
 func (e *fakeEngine) Stop(context.Context) error { e.stopped++; e.running = false; return nil }
 func (e *fakeEngine) Running() bool              { return e.running }
-func (e *fakeEngine) AddUser(_ context.Context, _ string, u User) error {
+func (e *fakeEngine) AddUser(_ context.Context, doc []byte) error {
 	if e.addErr != nil {
 		err := e.addErr
 		e.addErr = nil // fails once, then recovers
 		return err
 	}
-	e.added = append(e.added, u)
+	e.added = append(e.added, doc)
 	return nil
 }
 func (e *fakeEngine) RemoveUser(_ context.Context, _, email string) error {
@@ -162,8 +181,8 @@ func TestDeviceChangesGoThroughTheApiWithoutRestart(t *testing.T) {
 	if e.restarts != 1 {
 		t.Fatalf("a device change restarted xray: restarts = %d", e.restarts)
 	}
-	if len(e.added) != 1 || e.added[0].Email != "acct-2@wui" {
-		t.Fatalf("added %v, want just acct-2", e.added)
+	if email, _, _, _, _ := e.addedUser(0); len(e.added) != 1 || email != "acct-2@wui" {
+		t.Fatalf("added %d docs, first email %q, want just acct-2", len(e.added), email)
 	}
 	// Remove device 1.
 	f.set(t, stateOf(acct(2, "uuid-2")))
@@ -187,8 +206,9 @@ func TestChangedIdentityIsReplaced(t *testing.T) {
 	if err := a.Step(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(e.removed) != 1 || e.removed[0] != "acct-1@wui" || len(e.added) != 1 || e.added[0].Secret != "uuid-1-new" {
-		t.Fatalf("replace wrong: removed %v added %v", e.removed, e.added)
+	_, id, _, _, _ := e.addedUser(0)
+	if len(e.removed) != 1 || e.removed[0] != "acct-1@wui" || len(e.added) != 1 || id != "uuid-1-new" {
+		t.Fatalf("replace wrong: removed %v, added id %q", e.removed, id)
 	}
 }
 
@@ -278,8 +298,8 @@ func TestVariantReachesTheEngine(t *testing.T) {
 	if err := a.Step(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(e.added) != 1 || e.added[0].Variant != "vmess" {
-		t.Fatalf("the engine was not told the variant: %+v", e.added)
+	if _, _, _, _, protocol := e.addedUser(0); len(e.added) != 1 || protocol != "vmess" {
+		t.Fatalf("the adu doc did not carry the vmess inbound: protocol %q", protocol)
 	}
 }
 

@@ -74,13 +74,6 @@ func streamQuery(p model.XrayParams) url.Values {
 		if p.Seed != "" {
 			q.Set("seed", p.Seed)
 		}
-	case model.XrayHTTP:
-		if p.Path != "" {
-			q.Set("path", p.Path)
-		}
-		if p.Host != "" {
-			q.Set("host", p.Host)
-		}
 	}
 
 	switch p.Security {
@@ -155,7 +148,7 @@ func vmess(iface *model.Interface, acc *model.Account, name string) string {
 		"type": "none",
 	}
 	switch p.Transport {
-	case model.XrayWS, model.XrayHTTPUpgrade, model.XrayXHTTP, model.XrayHTTP:
+	case model.XrayWS, model.XrayHTTPUpgrade, model.XrayXHTTP:
 		j["path"], j["host"] = p.Path, p.Host
 	case model.XrayGRPC:
 		j["path"] = p.ServiceName // v2rayN carries the grpc service name in "path"

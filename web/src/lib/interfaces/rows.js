@@ -189,7 +189,7 @@ export function xrayPayload(x) {
     if (alpn.length) out.tls.alpn = alpn
   }
   if (variant === 'vless' && security !== 'none' && transport === 'tcp') out.flow = 'xtls-rprx-vision'
-  if (['ws', 'httpupgrade', 'xhttp', 'http'].includes(transport)) {
+  if (['ws', 'httpupgrade', 'xhttp'].includes(transport)) {
     out.path = (x?.path || '').trim()
     out.host = (x?.host || '').trim()
   }

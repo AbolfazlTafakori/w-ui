@@ -11,11 +11,11 @@ import (
 // checks against cannot drift.
 var (
 	xrayVariants   = []XrayVariant{XrayVLESS, XrayVMess, XrayTrojan, XrayShadowsocks}
-	xrayTransports = []XrayTransport{XrayTCP, XrayWS, XrayGRPC, XrayHTTPUpgrade, XrayXHTTP, XrayKCP, XrayHTTP}
+	xrayTransports = []XrayTransport{XrayTCP, XrayWS, XrayGRPC, XrayHTTPUpgrade, XrayXHTTP, XrayKCP}
 	xraySecurities = []XraySecurity{XraySecurityNone, XraySecurityTLS, XraySecurityReality}
 	// The networks Reality may wrap: it needs a stream it can read a TLS
 	// ClientHello out of, which the UDP and WebSocket transports are not.
-	xrayRealityNetworks = []XrayTransport{XrayTCP, XrayHTTP, XrayGRPC, XrayXHTTP}
+	xrayRealityNetworks = []XrayTransport{XrayTCP, XrayGRPC, XrayXHTTP}
 	// The mKCP camouflage headers, which disguise the UDP packets as something
 	// a network expects to see.
 	xrayKCPHeaders = []string{"none", "srtp", "utp", "wechat-video", "dtls", "wireguard"}

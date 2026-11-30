@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -57,41 +56,48 @@ func TestRealXrayUserLifecycle(t *testing.T) {
 	defer func() { _ = xray.Process.Kill(); _ = xray.Wait() }()
 
 	server := "127.0.0.1:" + strconv.Itoa(apiPort)
-	api := func(stdin string, args ...string) ([]byte, error) {
-		c := exec.CommandContext(ctx, bin, append([]string{"api"}, args...)...)
-		if stdin != "" {
-			c.Stdin = strings.NewReader(stdin)
-		}
-		return c.CombinedOutput()
+	api := func(args ...string) ([]byte, error) {
+		return exec.CommandContext(ctx, bin, append([]string{"api"}, args...)...).CombinedOutput()
 	}
 
 	// Wait for the api inbound to answer, which is also xray being up on the
-	// generated config.
+	// generated config and the routing rule reaching the api service.
 	var up bool
 	for i := 0; i < 50; i++ {
-		if _, err := api("", "statsquery", "--server="+server); err == nil {
+		if _, err := api("statsquery", "--server="+server); err == nil {
 			up = true
 			break
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
 	if !up {
-		t.Fatal("xray's api never answered; the config may be wrong")
+		t.Fatal("xray's api never answered; the config or its routing may be wrong")
 	}
 
 	tag := "inbound-7"
-	// Add a second user live, through the same document the engine sends.
-	add := userDoc(tag, "vless", map[string]any{"id": "22222222-2222-2222-2222-222222222222", "email": "acct-2@wui"})
-	if out, err := api(add, "adu", "--server="+server); err != nil {
+	// Add a second user live, through the very document the agent builds -- the
+	// served inbound carrying the one device -- written to a file, as adu reads.
+	addState := &xrayconf.State{Interface: xrayconf.Iface{
+		ID: 7, Name: "xr0", Port: listenPort, Inbound: state.Interface.Inbound,
+		Accounts: []xrayconf.Account{{ID: 2, Secret: "22222222-2222-2222-2222-222222222222", Email: "acct-2@wui"}},
+	}}
+	doc, err := xraygen.AddUserDoc(addState)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addFile := filepath.Join(t.TempDir(), "adu.json")
+	if err := os.WriteFile(addFile, doc, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := api("adu", "--server="+server, addFile); err != nil {
 		t.Fatalf("adu refused a live user add: %v: %s", err, out)
 	}
-	// Remove it again.
-	rm := userDoc(tag, "vless", map[string]any{"email": "acct-2@wui"})
-	if out, err := api(rm, "rmu", "--server="+server); err != nil {
+	// Remove it again, by tag and email.
+	if out, err := api("rmu", "--server="+server, "-tag="+tag, "acct-2@wui"); err != nil {
 		t.Fatalf("rmu refused a live user remove: %v: %s", err, out)
 	}
 	// statsquery returns something parseable.
-	out, err := api("", "statsquery", "--server="+server, "-reset")
+	out, err := api("statsquery", "--server="+server, "-reset")
 	if err != nil {
 		t.Fatalf("statsquery: %v: %s", err, out)
 	}

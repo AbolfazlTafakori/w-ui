@@ -486,8 +486,6 @@ const (
 	XrayXHTTP       XrayTransport = "xhttp"
 	// XrayKCP is mKCP: a UDP transport with an optional camouflage header.
 	XrayKCP XrayTransport = "kcp"
-	// XrayHTTP is HTTP/2 over TLS.
-	XrayHTTP XrayTransport = "http"
 )
 
 // XraySecurity is the TLS layer an xray inbound presents.

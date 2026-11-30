@@ -127,56 +127,33 @@ func (e *linuxEngine) Running() bool {
 }
 
 // AddUser adds one device to the live inbound through `xray api adu`, which
-// reaches xray's HandlerService -- no restart. The input is the standard
-// inbound-and-clients shape adu reads the users out of; email is required, or
-// adu silently skips the row. The client is shaped by the inbound's protocol:
-// a UUID for vless and vmess, a password for trojan.
-func (e *linuxEngine) AddUser(ctx context.Context, tag string, u User) error {
-	protocol := variantOrVless(u.Variant)
-	client := map[string]any{"email": u.Email}
-	switch protocol {
-	case "trojan", "shadowsocks":
-		client["password"] = u.Secret
-	default:
-		client["id"] = u.Secret
-		if protocol == "vless" && u.Flow != "" {
-			client["flow"] = u.Flow
-		}
+// reaches xray's HandlerService -- no restart. adu takes a file, and builds the
+// whole inbound detour from it, so doc is the served inbound carrying the one
+// device (the agent built it); a bare user list fails its validation.
+func (e *linuxEngine) AddUser(ctx context.Context, doc []byte) error {
+	f, err := os.CreateTemp("", "wui-adu-*.json")
+	if err != nil {
+		return fmt.Errorf("xrayagent: adu temp: %w", err)
 	}
-	doc := userDoc(tag, protocol, client)
-	_, err := e.run(ctx, 15*time.Second, doc, e.bin, "api", "adu", "--server="+apiServer)
+	name := f.Name()
+	defer os.Remove(name)
+	if _, err := f.Write(doc); err != nil {
+		f.Close()
+		return fmt.Errorf("xrayagent: adu temp: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("xrayagent: adu temp: %w", err)
+	}
+	_, err = e.run(ctx, 15*time.Second, "", e.bin, "api", "adu", "--server="+apiServer, name)
 	return err
 }
 
 // RemoveUser removes one device from the live inbound by its email through
-// `xray api rmu` -- no restart. rmu matches on the email, so the protocol here
-// need only be a valid one.
+// `xray api rmu -tag`, which takes the tag and the email as arguments -- no
+// restart.
 func (e *linuxEngine) RemoveUser(ctx context.Context, tag, email string) error {
-	doc := userDoc(tag, "vless", map[string]any{"email": email})
-	_, err := e.run(ctx, 15*time.Second, doc, e.bin, "api", "rmu", "--server="+apiServer)
+	_, err := e.run(ctx, 15*time.Second, "", e.bin, "api", "rmu", "--server="+apiServer, "-tag="+tag, email)
 	return err
-}
-
-// variantOrVless is the inbound's protocol, or vless when none was carried.
-func variantOrVless(v string) string {
-	switch v {
-	case "vmess", "trojan", "shadowsocks":
-		return v
-	default:
-		return "vless"
-	}
-}
-
-// userDoc is the inbounds-and-clients document `xray api adu`/`rmu` read a
-// user out of.
-func userDoc(tag, protocol string, client map[string]any) string {
-	doc := map[string]any{"inbounds": []any{map[string]any{
-		"tag":      tag,
-		"protocol": protocol,
-		"settings": map[string]any{"clients": []any{client}},
-	}}}
-	b, _ := json.Marshal(doc)
-	return string(b)
 }
 
 // StatsQuery is `xray api statsquery --reset`: every counter's name and value,

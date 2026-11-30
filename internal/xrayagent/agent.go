@@ -36,15 +36,6 @@ import (
 // `xray api` to reach. Fixed: a server carries one xray engine.
 const APIPort = 10085
 
-// User is one device as the engine is told to add it. Variant decides the
-// shape xray's api is given: a UUID for vless and vmess, a password for trojan.
-type User struct {
-	Variant string
-	Email   string
-	Secret  string
-	Flow    string
-}
-
 // Engine is what the agent does to the machine: everything that touches xray.
 // The Linux implementation runs the real `xray` binary; tests give it a
 // recording stand-in, so the agent's logic is checked with no xray present.
@@ -60,9 +51,11 @@ type Engine interface {
 	// Running reports whether xray is up.
 	Running() bool
 
-	// AddUser and RemoveUser change the device set with no restart, through
-	// `xray api inbounduser`.
-	AddUser(ctx context.Context, tag string, u User) error
+	// AddUser adds a device to the live inbound with no restart, through
+	// `xray api adu`, which reads it out of doc -- the served inbound carrying
+	// the one device, built by the agent. RemoveUser removes a device by its
+	// email through `xray api rmu -tag`.
+	AddUser(ctx context.Context, doc []byte) error
 	RemoveUser(ctx context.Context, tag, email string) error
 
 	// StatsQuery is `xray api statsquery --reset`: every counter's name and
@@ -93,10 +86,8 @@ type Agent struct {
 	// applied is the device set xray is carrying, by account id, so a pass can
 	// tell what to add and what to remove.
 	applied map[uint]xrayconf.Account
-	// tag is the served inbound's tag, which `xray api` addresses; variant is
-	// the inbound's protocol, which decides a user's shape.
-	tag     string
-	variant string
+	// tag is the served inbound's tag, which `xray api` addresses.
+	tag string
 	// idle is whether the last pass found no inbound and took xray down.
 	idle bool
 }
@@ -157,7 +148,6 @@ func (a *Agent) Step(ctx context.Context) error {
 // change, the devices added and removed in place when only they do.
 func (a *Agent) apply(ctx context.Context, want *xrayconf.State) error {
 	a.tag = fmt.Sprintf("inbound-%d", want.Interface.ID)
-	a.variant = inboundVariant(want)
 	fp := inboundFingerprint(want)
 
 	if fp != a.appliedInbound {
@@ -177,7 +167,7 @@ func (a *Agent) apply(ctx context.Context, want *xrayconf.State) error {
 
 	// The inbound is unchanged: bring only the device set in line, through the
 	// api, with no restart.
-	if err := a.diffUsers(ctx, want.Interface.Accounts); err != nil {
+	if err := a.diffUsers(ctx, want); err != nil {
 		// A live add or remove that xray refused -- a version that will not, a
 		// duplicate it rejects -- is recovered by forgetting the applied
 		// inbound, so the next pass rewrites the config and restarts, which
@@ -191,8 +181,10 @@ func (a *Agent) apply(ctx context.Context, want *xrayconf.State) error {
 
 // diffUsers adds the devices xray does not have and removes the ones it should
 // not, and changes one whose identity or flow moved by removing and re-adding.
-func (a *Agent) diffUsers(ctx context.Context, want []xrayconf.Account) error {
-	desired := byID(want)
+// Each add is sent as the served inbound carrying that one device, which is
+// what `xray api adu` reads a user out of.
+func (a *Agent) diffUsers(ctx context.Context, want *xrayconf.State) error {
+	desired := byID(want.Interface.Accounts)
 	for id, acc := range desired {
 		prev, had := a.applied[id]
 		if had && prev == acc {
@@ -202,7 +194,11 @@ func (a *Agent) diffUsers(ctx context.Context, want []xrayconf.Account) error {
 			// A changed device: drop the old identity before the new one.
 			_ = a.sys.RemoveUser(ctx, a.tag, prev.Email)
 		}
-		if err := a.sys.AddUser(ctx, a.tag, User{Variant: a.variant, Email: acc.Email, Secret: acc.Secret, Flow: acc.Flow}); err != nil {
+		doc, err := xraygen.AddUserDoc(oneAccount(want, acc))
+		if err != nil {
+			return fmt.Errorf("building the device to add: %w", err)
+		}
+		if err := a.sys.AddUser(ctx, doc); err != nil {
 			return fmt.Errorf("adding a device: %w", err)
 		}
 		a.applied[id] = acc
@@ -217,6 +213,14 @@ func (a *Agent) diffUsers(ctx context.Context, want []xrayconf.Account) error {
 		delete(a.applied, id)
 	}
 	return nil
+}
+
+// oneAccount is want with a single device on it, for the adu document that adds
+// that device.
+func oneAccount(want *xrayconf.State, acc xrayconf.Account) *xrayconf.State {
+	s := *want
+	s.Interface.Accounts = []xrayconf.Account{acc}
+	return &s
 }
 
 // collect reads what each device carried since the last pass and who is
@@ -349,17 +353,6 @@ func inboundFingerprint(s *xrayconf.State) string {
 	fmt.Fprintf(h, "%d\x00%d\x00", s.Interface.ID, s.Interface.Port)
 	h.Write(s.Interface.Inbound)
 	return hex.EncodeToString(h.Sum(nil))
-}
-
-// inboundVariant reads the inbound's protocol from the carried settings, so a
-// user is added in the shape that protocol takes. Empty when it cannot be
-// read; the engine then falls back to vless.
-func inboundVariant(s *xrayconf.State) string {
-	var in struct {
-		Variant string `json:"variant"`
-	}
-	_ = json.Unmarshal(s.Interface.Inbound, &in)
-	return in.Variant
 }
 
 // byID indexes accounts by their id.

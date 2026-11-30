@@ -123,8 +123,38 @@ func Config(state *xrayconf.State, apiPort int) ([]byte, error) {
 		"outbounds": []any{
 			map[string]any{"protocol": "freedom", "tag": "direct"},
 		},
+		// Without this, the dokodemo-door api inbound forwards its traffic to
+		// the default outbound instead of the api service, and `xray api` can
+		// never reach it: the rule routes the api inbound to the api tag.
+		"routing": map[string]any{
+			"rules": []any{map[string]any{
+				"type": "field", "inboundTag": []string{APITag}, "outboundTag": APITag,
+			}},
+		},
 	}
 	return json.Marshal(cfg)
+}
+
+// AddUserDoc is the document `xray api adu` reads a user out of: the served
+// inbound, with its listener and settings, carrying the one device to add in
+// its clients. adu builds the whole inbound detour from it, so it needs the
+// real shape -- which is exactly servedInbound's -- not a bare user list.
+// state carries the one account being added.
+func AddUserDoc(state *xrayconf.State) ([]byte, error) {
+	if state == nil {
+		return nil, fmt.Errorf("xraygen: no state")
+	}
+	var in inbound
+	if len(state.Interface.Inbound) > 0 {
+		if err := json.Unmarshal(state.Interface.Inbound, &in); err != nil {
+			return nil, fmt.Errorf("xraygen: inbound is not readable: %w", err)
+		}
+	}
+	served, err := servedInbound(state.Interface, in)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(map[string]any{"inbounds": []any{served}})
 }
 
 // servedInbound builds the served inbound: its protocol, its clients and the
@@ -237,15 +267,6 @@ func streamSettings(in inbound) (map[string]any, error) {
 			kcp["seed"] = in.Seed
 		}
 		s["kcpSettings"] = kcp
-	case "http":
-		h := map[string]any{}
-		if in.Host != "" {
-			h["host"] = []string{in.Host}
-		}
-		if in.Path != "" {
-			h["path"] = in.Path
-		}
-		s["httpSettings"] = h
 	default:
 		return nil, fmt.Errorf("xraygen: transport %q is not served yet", in.Transport)
 	}
