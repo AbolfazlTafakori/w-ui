@@ -521,6 +521,13 @@ type XrayParams struct {
 	// is the panel's default (chrome).
 	Fingerprint string `json:"fingerprint,omitempty"`
 
+	// FallbackDest is where a VLESS or Trojan inbound on TCP sends a connection
+	// that is not one of its own -- an ordinary visitor, a probe -- so the port
+	// can be shared with a real web server and a stranger sees only the site.
+	// A port ("80"), a host and port, or a unix socket path; empty is no
+	// fallback.
+	FallbackDest string `json:"fallbackDest,omitempty"`
+
 	// Transport detail: Path and Host serve ws, httpupgrade, xhttp and http/2;
 	// ServiceName serves grpc; HeaderType and Seed serve mKCP. Method is a
 	// Shadowsocks cipher, and SSPassword its inbound-wide server key (base64),

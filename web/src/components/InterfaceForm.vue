@@ -55,7 +55,7 @@ const defaults = {
 // A native xray inbound as the form holds it: the panel draws the Reality keys,
 // so the operator chooses only the transport, the security and the site Reality
 // borrows a handshake from.
-const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '', headerType: 'none', seed: '' }
+const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '', headerType: 'none', seed: '', fallbackDest: '' }
 // The transports a Reality handshake can wrap: it reads a TLS ClientHello, which
 // the UDP and WebSocket streams do not carry.
 const XRAY_REALITY_NETWORKS = ['tcp', 'http', 'grpc', 'xhttp']
@@ -76,6 +76,7 @@ const xrayForm = (x) =>
         spiderX: x.reality?.spiderX || '',
         headerType: x.headerType || 'none',
         seed: x.seed || '',
+        fallbackDest: x.fallbackDest || '',
       }
     : { ...XRAY_DEFAULTS }
 
@@ -1208,6 +1209,12 @@ defineExpose({ showError })
                   <label class="ainput block"><input id="if-xray-seed" v-model="form.xray.seed" class="ltr" autocomplete="off" spellcheck="false" /></label>
                 </div>
               </div>
+            </div>
+
+            <div v-if="(form.xray.variant === 'vless' || form.xray.variant === 'trojan') && form.xray.transport === 'tcp'" class="aform-item">
+              <label class="aform-label" for="if-xray-fallback">{{ t('interface.xrayFallback') }}</label>
+              <label class="ainput block"><input id="if-xray-fallback" v-model="form.xray.fallbackDest" class="ltr" autocomplete="off" spellcheck="false" placeholder="80" /></label>
+              <p class="field-hint">{{ t('interface.xrayFallbackHint') }}</p>
             </div>
 
             <div v-if="form.xray.security === 'reality'" class="aalert info slim"><AntIcon name="InfoCircleOutlined" /><span>{{ t('interface.xrayKeysNote') }}</span></div>

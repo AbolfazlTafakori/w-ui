@@ -1167,6 +1167,8 @@
   "interface.xrayAlpn": "ALPN",
   "interface.xrayFingerprint": "指纹",
   "interface.xrayFingerprintHint": "TLS 或 Reality 握手所模仿的浏览器指纹。",
+  "interface.xrayFallback": "回落到站点",
+  "interface.xrayFallbackHint": "非客户的访问者或探测会被交给此 Web 服务器，从而让端口与真实站点共用。可填端口（80）、主机和端口，或套接字路径。",
   "interface.xraySpiderX": "SpiderX 路径",
   "interface.xrayHost": "主机",
   "interface.xrayHeaderType": "伪装 (mKCP)",

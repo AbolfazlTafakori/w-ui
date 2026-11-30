@@ -15,6 +15,7 @@ package xraygen
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/abolfazl/w-ui/internal/xrayconf"
@@ -31,19 +32,20 @@ const (
 // inbound mirrors model.XrayParams' JSON shape, so this package need not import
 // the model (and its gorm) to read what the panel wrote.
 type inbound struct {
-	Variant     string      `json:"variant"`
-	Transport   string      `json:"transport"`
-	Security    string      `json:"security"`
-	Flow        string      `json:"flow"`
-	Path        string      `json:"path"`
-	Host        string      `json:"host"`
-	ServiceName string      `json:"serviceName"`
-	HeaderType  string      `json:"headerType"`
-	Seed        string      `json:"seed"`
-	Method      string      `json:"method"`
-	SSPassword  string      `json:"ssPassword"`
-	TLS         inboundTLS  `json:"tls"`
-	Reality     inboundReal `json:"reality"`
+	Variant      string      `json:"variant"`
+	Transport    string      `json:"transport"`
+	Security     string      `json:"security"`
+	Flow         string      `json:"flow"`
+	FallbackDest string      `json:"fallbackDest"`
+	Path         string      `json:"path"`
+	Host         string      `json:"host"`
+	ServiceName  string      `json:"serviceName"`
+	HeaderType   string      `json:"headerType"`
+	Seed         string      `json:"seed"`
+	Method       string      `json:"method"`
+	SSPassword   string      `json:"ssPassword"`
+	TLS          inboundTLS  `json:"tls"`
+	Reality      inboundReal `json:"reality"`
 }
 
 type inboundTLS struct {
@@ -135,6 +137,7 @@ func servedInbound(iface xrayconf.Iface, in inbound) (map[string]any, error) {
 			clients = append(clients, c)
 		}
 		settings = map[string]any{"clients": clients, "decryption": "none"}
+		addFallback(settings, in.FallbackDest)
 	case "vmess":
 		clients := make([]any, 0, len(iface.Accounts))
 		for _, a := range iface.Accounts {
@@ -147,6 +150,7 @@ func servedInbound(iface xrayconf.Iface, in inbound) (map[string]any, error) {
 			clients = append(clients, map[string]any{"password": a.Secret, "email": a.Email})
 		}
 		settings = map[string]any{"clients": clients}
+		addFallback(settings, in.FallbackDest)
 	case "shadowsocks":
 		// SS 2022 multi-user: the inbound-wide server key at the top, each
 		// device's own key in its client. tcp and udp both, as SS carries UDP.
@@ -269,6 +273,21 @@ func streamSettings(in inbound) (map[string]any, error) {
 		return nil, fmt.Errorf("xraygen: security %q is not served yet", in.Security)
 	}
 	return s, nil
+}
+
+// addFallback adds a single fallback to an inbound's settings, where a
+// connection that is not one of the inbound's own is handed on. A bare number
+// is a port; anything else is an address or a unix socket path.
+func addFallback(settings map[string]any, dest string) {
+	dest = strings.TrimSpace(dest)
+	if dest == "" {
+		return
+	}
+	var d any = dest
+	if n, err := strconv.Atoi(dest); err == nil {
+		d = n
+	}
+	settings["fallbacks"] = []any{map[string]any{"dest": d, "xver": 0}}
 }
 
 // pemLines splits a PEM block into the line array xray's inline certificate

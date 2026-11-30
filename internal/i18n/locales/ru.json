@@ -1167,6 +1167,8 @@
   "interface.xrayAlpn": "ALPN",
   "interface.xrayFingerprint": "Отпечаток",
   "interface.xrayFingerprintHint": "Браузер, под который маскируется TLS- или Reality-рукопожатие.",
+  "interface.xrayFallback": "Fallback на сайт",
+  "interface.xrayFallbackHint": "Посетитель или зонд, не являющийся клиентом, передаётся этому веб-серверу, чтобы порт можно было разделить с настоящим сайтом. Порт (80), хост с портом или путь сокета.",
   "interface.xraySpiderX": "Путь SpiderX",
   "interface.xrayHost": "Хост",
   "interface.xrayHeaderType": "Маскировка (mKCP)",

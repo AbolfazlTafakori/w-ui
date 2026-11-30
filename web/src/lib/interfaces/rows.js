@@ -194,6 +194,11 @@ export function xrayPayload(x) {
     out.host = (x?.host || '').trim()
   }
   if (transport === 'grpc') out.serviceName = (x?.serviceName || '').trim()
+  // A fallback is a raw-TCP handoff: VLESS or Trojan over tcp only.
+  if ((variant === 'vless' || variant === 'trojan') && transport === 'tcp') {
+    const dest = (x?.fallbackDest || '').trim()
+    if (dest) out.fallbackDest = dest
+  }
   if (transport === 'kcp') {
     out.headerType = x?.headerType || 'none'
     const seed = (x?.seed || '').trim()

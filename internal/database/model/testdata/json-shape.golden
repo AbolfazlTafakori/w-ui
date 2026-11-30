@@ -180,6 +180,7 @@ XrayParams
 	security model.XraySecurity
 	flow string omitempty
 	fingerprint string omitempty
+	fallbackDest string omitempty
 	path string omitempty
 	host string omitempty
 	serviceName string omitempty

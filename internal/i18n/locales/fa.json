@@ -1167,6 +1167,8 @@
   "interface.xrayAlpn": "ALPN",
   "interface.xrayFingerprint": "اثر انگشت TLS",
   "interface.xrayFingerprintHint": "مرورگری که دست‌دادنِ TLS یا Reality ادایش را درمی‌آورد تا عادی به‌نظر برسد.",
+  "interface.xrayFallback": "بازگشت به یک سایت",
+  "interface.xrayFallbackHint": "بازدیدکننده یا پراب که مشتری نیست به این وب‌سرور سپرده می‌شود تا پورت با یک سایتِ واقعی به اشتراک گذاشته شود. یک پورت (۸۰)، میزبان و پورت، یا مسیرِ سوکت.",
   "interface.xraySpiderX": "مسیر SpiderX",
   "interface.xrayHost": "میزبان",
   "interface.xrayHeaderType": "استتار (mKCP)",

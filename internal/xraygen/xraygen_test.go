@@ -260,6 +260,25 @@ func TestKcpAndHttpTransports(t *testing.T) {
 	}
 }
 
+// A VLESS inbound with a fallback hands a non-customer connection to the given
+// web server, so the port is shared with a real site. A bare number is a port.
+func TestFallback(t *testing.T) {
+	body, err := Config(stateWith(`{"variant":"vless","transport":"tcp","security":"reality","fallbackDest":"8080","reality":{"dest":"d:443","serverNames":["d"],"privateKey":"p"}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served := parse(t, body)
+	settings, _ := served["settings"].(map[string]any)
+	fbs, _ := settings["fallbacks"].([]any)
+	if len(fbs) != 1 {
+		t.Fatalf("fallbacks: %v", settings["fallbacks"])
+	}
+	fb, _ := fbs[0].(map[string]any)
+	if fb["dest"].(float64) != 8080 {
+		t.Fatalf("fallback dest not the port: %v", fb["dest"])
+	}
+}
+
 func TestUnservedVariantIsRefused(t *testing.T) {
 	if _, err := Config(stateWith(`{"variant":"hysteria","transport":"tcp","security":"tls"}`), 10085); err == nil {
 		t.Fatal("an unknown variant should be refused")

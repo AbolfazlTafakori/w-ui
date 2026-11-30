@@ -1167,6 +1167,8 @@
   "interface.xrayAlpn": "ALPN",
   "interface.xrayFingerprint": "Parmak izi",
   "interface.xrayFingerprintHint": "TLS veya Reality el sıkışmasının taklit ettiği tarayıcı.",
+  "interface.xrayFallback": "Bir siteye yönlendirme",
+  "interface.xrayFallbackHint": "Müşteri olmayan bir ziyaretçi veya sonda bu web sunucusuna aktarılır, böylece port gerçek bir siteyle paylaşılabilir. Bir port (80), ana makine ve port veya soket yolu.",
   "interface.xraySpiderX": "SpiderX yolu",
   "interface.xrayHost": "Ana makine",
   "interface.xrayHeaderType": "Kamuflaj (mKCP)",

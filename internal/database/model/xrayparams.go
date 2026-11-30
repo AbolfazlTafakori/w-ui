@@ -102,6 +102,16 @@ func (p XrayParams) ValidateShape() error {
 	if p.Transport == XrayKCP && p.HeaderType != "" && !slices.Contains(xrayKCPHeaders, p.HeaderType) {
 		return fmt.Errorf("xray: unknown mkcp header %q", p.HeaderType)
 	}
+	if strings.TrimSpace(p.FallbackDest) != "" {
+		// A fallback is a raw-TCP handoff, so it is VLESS or Trojan over tcp:
+		// the variants and the transport that carry the connection unwrapped.
+		if p.Variant != XrayVLESS && p.Variant != XrayTrojan {
+			return fmt.Errorf("xray: a fallback is for vless or trojan, not %q", p.Variant)
+		}
+		if p.Transport != XrayTCP {
+			return fmt.Errorf("xray: a fallback needs the tcp transport")
+		}
+	}
 	if p.Variant == XrayShadowsocks {
 		if !slices.Contains(xraySSMethods, p.Method) {
 			return fmt.Errorf("xray: shadowsocks needs one of its AES 2022 ciphers, not %q", p.Method)

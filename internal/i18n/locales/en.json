@@ -1167,6 +1167,8 @@
   "interface.xrayAlpn": "ALPN",
   "interface.xrayFingerprint": "Fingerprint",
   "interface.xrayFingerprintHint": "The browser a TLS or Reality handshake imitates, so it blends in.",
+  "interface.xrayFallback": "Fallback to a site",
+  "interface.xrayFallbackHint": "A visitor or probe that is not a customer is handed to this web server, so the port can be shared with a real site. A port (80), a host and port, or a socket path.",
   "interface.xraySpiderX": "SpiderX path",
   "interface.xrayHost": "Host",
   "interface.xrayHeaderType": "Camouflage (mKCP)",
