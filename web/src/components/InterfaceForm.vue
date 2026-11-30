@@ -55,10 +55,11 @@ const defaults = {
 // A native xray inbound as the form holds it: the panel draws the Reality keys,
 // so the operator chooses only the transport, the security and the site Reality
 // borrows a handshake from.
-const XRAY_DEFAULTS = { transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true }
+const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true }
 const xrayForm = (x) =>
   x
     ? {
+        variant: x.variant || 'vless',
         transport: x.transport || 'tcp',
         security: x.security || 'reality',
         site: x.reality?.serverNames?.[0] || x.tls?.serverName || '',
@@ -196,6 +197,11 @@ const isPPTP = computed(() => form.value.protocol === 'pptp')
 const isIKEv2 = computed(() => form.value.protocol === 'ikev2')
 const isOC = computed(() => form.value.protocol === 'openconnect')
 const isXrayNative = computed(() => form.value.protocol === 'xray-native')
+// Trojan has no handshake of its own to hide, so it cannot ride Reality:
+// moving to it off Reality falls back to TLS, the safe layer it does take.
+watch(() => form.value.xray?.variant, (v) => {
+  if (v === 'trojan' && form.value.xray.security === 'reality') form.value.xray.security = 'tls'
+})
 // A camouflage secret drawn here, from the same alphabet the server draws
 // from: letters and digits.
 function drawCamouflage() {
@@ -1044,6 +1050,17 @@ defineExpose({ showError })
                a handshake from; the panel draws the keys on create. -->
           <section v-if="isXrayNative" class="l2tp-box" aria-labelledby="if-xray">
             <div id="if-xray" class="l2tp-head"><AntIcon name="SafetyCertificateOutlined" />{{ t('interface.xraySection') }}</div>
+            <div class="aform-item">
+              <label class="aform-label" for="if-xray-variant">{{ t('interface.xrayVariant') }}</label>
+              <div class="aselect has-ic">
+                <span class="in-ic ok"><AntIcon name="ApiOutlined" /></span>
+                <select id="if-xray-variant" v-model="form.xray.variant">
+                  <option value="vless">VLESS</option>
+                  <option value="vmess">VMess</option>
+                  <option value="trojan">Trojan</option>
+                </select>
+              </div>
+            </div>
             <div class="arow16">
               <div class="acol6">
                 <div class="aform-item">
@@ -1051,7 +1068,7 @@ defineExpose({ showError })
                   <div class="aselect has-ic">
                     <span class="in-ic ok"><AntIcon name="SafetyCertificateOutlined" /></span>
                     <select id="if-xray-sec" v-model="form.xray.security">
-                      <option value="reality">Reality</option>
+                      <option v-if="form.xray.variant !== 'trojan'" value="reality">Reality</option>
                       <option value="tls">TLS</option>
                       <option value="none">{{ t('interface.xrayNone') }}</option>
                     </select>
@@ -1114,7 +1131,7 @@ defineExpose({ showError })
               <label class="ainput block"><input id="if-xray-svc" v-model="form.xray.serviceName" class="ltr" autocomplete="off" spellcheck="false" /></label>
             </div>
 
-            <div class="aalert info slim"><AntIcon name="InfoCircleOutlined" /><span>{{ t('interface.xrayKeysNote') }}</span></div>
+            <div v-if="form.xray.security === 'reality'" class="aalert info slim"><AntIcon name="InfoCircleOutlined" /><span>{{ t('interface.xrayKeysNote') }}</span></div>
           </section>
 
           <!-- IKEv2: the ways a device may sign in, each a type in its own
