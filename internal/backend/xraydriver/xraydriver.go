@@ -31,6 +31,7 @@ import (
 	"github.com/abolfazl/w-ui/internal/backend/agentkit"
 	"github.com/abolfazl/w-ui/internal/database/model"
 	"github.com/abolfazl/w-ui/internal/xrayconf"
+	"github.com/abolfazl/w-ui/internal/xraylink"
 )
 
 // ErrNoAgent is the agent not writing its report.
@@ -280,11 +281,16 @@ func (d *Driver) report() (*xrayconf.Report, bool, error) {
 // cut off. There is no per-session drop to ask for.
 func (d *Driver) Kick(context.Context, uint) error { return backend.ErrNotSupported }
 
-// Render is the customer's configuration. It arrives with the subscription
-// work; until then the driver reports it is not ready rather than hand out a
-// blank.
-func (d *Driver) Render(context.Context, *model.Account, *model.Interface) (backend.ClientProfile, error) {
-	return backend.ClientProfile{}, backend.ErrNotSupported
+// Render is the device's vless:// link, built the same way the served inbound
+// is so the two cannot disagree. The subscription renders its own through the
+// service; this keeps the backend contract whole for anything that asks the
+// driver directly.
+func (d *Driver) Render(_ context.Context, acc *model.Account, iface *model.Interface) (backend.ClientProfile, error) {
+	return backend.ClientProfile{
+		Filename: acc.DeviceName + "-vless.txt",
+		MIMEType: "text/plain; charset=utf-8",
+		Body:     []byte(xraylink.VLESS(iface, acc, iface.Name)),
+	}, nil
 }
 
 // Health reports whether the agent is carrying the inbound.

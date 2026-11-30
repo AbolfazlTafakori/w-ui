@@ -12,6 +12,7 @@ import (
 	"github.com/abolfazl/w-ui/internal/endpoints"
 	"github.com/abolfazl/w-ui/internal/ovpnconf"
 	"github.com/abolfazl/w-ui/internal/wgconf"
+	"github.com/abolfazl/w-ui/internal/xraylink"
 )
 
 // Profile is a rendered client configuration.
@@ -142,6 +143,8 @@ func renderProfiles(owner *model.Client, acc *model.Account, iface *model.Interf
 			p = renderOpenVPN(acc, &at)
 		case model.ProtocolL2TP, model.ProtocolPPTP, model.ProtocolIKEv2, model.ProtocolOpenConnect:
 			p = renderPPP(acc, &at)
+		case model.ProtocolXrayNative:
+			p = renderXray(acc, &at, v)
 		default:
 			return nil, fmt.Errorf("%w: protocol %q", ErrInvalid, iface.Protocol)
 		}
@@ -182,6 +185,25 @@ func renderOpenVPN(acc *model.Account, iface *model.Interface) *Profile {
 		Body:     ovpnconf.RenderClient(acc, iface),
 		Username: acc.Username,
 		Secret:   acc.Secret,
+	}
+}
+
+// renderXray is the device's vless:// link, built the same way the server's
+// own inbound is so the two cannot disagree. A link, not a file: it carries no
+// sign-in and the subscription hands it out as one of the links a proxy app
+// imports.
+func renderXray(acc *model.Account, iface *model.Interface, v endpoints.HostVariant) *Profile {
+	name := iface.Name
+	if iface.ListedAs != "" {
+		name = iface.ListedAs
+	}
+	if v.Host != nil && v.Host.Name != "" {
+		name += " · " + v.Host.Name
+	}
+	return &Profile{
+		Filename: fmt.Sprintf("%s.txt", filenameFor(acc)),
+		MIMEType: "text/plain; charset=utf-8",
+		Body:     xraylink.VLESS(iface, acc, name),
 	}
 }
 

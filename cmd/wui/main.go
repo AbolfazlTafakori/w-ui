@@ -29,6 +29,7 @@ import (
 	"github.com/abolfazl/w-ui/internal/backend/occdriver"
 	"github.com/abolfazl/w-ui/internal/backend/ovpndriver"
 	"github.com/abolfazl/w-ui/internal/backend/wgdriver"
+	"github.com/abolfazl/w-ui/internal/backend/xraydriver"
 	"github.com/abolfazl/w-ui/internal/backup"
 	"github.com/abolfazl/w-ui/internal/certfile"
 	"github.com/abolfazl/w-ui/internal/config"
@@ -504,6 +505,7 @@ func registerBackends(log *slog.Logger) {
 	l2tpdriver.Register()
 	ikev2driver.Register()
 	occdriver.Register()
+	xraydriver.Register()
 
 	for _, p := range []model.Protocol{model.ProtocolWireGuard, model.ProtocolOpenVPN} {
 		if backend.Supports(p) {

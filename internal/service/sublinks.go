@@ -32,7 +32,10 @@ func linkParts(rendered []RenderedDevice, byID map[uint]model.Interface) []backe
 	for _, d := range rendered {
 		iface := byID[d.Account.InterfaceID]
 		switch {
-		case iface.Protocol == model.ProtocolXray:
+		case iface.Protocol == model.ProtocolXray, iface.Protocol == model.ProtocolXrayNative:
+			// Node xray's link comes from that panel; native xray's is the
+			// vless:// renderXray built. Either way the rendered profile is
+			// already the link a proxy app imports.
 			out = append(out, d.Profile)
 		case iface.Protocol == model.ProtocolWireGuard && iface.Mode != model.ModeAmnezia:
 			name := iface.Name
