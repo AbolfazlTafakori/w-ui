@@ -55,13 +55,14 @@ const defaults = {
 // A native xray inbound as the form holds it: the panel draws the Reality keys,
 // so the operator chooses only the transport, the security and the site Reality
 // borrows a handshake from.
-const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true }
+const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm' }
 const xrayForm = (x) =>
   x
     ? {
         variant: x.variant || 'vless',
         transport: x.transport || 'tcp',
         security: x.security || 'reality',
+        method: x.method || '2022-blake3-aes-128-gcm',
         site: x.reality?.serverNames?.[0] || x.tls?.serverName || '',
         path: x.path || '',
         host: x.host || '',
@@ -197,10 +198,15 @@ const isPPTP = computed(() => form.value.protocol === 'pptp')
 const isIKEv2 = computed(() => form.value.protocol === 'ikev2')
 const isOC = computed(() => form.value.protocol === 'openconnect')
 const isXrayNative = computed(() => form.value.protocol === 'xray-native')
-// Trojan has no handshake of its own to hide, so it cannot ride Reality:
-// moving to it off Reality falls back to TLS, the safe layer it does take.
+// Each variant's security is its own: Trojan cannot ride Reality (it has no
+// handshake of its own to hide), and Shadowsocks carries its own encryption
+// over plain TCP, so it takes no transport security at all.
 watch(() => form.value.xray?.variant, (v) => {
   if (v === 'trojan' && form.value.xray.security === 'reality') form.value.xray.security = 'tls'
+  if (v === 'shadowsocks') {
+    form.value.xray.security = 'none'
+    form.value.xray.transport = 'tcp'
+  }
 })
 // A camouflage secret drawn here, from the same alphabet the server draws
 // from: letters and digits.
@@ -1058,10 +1064,23 @@ defineExpose({ showError })
                   <option value="vless">VLESS</option>
                   <option value="vmess">VMess</option>
                   <option value="trojan">Trojan</option>
+                  <option value="shadowsocks">Shadowsocks</option>
                 </select>
               </div>
             </div>
-            <div class="arow16">
+
+            <div v-if="form.xray.variant === 'shadowsocks'" class="aform-item">
+              <label class="aform-label" for="if-xray-method">{{ t('interface.xrayMethod') }}</label>
+              <div class="aselect has-ic">
+                <span class="in-ic ok"><AntIcon name="SafetyCertificateOutlined" /></span>
+                <select id="if-xray-method" v-model="form.xray.method">
+                  <option value="2022-blake3-aes-128-gcm">2022-blake3-aes-128-gcm</option>
+                  <option value="2022-blake3-aes-256-gcm">2022-blake3-aes-256-gcm</option>
+                </select>
+              </div>
+            </div>
+
+            <div v-if="form.xray.variant !== 'shadowsocks'" class="arow16">
               <div class="acol6">
                 <div class="aform-item">
                   <label class="aform-label" for="if-xray-sec">{{ t('interface.xraySecurity') }}</label>

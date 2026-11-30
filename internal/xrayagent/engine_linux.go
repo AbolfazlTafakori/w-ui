@@ -135,7 +135,7 @@ func (e *linuxEngine) AddUser(ctx context.Context, tag string, u User) error {
 	protocol := variantOrVless(u.Variant)
 	client := map[string]any{"email": u.Email}
 	switch protocol {
-	case "trojan":
+	case "trojan", "shadowsocks":
 		client["password"] = u.Secret
 	default:
 		client["id"] = u.Secret

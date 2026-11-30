@@ -489,13 +489,22 @@ func (s *Clients) buildAccount(client *model.Client, iface *model.Interface, nam
 		// by its email -- but it still gets one from the pool, like every other
 		// device, so it is unique on the inbound and flows through the same
 		// desired set and sync.
-		if iface.Xray.V.Variant == model.XrayTrojan {
+		switch iface.Xray.V.Variant {
+		case model.XrayTrojan:
 			secret, err := ovpnconf.NewSecret(16)
 			if err != nil {
 				return nil, err
 			}
 			acc.Secret = secret
-		} else {
+		case model.XrayShadowsocks:
+			// The device's own Shadowsocks key, of the method's length; its
+			// link joins it to the inbound's server key.
+			key, err := xraykey.NewShadowsocks(iface.Xray.V.Method)
+			if err != nil {
+				return nil, err
+			}
+			acc.Secret = key
+		default:
 			id, err := xraykey.NewUUID()
 			if err != nil {
 				return nil, err

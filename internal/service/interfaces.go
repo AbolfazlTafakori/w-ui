@@ -300,6 +300,14 @@ func (s *Interfaces) Create(ctx context.Context, in CreateInterfaceInput) (*mode
 				p.Reality.ShortIDs = []string{sid}
 			}
 		}
+		if p.Variant == model.XrayShadowsocks && p.SSPassword == "" {
+			// The inbound-wide server key every device's key is joined to.
+			key, err := xraykey.NewShadowsocks(p.Method)
+			if err != nil {
+				return nil, err
+			}
+			p.SSPassword = key
+		}
 		if err := p.Validate(); err != nil {
 			return nil, invalidField("xrayNative", "%s", err)
 		}

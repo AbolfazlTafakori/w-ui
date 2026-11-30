@@ -209,10 +209,32 @@ func TestTrojanInbound(t *testing.T) {
 	}
 }
 
-// A variant that is not served yet is refused with a named error, not a config
+// A Shadowsocks inbound carries the server key at the top, each device's own
+// key in its client, and both tcp and udp.
+func TestShadowsocksInbound(t *testing.T) {
+	body, err := Config(stateWith(`{"variant":"shadowsocks","transport":"tcp","security":"none","method":"2022-blake3-aes-128-gcm","ssPassword":"SERVERKEY"}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served := parse(t, body)
+	if served["protocol"] != "shadowsocks" {
+		t.Fatalf("protocol: %v", served["protocol"])
+	}
+	settings, _ := served["settings"].(map[string]any)
+	if settings["method"] != "2022-blake3-aes-128-gcm" || settings["password"] != "SERVERKEY" || settings["network"] != "tcp,udp" {
+		t.Fatalf("ss settings: %v", settings)
+	}
+	clients, _ := settings["clients"].([]any)
+	c0, _ := clients[0].(map[string]any)
+	if c0["password"] != "uuid-1" || c0["email"] != "acct-1@wui" {
+		t.Fatalf("ss client: %v", c0)
+	}
+}
+
+// A variant that is not served is refused with a named error, not a config
 // xray would reject obscurely.
 func TestUnservedVariantIsRefused(t *testing.T) {
-	if _, err := Config(stateWith(`{"variant":"shadowsocks","transport":"tcp","security":"tls","method":"x"}`), 10085); err == nil {
-		t.Fatal("shadowsocks should be refused until its phase")
+	if _, err := Config(stateWith(`{"variant":"hysteria","transport":"tcp","security":"tls"}`), 10085); err == nil {
+		t.Fatal("an unknown variant should be refused")
 	}
 }

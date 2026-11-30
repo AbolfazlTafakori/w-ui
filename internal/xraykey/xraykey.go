@@ -46,3 +46,18 @@ func NewShortID() (string, error) {
 	}
 	return hex.EncodeToString(b[:]), nil
 }
+
+// NewShadowsocks is a Shadowsocks 2022 key for the given method: random bytes
+// of the method's key length, base64 (standard, padded) as xray reads them.
+// The length is 16 bytes for aes-128 and 32 for aes-256.
+func NewShadowsocks(method string) (string, error) {
+	n := 32
+	if method == "2022-blake3-aes-128-gcm" {
+		n = 16
+	}
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("xraykey: %w", err)
+	}
+	return base64.StdEncoding.EncodeToString(b), nil
+}

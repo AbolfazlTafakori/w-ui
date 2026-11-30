@@ -150,6 +150,28 @@ func parseLink2(t *testing.T, link, scheme string) (*url.URL, url.Values) {
 	return u, u.Query()
 }
 
+// A Shadowsocks link is SIP002 with the combined key: the userinfo decodes to
+// method:serverKey:userKey, so one inbound's server key serves every device.
+func TestShadowsocksLink(t *testing.T) {
+	iface := ifaceWith(model.XrayParams{
+		Variant: model.XrayShadowsocks, Transport: model.XrayTCP, Security: model.XraySecurityNone,
+		Method: "2022-blake3-aes-128-gcm", SSPassword: "SERVERKEY",
+	})
+	acc := &model.Account{Secret: "USERKEY", DeviceName: "phone"}
+	link := Link(iface, acc, "ss")
+	u, _ := parseLink2(t, link, "ss")
+	if u.Host != "vpn.example.com:443" {
+		t.Fatalf("host: %q", u.Host)
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(u.User.Username())
+	if err != nil {
+		t.Fatalf("userinfo not base64url: %v", err)
+	}
+	if string(raw) != "2022-blake3-aes-128-gcm:SERVERKEY:USERKEY" {
+		t.Fatalf("combined key wrong: %q", raw)
+	}
+}
+
 // Plain security carries no sni or key, and no flow without a security layer.
 func TestNoSecurityLink(t *testing.T) {
 	link := VLESS(ifaceWith(model.XrayParams{

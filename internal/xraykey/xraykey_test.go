@@ -45,6 +45,22 @@ func TestNewRealityKeysAre32ByteBase64url(t *testing.T) {
 	}
 }
 
+func TestNewShadowsocksKeyLengthByMethod(t *testing.T) {
+	for method, want := range map[string]int{"2022-blake3-aes-128-gcm": 16, "2022-blake3-aes-256-gcm": 32} {
+		k, err := NewShadowsocks(method)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := base64.StdEncoding.DecodeString(k)
+		if err != nil {
+			t.Fatalf("%s key not base64: %v", method, err)
+		}
+		if len(b) != want {
+			t.Errorf("%s key is %d bytes, want %d", method, len(b), want)
+		}
+	}
+}
+
 func TestNewShortIDIsHex(t *testing.T) {
 	sid, err := NewShortID()
 	if err != nil {

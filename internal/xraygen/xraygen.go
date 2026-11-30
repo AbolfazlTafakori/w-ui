@@ -39,6 +39,7 @@ type inbound struct {
 	Host        string      `json:"host"`
 	ServiceName string      `json:"serviceName"`
 	Method      string      `json:"method"`
+	SSPassword  string      `json:"ssPassword"`
 	TLS         inboundTLS  `json:"tls"`
 	Reality     inboundReal `json:"reality"`
 }
@@ -143,6 +144,19 @@ func servedInbound(iface xrayconf.Iface, in inbound) (map[string]any, error) {
 			clients = append(clients, map[string]any{"password": a.Secret, "email": a.Email})
 		}
 		settings = map[string]any{"clients": clients}
+	case "shadowsocks":
+		// SS 2022 multi-user: the inbound-wide server key at the top, each
+		// device's own key in its client. tcp and udp both, as SS carries UDP.
+		clients := make([]any, 0, len(iface.Accounts))
+		for _, a := range iface.Accounts {
+			clients = append(clients, map[string]any{"password": a.Secret, "email": a.Email})
+		}
+		settings = map[string]any{
+			"method":   in.Method,
+			"password": in.SSPassword,
+			"network":  "tcp,udp",
+			"clients":  clients,
+		}
 	default:
 		return nil, fmt.Errorf("xraygen: variant %q is not served yet", in.Variant)
 	}

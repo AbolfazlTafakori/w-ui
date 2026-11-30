@@ -167,6 +167,11 @@ export function ocPayload(oc) {
 // VLESS's alone, and rides TCP where xtls-rprx-vision belongs.
 export function xrayPayload(x) {
   const variant = x?.variant || 'vless'
+  // Shadowsocks carries its own encryption over plain TCP: no transport
+  // security, and a cipher instead. The panel draws the keys.
+  if (variant === 'shadowsocks') {
+    return { variant, transport: 'tcp', security: 'none', method: x?.method || '2022-blake3-aes-128-gcm' }
+  }
   const transport = x?.transport || 'tcp'
   const security = x?.security || 'reality'
   const out = { variant, transport, security }

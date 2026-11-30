@@ -513,11 +513,14 @@ type XrayParams struct {
 	Flow string `json:"flow,omitempty"`
 
 	// Transport detail: Path and Host serve ws, httpupgrade and xhttp;
-	// ServiceName serves grpc. Method is a Shadowsocks cipher.
+	// ServiceName serves grpc. Method is a Shadowsocks cipher, and SSPassword
+	// its inbound-wide server key (base64), which the panel draws and every
+	// client's key is joined to.
 	Path        string `json:"path,omitempty"`
 	Host        string `json:"host,omitempty"`
 	ServiceName string `json:"serviceName,omitempty"`
 	Method      string `json:"method,omitempty"`
+	SSPassword  string `json:"ssPassword,omitempty"`
 
 	// TLS is set when Security is "tls".
 	TLS XrayTLS `json:"tls,omitzero"`

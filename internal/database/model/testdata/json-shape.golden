@@ -183,6 +183,7 @@ XrayParams
 	host string omitempty
 	serviceName string omitempty
 	method string omitempty
+	ssPassword string omitempty
 	tls model.XrayTLS omitzero
 	reality model.XrayReality omitzero
 XrayTLS

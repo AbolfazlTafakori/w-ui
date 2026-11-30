@@ -44,6 +44,45 @@ func TestCreateNativeXrayRealityGeneratesKeys(t *testing.T) {
 	}
 }
 
+// Creating a Shadowsocks inbound draws the server key every device's key is
+// joined to; the inbound comes out whole.
+func TestCreateNativeXrayShadowsocksGeneratesServerKey(t *testing.T) {
+	svc := newInterfaces(t, testDB(t))
+	iface, err := svc.Create(context.Background(), CreateInterfaceInput{
+		Name: "ss0", Protocol: model.ProtocolXrayNative,
+		Subnet: "10.91.0.0/24", EndpointHost: "vpn.example.com", ListenPort: freeTCPPort(t),
+		XrayNative: &model.XrayParams{Variant: model.XrayShadowsocks, Method: "2022-blake3-aes-128-gcm"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if iface.Xray.V.SSPassword == "" {
+		t.Fatal("no server key was generated")
+	}
+	if b, err := base64.StdEncoding.DecodeString(iface.Xray.V.SSPassword); err != nil || len(b) != 16 {
+		t.Fatalf("server key not a 16-byte base64: %q", iface.Xray.V.SSPassword)
+	}
+	// Normalize fixed the security and transport Shadowsocks must have.
+	if iface.Xray.V.Security != model.XraySecurityNone || iface.Xray.V.Transport != model.XrayTCP {
+		t.Fatalf("ss security/transport not fixed: %+v", iface.Xray.V)
+	}
+}
+
+// A Shadowsocks device is given a key of the method's length, not a UUID.
+func TestBuildAccountShadowsocksKey(t *testing.T) {
+	db := testDB(t)
+	s := NewClients(db, ipam.NewPools(), quietLog())
+	iface := &model.Interface{ID: 7, Protocol: model.ProtocolXrayNative, Subnet: "10.91.0.0/24",
+		Xray: model.JSON(model.XrayParams{Variant: model.XrayShadowsocks, Method: "2022-blake3-aes-256-gcm"})}
+	acc, err := s.buildAccount(&model.Client{ID: 1, Name: "Ali"}, iface, "phone", netip.MustParseAddr("10.91.0.2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := base64.StdEncoding.DecodeString(acc.Secret); err != nil || len(b) != 32 {
+		t.Fatalf("ss device key not a 32-byte base64: %q", acc.Secret)
+	}
+}
+
 // A half-specified inbound is defaulted, not rejected: variant, transport and
 // security are filled, and an inbound with none still comes out servable.
 func TestCreateNativeXrayDefaultsAnEmptyInbound(t *testing.T) {

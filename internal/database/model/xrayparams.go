@@ -13,7 +13,13 @@ var (
 	xrayVariants   = []XrayVariant{XrayVLESS, XrayVMess, XrayTrojan, XrayShadowsocks}
 	xrayTransports = []XrayTransport{XrayTCP, XrayWS, XrayGRPC, XrayHTTPUpgrade, XrayXHTTP}
 	xraySecurities = []XraySecurity{XraySecurityNone, XraySecurityTLS, XraySecurityReality}
+	// Only the AES 2022 methods: they alone take more than one user, which a
+	// panel's inbound always has. chacha20 is single-user, so it is left out.
+	xraySSMethods = []string{"2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm"}
 )
+
+// XraySSMethods is the Shadowsocks ciphers a native inbound offers.
+func XraySSMethods() []string { return append([]string(nil), xraySSMethods...) }
 
 // Normalize fills the defaults a half-specified inbound leaves out, so a
 // caller may send only what it cares about. It does not reject anything; that
@@ -30,6 +36,15 @@ func (p *XrayParams) Normalize() {
 		// reason the native engine exists; but defaulting to it would need keys
 		// the caller has not supplied, so the neutral default is plain TLS.
 		p.Security = XraySecurityTLS
+	}
+	if p.Variant == XrayShadowsocks {
+		// Shadowsocks has its own encryption and is served over plain TCP; a
+		// security or transport set on it would be a mismatch, so it is fixed.
+		p.Security = XraySecurityNone
+		p.Transport = XrayTCP
+		if p.Method == "" {
+			p.Method = xraySSMethods[0]
+		}
 	}
 	// Flow belongs only to VLESS on a real TLS layer; carried anywhere else it
 	// is a client-breaking mismatch, so it is cleared rather than trusted.
@@ -55,8 +70,18 @@ func (p XrayParams) ValidateShape() error {
 	if p.Security == XraySecurityReality && p.Variant != XrayVLESS && p.Variant != XrayVMess {
 		return fmt.Errorf("xray: reality is for vless or vmess, not %q", p.Variant)
 	}
-	if p.Variant == XrayShadowsocks && strings.TrimSpace(p.Method) == "" {
-		return fmt.Errorf("xray: shadowsocks needs a cipher method")
+	if p.Variant == XrayShadowsocks {
+		if !slices.Contains(xraySSMethods, p.Method) {
+			return fmt.Errorf("xray: shadowsocks needs one of its AES 2022 ciphers, not %q", p.Method)
+		}
+		// Shadowsocks carries its own encryption and has no TLS handshake to
+		// wrap, and xray serves it over plain TCP.
+		if p.Security != XraySecurityNone {
+			return fmt.Errorf("xray: shadowsocks takes no transport security")
+		}
+		if p.Transport != XrayTCP {
+			return fmt.Errorf("xray: shadowsocks is served over tcp")
+		}
 	}
 	if p.Security == XraySecurityReality {
 		if strings.TrimSpace(p.Reality.Dest) == "" {
@@ -90,6 +115,9 @@ func (p XrayParams) Validate() error {
 	if p.Security == XraySecurityReality &&
 		(strings.TrimSpace(p.Reality.PrivateKey) == "" || strings.TrimSpace(p.Reality.PublicKey) == "") {
 		return fmt.Errorf("xray: reality needs its key pair")
+	}
+	if p.Variant == XrayShadowsocks && strings.TrimSpace(p.SSPassword) == "" {
+		return fmt.Errorf("xray: shadowsocks needs its server key")
 	}
 	return nil
 }

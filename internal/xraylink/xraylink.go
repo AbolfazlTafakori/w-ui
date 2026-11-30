@@ -26,9 +26,21 @@ func Link(iface *model.Interface, acc *model.Account, name string) string {
 		return vmess(iface, acc, name)
 	case model.XrayTrojan:
 		return trojan(iface, acc, name)
+	case model.XrayShadowsocks:
+		return shadowsocks(iface, acc, name)
 	default:
 		return VLESS(iface, acc, name)
 	}
+}
+
+// shadowsocks is the device's SIP002 link. For a 2022 inbound the userinfo is
+// base64url(method:serverKey:userKey): the client's key is the inbound's server
+// key joined to the device's own, which is what makes one inbound serve many
+// devices.
+func shadowsocks(iface *model.Interface, acc *model.Account, name string) string {
+	p := iface.Xray.V
+	userinfo := base64.RawURLEncoding.EncodeToString([]byte(p.Method + ":" + p.SSPassword + ":" + acc.Secret))
+	return fmt.Sprintf("ss://%s@%s#%s", userinfo, hostport(iface), url.PathEscape(name))
 }
 
 // streamQuery is the transport-and-security parameters a vless or trojan link
