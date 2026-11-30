@@ -38,17 +38,13 @@ const (
 	// through XUIInbound and never served here. Its inbound is Interface.Xray;
 	// a device's identity (a UUID or password) is on its account's Secret.
 	//
-	// It is deliberately not in Valid() yet: the panel cannot serve it until
-	// its driver is registered, and Valid() is what lets an interface of a
-	// protocol be created. The tag, its column and its predicates exist first
-	// so the later phases are additive; creation is enabled with the driver.
 	ProtocolXrayNative Protocol = "xray-native"
 )
 
 // Valid reports whether p is a protocol the panel knows how to serve.
 func (p Protocol) Valid() bool {
 	switch p {
-	case ProtocolWireGuard, ProtocolOpenVPN, ProtocolL2TP, ProtocolPPTP, ProtocolIKEv2, ProtocolOpenConnect:
+	case ProtocolWireGuard, ProtocolOpenVPN, ProtocolL2TP, ProtocolPPTP, ProtocolIKEv2, ProtocolOpenConnect, ProtocolXrayNative:
 		return true
 	}
 	return false

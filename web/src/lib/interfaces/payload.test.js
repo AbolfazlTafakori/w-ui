@@ -6,7 +6,7 @@ import { exportable } from './rows.js'
 // other, so a form field of the UI's own must never reach it.
 const SERVER = new Set(['xray', 'name', 'protocol', 'listenPort', 'subnet', 'endpointHost', 'mtu', 'dns', 'natInterface', 'mode',
   'nodeId', 'transport', 'enabled', 'psk', 'l2tpPlain', 'ikev2Modes', 'openconnect', 'awg', 'awgLevel', 'wgAdvanced',
-  'transportPort', 'transportWs'])
+  'transportPort', 'transportWs', 'xrayNative'])
 
 // The form as InterfaceForm.vue opens it for a new tunnel, every field set.
 const form = (over) => ({

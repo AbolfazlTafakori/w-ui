@@ -14,6 +14,7 @@ import (
 	"github.com/abolfazl/w-ui/internal/backend/occdriver"
 	"github.com/abolfazl/w-ui/internal/backend/ovpndriver"
 	"github.com/abolfazl/w-ui/internal/backend/wgdriver"
+	"github.com/abolfazl/w-ui/internal/backend/xraydriver"
 	"github.com/abolfazl/w-ui/internal/database/model"
 	"github.com/abolfazl/w-ui/internal/fleet"
 )
@@ -37,6 +38,9 @@ func init() {
 	}
 	if !backend.Supports(model.ProtocolOpenConnect) {
 		occdriver.Register()
+	}
+	if !backend.Supports(model.ProtocolXrayNative) {
+		xraydriver.Register()
 	}
 }
 

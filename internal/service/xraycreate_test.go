@@ -1,0 +1,87 @@
+package service
+
+import (
+	"context"
+	"encoding/base64"
+	"net/netip"
+	"testing"
+
+	"github.com/abolfazl/w-ui/internal/database/model"
+	"github.com/abolfazl/w-ui/internal/ipam"
+)
+
+// Creating a native xray Reality inbound fills what only the panel can: the
+// x25519 key pair and a short id. The private key stays, the public key is
+// what clients are later handed.
+func TestCreateNativeXrayRealityGeneratesKeys(t *testing.T) {
+	svc := newInterfaces(t, testDB(t))
+
+	iface, err := svc.Create(context.Background(), CreateInterfaceInput{
+		Name: "xr0", Protocol: model.ProtocolXrayNative,
+		Subnet: "10.88.0.0/24", EndpointHost: "vpn.example.com", ListenPort: freeTCPPort(t),
+		XrayNative: &model.XrayParams{
+			Variant: model.XrayVLESS, Transport: model.XrayTCP, Security: model.XraySecurityReality,
+			Flow:    "xtls-rprx-vision",
+			Reality: model.XrayReality{Dest: "www.cloudflare.com:443", ServerNames: []string{"www.cloudflare.com"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := iface.Xray.V.Reality
+	if r.PrivateKey == "" || r.PublicKey == "" {
+		t.Fatalf("the panel did not generate the reality key pair: %+v", r)
+	}
+	if b, err := base64.RawURLEncoding.DecodeString(r.PrivateKey); err != nil || len(b) != 32 {
+		t.Fatalf("private key not a 32-byte base64url: %q", r.PrivateKey)
+	}
+	if len(r.ShortIDs) == 0 || r.ShortIDs[0] == "" {
+		t.Fatalf("no short id was generated: %+v", r.ShortIDs)
+	}
+	// The stored inbound is whole, as the agent needs it.
+	if err := iface.Xray.V.Validate(); err != nil {
+		t.Fatalf("the stored inbound is invalid: %v", err)
+	}
+}
+
+// A half-specified inbound is defaulted, not rejected: variant, transport and
+// security are filled, and an inbound with none still comes out servable.
+func TestCreateNativeXrayDefaultsAnEmptyInbound(t *testing.T) {
+	svc := newInterfaces(t, testDB(t))
+	iface, err := svc.Create(context.Background(), CreateInterfaceInput{
+		Name: "xr1", Protocol: model.ProtocolXrayNative,
+		Subnet: "10.89.0.0/24", EndpointHost: "vpn.example.com", ListenPort: freeTCPPort(t),
+		XrayNative: &model.XrayParams{Security: model.XraySecurityTLS, TLS: model.XrayTLS{UsePanelCert: true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if iface.Xray.V.Variant != model.XrayVLESS || iface.Xray.V.Transport != model.XrayTCP {
+		t.Fatalf("defaults not applied: %+v", iface.Xray.V)
+	}
+}
+
+// A native xray device is given a VLESS UUID and, like every other device, an
+// address from the pool.
+func TestBuildAccountNativeXrayGetsUuidAndAddress(t *testing.T) {
+	db := testDB(t)
+	s := NewClients(db, ipam.NewPools(), quietLog())
+	iface := &model.Interface{ID: 7, Protocol: model.ProtocolXrayNative, Subnet: "10.88.0.0/24"}
+	client := &model.Client{ID: 1, Name: "Ali"}
+	addr := netip.MustParseAddr("10.88.0.2")
+
+	acc, err := s.buildAccount(client, iface, "phone", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !uuidLike(acc.Secret) {
+		t.Fatalf("device secret is not a UUID: %q", acc.Secret)
+	}
+	if acc.IP != "10.88.0.2" {
+		t.Fatalf("device address = %q, want the pooled one", acc.IP)
+	}
+}
+
+func uuidLike(s string) bool {
+	return len(s) == 36 && s[8] == '-' && s[13] == '-' && s[14] == '4'
+}

@@ -38,10 +38,11 @@ func (p *XrayParams) Normalize() {
 	}
 }
 
-// Validate reports why an inbound could not be served, or nil. It is the
-// model-level check: the shape is coherent and its required pieces are
-// present. Whether the keys actually work is the driver's to find out.
-func (p XrayParams) Validate() error {
+// ValidateShape checks everything about an inbound except the keys the panel
+// itself generates: the variant, transport and security are known and go
+// together, and the operator-supplied pieces are present. It is what the
+// create path runs before the panel fills a Reality inbound's key pair.
+func (p XrayParams) ValidateShape() error {
 	if !slices.Contains(xrayVariants, p.Variant) {
 		return fmt.Errorf("xray: unknown variant %q", p.Variant)
 	}
@@ -51,34 +52,24 @@ func (p XrayParams) Validate() error {
 	if !slices.Contains(xraySecurities, p.Security) {
 		return fmt.Errorf("xray: unknown security %q", p.Security)
 	}
-
-	// Trojan and Shadowsocks have no handshake of their own to hide, so they
-	// are only safe behind TLS; VLESS and VMess may ride Reality.
 	if p.Security == XraySecurityReality && p.Variant != XrayVLESS && p.Variant != XrayVMess {
 		return fmt.Errorf("xray: reality is for vless or vmess, not %q", p.Variant)
 	}
 	if p.Variant == XrayShadowsocks && strings.TrimSpace(p.Method) == "" {
 		return fmt.Errorf("xray: shadowsocks needs a cipher method")
 	}
-
-	switch p.Security {
-	case XraySecurityReality:
+	if p.Security == XraySecurityReality {
 		if strings.TrimSpace(p.Reality.Dest) == "" {
 			return fmt.Errorf("xray: reality needs a dest to borrow a handshake from")
 		}
 		if len(p.Reality.ServerNames) == 0 {
 			return fmt.Errorf("xray: reality needs at least one server name")
 		}
-		if strings.TrimSpace(p.Reality.PrivateKey) == "" || strings.TrimSpace(p.Reality.PublicKey) == "" {
-			return fmt.Errorf("xray: reality needs its key pair")
-		}
-	case XraySecurityTLS:
-		if !p.TLS.UsePanelCert && (strings.TrimSpace(p.TLS.Cert) == "" || strings.TrimSpace(p.TLS.Key) == "") {
-			return fmt.Errorf("xray: tls needs a certificate, or the panel's own")
-		}
 	}
-
-	// A flow is VLESS-with-TLS only, and the single value xray defines.
+	if p.Security == XraySecurityTLS && !p.TLS.UsePanelCert &&
+		(strings.TrimSpace(p.TLS.Cert) == "" || strings.TrimSpace(p.TLS.Key) == "") {
+		return fmt.Errorf("xray: tls needs a certificate, or the panel's own")
+	}
 	if p.Flow != "" {
 		if p.Variant != XrayVLESS || p.Security == XraySecurityNone {
 			return fmt.Errorf("xray: a flow is for vless over tls or reality, not %q/%q", p.Variant, p.Security)
@@ -86,6 +77,19 @@ func (p XrayParams) Validate() error {
 		if p.Flow != "xtls-rprx-vision" {
 			return fmt.Errorf("xray: unknown flow %q", p.Flow)
 		}
+	}
+	return nil
+}
+
+// Validate is ValidateShape and the keys too: the whole inbound, as the agent
+// needs it. Whether the keys actually work is the driver's to find out.
+func (p XrayParams) Validate() error {
+	if err := p.ValidateShape(); err != nil {
+		return err
+	}
+	if p.Security == XraySecurityReality &&
+		(strings.TrimSpace(p.Reality.PrivateKey) == "" || strings.TrimSpace(p.Reality.PublicKey) == "") {
+		return fmt.Errorf("xray: reality needs its key pair")
 	}
 	return nil
 }

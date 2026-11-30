@@ -26,6 +26,7 @@ import (
 	"github.com/abolfazl/w-ui/internal/ovpnconf"
 	"github.com/abolfazl/w-ui/internal/scope"
 	"github.com/abolfazl/w-ui/internal/wgkey"
+	"github.com/abolfazl/w-ui/internal/xraykey"
 )
 
 // Clients manages the sellable unit and its devices.
@@ -481,6 +482,17 @@ func (s *Clients) buildAccount(client *model.Client, iface *model.Interface, nam
 			return nil, err
 		}
 		acc.Secret = secret
+
+	case model.ProtocolXrayNative:
+		// The device's VLESS/VMess UUID. It carries no tunnel traffic by its
+		// address -- xray meters it by its email -- but it still gets one from
+		// the pool, like every other device, so it is unique on the inbound and
+		// flows through the same desired set and sync.
+		id, err := xraykey.NewUUID()
+		if err != nil {
+			return nil, err
+		}
+		acc.Secret = id
 	}
 	return acc, nil
 }

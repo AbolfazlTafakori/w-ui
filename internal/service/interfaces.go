@@ -33,6 +33,7 @@ import (
 	"github.com/abolfazl/w-ui/internal/scope"
 	"github.com/abolfazl/w-ui/internal/wgconf"
 	"github.com/abolfazl/w-ui/internal/wgkey"
+	"github.com/abolfazl/w-ui/internal/xraykey"
 )
 
 // Validation errors. The API maps these to 400 rather than 500.
@@ -72,6 +73,11 @@ type CreateInterfaceInput struct {
 	// Xray is the inbound to make on a 3x-ui or Pasarguard node, which is
 	// all a tunnel on one of those is.
 	Xray *XrayInboundInput `json:"xray,omitempty"`
+
+	// XrayNative is a native xray inbound this panel serves itself, for a
+	// ProtocolXrayNative tunnel. Distinct from Xray above, which is a foreign
+	// node's inbound.
+	XrayNative *model.XrayParams `json:"xrayNative,omitempty"`
 
 	Name         string              `json:"name"`
 	Protocol     model.Protocol      `json:"protocol"`
@@ -273,6 +279,31 @@ func (s *Interfaces) Create(ctx context.Context, in CreateInterfaceInput) (*mode
 		// Nothing of its own: a sign-in per device, and pppd's MPPE.
 		s.log.Warn("a PPTP tunnel was made; its encryption has been broken for years",
 			"interface", in.Name)
+	} else if in.Protocol == model.ProtocolXrayNative {
+		// The inbound was shaped and checked in validate; here the panel fills
+		// what only it can: a Reality inbound's x25519 key pair and a short id.
+		// The private key stays on the server; the public key goes to clients.
+		p := *in.XrayNative
+		if p.Security == model.XraySecurityReality {
+			if p.Reality.PrivateKey == "" || p.Reality.PublicKey == "" {
+				priv, pub, err := xraykey.NewReality()
+				if err != nil {
+					return nil, err
+				}
+				p.Reality.PrivateKey, p.Reality.PublicKey = priv, pub
+			}
+			if len(p.Reality.ShortIDs) == 0 {
+				sid, err := xraykey.NewShortID()
+				if err != nil {
+					return nil, err
+				}
+				p.Reality.ShortIDs = []string{sid}
+			}
+		}
+		if err := p.Validate(); err != nil {
+			return nil, invalidField("xrayNative", "%s", err)
+		}
+		iface.Xray = model.JSON(p)
 	} else {
 		// Every interface gets its own certificate authority, generated here
 		// rather than by easy-rsa so that the interface row is the only place
@@ -443,6 +474,25 @@ func checkProtocolSettings(in *CreateInterfaceInput) (shared bool, err error) {
 	} else if in.Protocol != model.ProtocolL2TP && in.L2TPPlain {
 		return false, invalidField("l2tpPlain", "L2TP without IPsec applies to L2TP tunnels only")
 	}
+
+	if in.Protocol == model.ProtocolXrayNative {
+		// Any port: 443 by default, where a VLESS inbound behind Reality or
+		// TLS looks like the web.
+		if in.ListenPort == 0 {
+			in.ListenPort = 443
+		}
+		if in.XrayNative == nil {
+			in.XrayNative = &model.XrayParams{}
+		}
+		in.XrayNative.Normalize()
+		// The shape only: a Reality inbound's key pair is the panel's to
+		// generate in Create, not the operator's to supply.
+		if err := in.XrayNative.ValidateShape(); err != nil {
+			return false, invalidField("xrayNative", "%s", err)
+		}
+	} else if in.XrayNative != nil {
+		return false, invalidField("xrayNative", "native xray settings apply to an xray tunnel only")
+	}
 	return shared, nil
 }
 
@@ -479,7 +529,8 @@ func checkListenPort(in *CreateInterfaceInput, checkPort, local bool) error {
 	// being free says nothing about TCP 443, which is the port most worth
 	// asking about because a web server is so often already on it.
 	proto := "udp"
-	if in.Transport == "tcp" || in.Protocol == model.ProtocolPPTP || in.Protocol == model.ProtocolOpenConnect {
+	if in.Transport == "tcp" || in.Protocol == model.ProtocolPPTP || in.Protocol == model.ProtocolOpenConnect ||
+		in.Protocol == model.ProtocolXrayNative {
 		proto = "tcp"
 	}
 	if checkPort && in.Protocol == model.ProtocolOpenConnect && (in.OpenConnect == nil || in.OpenConnect.DTLS == nil || *in.OpenConnect.DTLS) {

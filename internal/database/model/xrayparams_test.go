@@ -17,13 +17,12 @@ func TestXrayNativeIsDistinctAndSelfMetered(t *testing.T) {
 	if ProtocolXrayNative == ProtocolXray {
 		t.Error("native and node xray must be different protocol values")
 	}
-	// Not servable until its driver lands: creation is gated on Valid(), and
-	// enabling it before there is anything to serve would spawn a driver that
-	// does not exist.
-	if ProtocolXrayNative.Valid() {
-		t.Error("native xray must not be Valid() until its driver is registered")
+	// Native xray is a protocol the panel serves, so it is Valid().
+	if !ProtocolXrayNative.Valid() {
+		t.Error("native xray must be Valid()")
 	}
-	// The node tag's own meaning is unchanged.
+	// The node tag's own meaning is unchanged: still not something served here,
+	// still not self-metered.
 	if ProtocolXray.Valid() || ProtocolXray.SelfMetered() {
 		t.Error("the node xray tag changed meaning")
 	}
