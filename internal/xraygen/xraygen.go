@@ -42,8 +42,10 @@ type inbound struct {
 	ServiceName  string      `json:"serviceName"`
 	HeaderType   string      `json:"headerType"`
 	Seed         string      `json:"seed"`
+	XHTTPMode    string      `json:"xhttpMode"`
 	Method       string      `json:"method"`
 	SSPassword   string      `json:"ssPassword"`
+	Sniffing     bool        `json:"sniffing"`
 	TLS          inboundTLS  `json:"tls"`
 	Reality      inboundReal `json:"reality"`
 }
@@ -82,6 +84,14 @@ func Config(state *xrayconf.State, apiPort int) ([]byte, error) {
 	served, err := servedInbound(state.Interface, in)
 	if err != nil {
 		return nil, err
+	}
+	if in.Sniffing {
+		// Read the real destination for routing; off, the inbound forwards
+		// everything blind, which is what a plain VPN inbound wants.
+		served["sniffing"] = map[string]any{
+			"enabled":      true,
+			"destOverride": []string{"http", "tls", "quic"},
+		}
 	}
 
 	cfg := map[string]any{
@@ -210,6 +220,9 @@ func streamSettings(in inbound) (map[string]any, error) {
 		}
 		if in.Host != "" {
 			xh["host"] = in.Host
+		}
+		if in.XHTTPMode != "" {
+			xh["mode"] = in.XHTTPMode
 		}
 		s["xhttpSettings"] = xh
 	case "grpc":

@@ -19,6 +19,8 @@ var (
 	// The mKCP camouflage headers, which disguise the UDP packets as something
 	// a network expects to see.
 	xrayKCPHeaders = []string{"none", "srtp", "utp", "wechat-video", "dtls", "wireguard"}
+	// How an xhttp stream carries its data.
+	xrayXHTTPModes = []string{"auto", "packet-up", "stream-up", "stream-one"}
 	// Only the AES 2022 methods: they alone take more than one user, which a
 	// panel's inbound always has. chacha20 is single-user, so it is left out.
 	xraySSMethods = []string{"2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm"}
@@ -101,6 +103,9 @@ func (p XrayParams) ValidateShape() error {
 	}
 	if p.Transport == XrayKCP && p.HeaderType != "" && !slices.Contains(xrayKCPHeaders, p.HeaderType) {
 		return fmt.Errorf("xray: unknown mkcp header %q", p.HeaderType)
+	}
+	if p.Transport == XrayXHTTP && p.XHTTPMode != "" && !slices.Contains(xrayXHTTPModes, p.XHTTPMode) {
+		return fmt.Errorf("xray: unknown xhttp mode %q", p.XHTTPMode)
 	}
 	if strings.TrimSpace(p.FallbackDest) != "" {
 		// A fallback is a raw-TCP handoff, so it is VLESS or Trojan over tcp:

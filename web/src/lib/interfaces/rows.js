@@ -193,6 +193,8 @@ export function xrayPayload(x) {
     out.path = (x?.path || '').trim()
     out.host = (x?.host || '').trim()
   }
+  if (transport === 'xhttp' && x?.xhttpMode) out.xhttpMode = x.xhttpMode
+  if (x?.sniffing) out.sniffing = true
   if (transport === 'grpc') out.serviceName = (x?.serviceName || '').trim()
   // A fallback is a raw-TCP handoff: VLESS or Trojan over tcp only.
   if ((variant === 'vless' || variant === 'trojan') && transport === 'tcp') {

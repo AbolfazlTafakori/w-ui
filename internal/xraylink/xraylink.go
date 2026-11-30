@@ -59,6 +59,9 @@ func streamQuery(p model.XrayParams) url.Values {
 		if p.Host != "" {
 			q.Set("host", p.Host)
 		}
+		if p.Transport == model.XrayXHTTP && p.XHTTPMode != "" {
+			q.Set("mode", p.XHTTPMode)
+		}
 	case model.XrayGRPC:
 		if p.ServiceName != "" {
 			q.Set("serviceName", p.ServiceName)

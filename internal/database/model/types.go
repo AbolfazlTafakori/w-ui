@@ -537,8 +537,16 @@ type XrayParams struct {
 	ServiceName string `json:"serviceName,omitempty"`
 	HeaderType  string `json:"headerType,omitempty"`
 	Seed        string `json:"seed,omitempty"`
-	Method      string `json:"method,omitempty"`
-	SSPassword  string `json:"ssPassword,omitempty"`
+	// XHTTPMode is how an xhttp stream carries its data: "auto", "packet-up",
+	// "stream-up" or "stream-one". Empty is xray's default (auto).
+	XHTTPMode  string `json:"xhttpMode,omitempty"`
+	Method     string `json:"method,omitempty"`
+	SSPassword string `json:"ssPassword,omitempty"`
+
+	// Sniffing lets the inbound read the real destination out of a connection
+	// (its TLS SNI, its HTTP host) for routing. Off by default, as a plain VPN
+	// inbound forwards everything and has no need to look.
+	Sniffing bool `json:"sniffing,omitempty"`
 
 	// TLS is set when Security is "tls".
 	TLS XrayTLS `json:"tls,omitzero"`

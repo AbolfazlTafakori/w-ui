@@ -55,7 +55,7 @@ const defaults = {
 // A native xray inbound as the form holds it: the panel draws the Reality keys,
 // so the operator chooses only the transport, the security and the site Reality
 // borrows a handshake from.
-const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '', headerType: 'none', seed: '', fallbackDest: '' }
+const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '', headerType: 'none', seed: '', fallbackDest: '', xhttpMode: 'auto', sniffing: false }
 // The transports a Reality handshake can wrap: it reads a TLS ClientHello, which
 // the UDP and WebSocket streams do not carry.
 const XRAY_REALITY_NETWORKS = ['tcp', 'http', 'grpc', 'xhttp']
@@ -77,6 +77,8 @@ const xrayForm = (x) =>
         headerType: x.headerType || 'none',
         seed: x.seed || '',
         fallbackDest: x.fallbackDest || '',
+        xhttpMode: x.xhttpMode || 'auto',
+        sniffing: !!x.sniffing,
       }
     : { ...XRAY_DEFAULTS }
 
@@ -1208,6 +1210,26 @@ defineExpose({ showError })
                   <label class="aform-label" for="if-xray-seed">{{ t('interface.xraySeed') }}</label>
                   <label class="ainput block"><input id="if-xray-seed" v-model="form.xray.seed" class="ltr" autocomplete="off" spellcheck="false" /></label>
                 </div>
+              </div>
+            </div>
+
+            <div v-if="form.xray.transport === 'xhttp'" class="aform-item">
+              <label class="aform-label" for="if-xray-xmode">{{ t('interface.xrayXhttpMode') }}</label>
+              <div class="aselect has-ic">
+                <span class="in-ic ok"><AntIcon name="ApiOutlined" /></span>
+                <select id="if-xray-xmode" v-model="form.xray.xhttpMode">
+                  <option v-for="m in ['auto', 'packet-up', 'stream-up', 'stream-one']" :key="m" :value="m">{{ m }}</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="aform-item">
+              <div class="opt-card" :class="{ on: form.xray.sniffing }">
+                <div class="opt-text">
+                  <div class="opt-title">{{ t('interface.xraySniffing') }}</div>
+                  <div class="opt-desc">{{ t('interface.xraySniffingDesc') }}</div>
+                </div>
+                <Toggle v-model="form.xray.sniffing" :label="t('interface.xraySniffing')" />
               </div>
             </div>
 

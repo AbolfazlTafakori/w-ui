@@ -186,8 +186,10 @@ XrayParams
 	serviceName string omitempty
 	headerType string omitempty
 	seed string omitempty
+	xhttpMode string omitempty
 	method string omitempty
 	ssPassword string omitempty
+	sniffing bool omitempty
 	tls model.XrayTLS omitzero
 	reality model.XrayReality omitzero
 XrayTLS

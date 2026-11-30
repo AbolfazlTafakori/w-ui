@@ -279,6 +279,32 @@ func TestFallback(t *testing.T) {
 	}
 }
 
+// xhttp carries its mode, and sniffing adds the inbound block that reads a
+// connection's real destination for routing.
+func TestXhttpModeAndSniffing(t *testing.T) {
+	body, err := Config(stateWith(`{"variant":"vless","transport":"xhttp","security":"reality","path":"/x","xhttpMode":"stream-up","sniffing":true,"reality":{"dest":"d:443","serverNames":["d"],"privateKey":"p"}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served := parse(t, body)
+	stream, _ := served["streamSettings"].(map[string]any)
+	xh, _ := stream["xhttpSettings"].(map[string]any)
+	if xh["mode"] != "stream-up" {
+		t.Fatalf("xhttp mode: %v", xh)
+	}
+	sniff, _ := served["sniffing"].(map[string]any)
+	if sniff["enabled"] != true {
+		t.Fatalf("sniffing not on: %v", served["sniffing"])
+	}
+
+	// Off by default: no sniffing block.
+	body, _ = Config(stateWith(`{"variant":"vless","transport":"tcp","security":"reality","reality":{"dest":"d:443","serverNames":["d"],"privateKey":"p"}}`), 10085)
+	_, served = parse(t, body)
+	if _, has := served["sniffing"]; has {
+		t.Fatal("sniffing should be absent when off")
+	}
+}
+
 func TestUnservedVariantIsRefused(t *testing.T) {
 	if _, err := Config(stateWith(`{"variant":"hysteria","transport":"tcp","security":"tls"}`), 10085); err == nil {
 		t.Fatal("an unknown variant should be refused")
