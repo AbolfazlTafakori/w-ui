@@ -189,11 +189,16 @@ export function xrayPayload(x) {
     if (alpn.length) out.tls.alpn = alpn
   }
   if (variant === 'vless' && security !== 'none' && transport === 'tcp') out.flow = 'xtls-rprx-vision'
-  if (transport === 'ws' || transport === 'httpupgrade' || transport === 'xhttp') {
+  if (['ws', 'httpupgrade', 'xhttp', 'http'].includes(transport)) {
     out.path = (x?.path || '').trim()
     out.host = (x?.host || '').trim()
   }
   if (transport === 'grpc') out.serviceName = (x?.serviceName || '').trim()
+  if (transport === 'kcp') {
+    out.headerType = x?.headerType || 'none'
+    const seed = (x?.seed || '').trim()
+    if (seed) out.seed = seed
+  }
   return out
 }
 

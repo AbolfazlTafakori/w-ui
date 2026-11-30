@@ -1169,6 +1169,8 @@
   "interface.xrayFingerprintHint": "مرورگری که دست‌دادنِ TLS یا Reality ادایش را درمی‌آورد تا عادی به‌نظر برسد.",
   "interface.xraySpiderX": "مسیر SpiderX",
   "interface.xrayHost": "میزبان",
+  "interface.xrayHeaderType": "استتار (mKCP)",
+  "interface.xraySeed": "Seed",
   "interface.xrayKeysNote": "پنل هنگام ساختن ورودی، کلیدهای Reality را خودش می‌سازد.",
   "interface.xrayPath": "مسیر",
   "interface.xraySection": "ورودی Xray",

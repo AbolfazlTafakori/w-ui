@@ -1169,6 +1169,8 @@
   "interface.xrayFingerprintHint": "Браузер, под который маскируется TLS- или Reality-рукопожатие.",
   "interface.xraySpiderX": "Путь SpiderX",
   "interface.xrayHost": "Хост",
+  "interface.xrayHeaderType": "Маскировка (mKCP)",
+  "interface.xraySeed": "Seed",
   "interface.xrayKeysNote": "Панель создаёт ключи Reality при создании входящего подключения.",
   "interface.xrayPath": "Путь",
   "interface.xraySection": "Входящее Xray",

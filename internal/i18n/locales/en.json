@@ -1169,6 +1169,8 @@
   "interface.xrayFingerprintHint": "The browser a TLS or Reality handshake imitates, so it blends in.",
   "interface.xraySpiderX": "SpiderX path",
   "interface.xrayHost": "Host",
+  "interface.xrayHeaderType": "Camouflage (mKCP)",
+  "interface.xraySeed": "Seed",
   "interface.xrayKeysNote": "The panel generates the Reality keys when the inbound is created.",
   "interface.xrayPath": "Path",
   "interface.xraySection": "Xray inbound",

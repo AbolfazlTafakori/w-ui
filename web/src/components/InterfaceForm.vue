@@ -55,7 +55,10 @@ const defaults = {
 // A native xray inbound as the form holds it: the panel draws the Reality keys,
 // so the operator chooses only the transport, the security and the site Reality
 // borrows a handshake from.
-const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '' }
+const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '', headerType: 'none', seed: '' }
+// The transports a Reality handshake can wrap: it reads a TLS ClientHello, which
+// the UDP and WebSocket streams do not carry.
+const XRAY_REALITY_NETWORKS = ['tcp', 'http', 'grpc', 'xhttp']
 const xrayForm = (x) =>
   x
     ? {
@@ -71,6 +74,8 @@ const xrayForm = (x) =>
         fingerprint: x.fingerprint || 'chrome',
         alpn: (x.tls?.alpn || []).join(', '),
         spiderX: x.reality?.spiderX || '',
+        headerType: x.headerType || 'none',
+        seed: x.seed || '',
       }
     : { ...XRAY_DEFAULTS }
 
@@ -213,6 +218,11 @@ watch(() => form.value.xray?.variant, (v) => {
     form.value.xray.security = 'none'
     form.value.xray.transport = 'tcp'
   }
+})
+// Reality can wrap only some streams; moving to a transport it cannot falls
+// back to TLS, the layer every transport takes.
+watch(() => form.value.xray?.transport, (net) => {
+  if (form.value.xray?.security === 'reality' && !XRAY_REALITY_NETWORKS.includes(net)) form.value.xray.security = 'tls'
 })
 // A camouflage secret drawn here, from the same alphabet the server draws
 // from: letters and digits.
@@ -1111,6 +1121,8 @@ defineExpose({ showError })
                       <option value="grpc">gRPC</option>
                       <option value="httpupgrade">HTTPUpgrade</option>
                       <option value="xhttp">XHTTP</option>
+                      <option value="http">HTTP/2</option>
+                      <option value="kcp">mKCP</option>
                     </select>
                   </div>
                 </div>
@@ -1160,7 +1172,7 @@ defineExpose({ showError })
               </div>
             </template>
 
-            <div v-if="form.xray.transport === 'ws' || form.xray.transport === 'httpupgrade' || form.xray.transport === 'xhttp'" class="arow16">
+            <div v-if="['ws', 'httpupgrade', 'xhttp', 'http'].includes(form.xray.transport)" class="arow16">
               <div class="acol6">
                 <div class="aform-item">
                   <label class="aform-label" for="if-xray-path">{{ t('interface.xrayPath') }}</label>
@@ -1177,6 +1189,25 @@ defineExpose({ showError })
             <div v-else-if="form.xray.transport === 'grpc'" class="aform-item">
               <label class="aform-label" for="if-xray-svc">{{ t('interface.xrayServiceName') }}</label>
               <label class="ainput block"><input id="if-xray-svc" v-model="form.xray.serviceName" class="ltr" autocomplete="off" spellcheck="false" /></label>
+            </div>
+            <div v-else-if="form.xray.transport === 'kcp'" class="arow16">
+              <div class="acol6">
+                <div class="aform-item">
+                  <label class="aform-label" for="if-xray-kcp-hdr">{{ t('interface.xrayHeaderType') }}</label>
+                  <div class="aselect has-ic">
+                    <span class="in-ic ok"><AntIcon name="ApiOutlined" /></span>
+                    <select id="if-xray-kcp-hdr" v-model="form.xray.headerType">
+                      <option v-for="h in ['none', 'srtp', 'utp', 'wechat-video', 'dtls', 'wireguard']" :key="h" :value="h">{{ h }}</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+              <div class="acol6">
+                <div class="aform-item">
+                  <label class="aform-label" for="if-xray-seed">{{ t('interface.xraySeed') }}</label>
+                  <label class="ainput block"><input id="if-xray-seed" v-model="form.xray.seed" class="ltr" autocomplete="off" spellcheck="false" /></label>
+                </div>
+              </div>
             </div>
 
             <div v-if="form.xray.security === 'reality'" class="aalert info slim"><AntIcon name="InfoCircleOutlined" /><span>{{ t('interface.xrayKeysNote') }}</span></div>

@@ -183,6 +183,8 @@ XrayParams
 	path string omitempty
 	host string omitempty
 	serviceName string omitempty
+	headerType string omitempty
+	seed string omitempty
 	method string omitempty
 	ssPassword string omitempty
 	tls model.XrayTLS omitzero

@@ -484,6 +484,10 @@ const (
 	XrayGRPC        XrayTransport = "grpc"
 	XrayHTTPUpgrade XrayTransport = "httpupgrade"
 	XrayXHTTP       XrayTransport = "xhttp"
+	// XrayKCP is mKCP: a UDP transport with an optional camouflage header.
+	XrayKCP XrayTransport = "kcp"
+	// XrayHTTP is HTTP/2 over TLS.
+	XrayHTTP XrayTransport = "http"
 )
 
 // XraySecurity is the TLS layer an xray inbound presents.
@@ -517,13 +521,15 @@ type XrayParams struct {
 	// is the panel's default (chrome).
 	Fingerprint string `json:"fingerprint,omitempty"`
 
-	// Transport detail: Path and Host serve ws, httpupgrade and xhttp;
-	// ServiceName serves grpc. Method is a Shadowsocks cipher, and SSPassword
-	// its inbound-wide server key (base64), which the panel draws and every
-	// client's key is joined to.
+	// Transport detail: Path and Host serve ws, httpupgrade, xhttp and http/2;
+	// ServiceName serves grpc; HeaderType and Seed serve mKCP. Method is a
+	// Shadowsocks cipher, and SSPassword its inbound-wide server key (base64),
+	// which the panel draws and every client's key is joined to.
 	Path        string `json:"path,omitempty"`
 	Host        string `json:"host,omitempty"`
 	ServiceName string `json:"serviceName,omitempty"`
+	HeaderType  string `json:"headerType,omitempty"`
+	Seed        string `json:"seed,omitempty"`
 	Method      string `json:"method,omitempty"`
 	SSPassword  string `json:"ssPassword,omitempty"`
 

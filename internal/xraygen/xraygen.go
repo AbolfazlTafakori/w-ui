@@ -38,6 +38,8 @@ type inbound struct {
 	Path        string      `json:"path"`
 	Host        string      `json:"host"`
 	ServiceName string      `json:"serviceName"`
+	HeaderType  string      `json:"headerType"`
+	Seed        string      `json:"seed"`
 	Method      string      `json:"method"`
 	SSPassword  string      `json:"ssPassword"`
 	TLS         inboundTLS  `json:"tls"`
@@ -208,6 +210,25 @@ func streamSettings(in inbound) (map[string]any, error) {
 		s["xhttpSettings"] = xh
 	case "grpc":
 		s["grpcSettings"] = map[string]any{"serviceName": in.ServiceName}
+	case "kcp":
+		header := in.HeaderType
+		if header == "" {
+			header = "none"
+		}
+		kcp := map[string]any{"header": map[string]any{"type": header}}
+		if in.Seed != "" {
+			kcp["seed"] = in.Seed
+		}
+		s["kcpSettings"] = kcp
+	case "http":
+		h := map[string]any{}
+		if in.Host != "" {
+			h["host"] = []string{in.Host}
+		}
+		if in.Path != "" {
+			h["path"] = in.Path
+		}
+		s["httpSettings"] = h
 	default:
 		return nil, fmt.Errorf("xraygen: transport %q is not served yet", in.Transport)
 	}

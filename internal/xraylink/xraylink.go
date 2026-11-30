@@ -64,6 +64,20 @@ func streamQuery(p model.XrayParams) url.Values {
 			q.Set("serviceName", p.ServiceName)
 		}
 		q.Set("mode", "gun")
+	case model.XrayKCP:
+		if p.HeaderType != "" {
+			q.Set("headerType", p.HeaderType)
+		}
+		if p.Seed != "" {
+			q.Set("seed", p.Seed)
+		}
+	case model.XrayHTTP:
+		if p.Path != "" {
+			q.Set("path", p.Path)
+		}
+		if p.Host != "" {
+			q.Set("host", p.Host)
+		}
 	}
 
 	switch p.Security {
@@ -138,10 +152,12 @@ func vmess(iface *model.Interface, acc *model.Account, name string) string {
 		"type": "none",
 	}
 	switch p.Transport {
-	case model.XrayWS, model.XrayHTTPUpgrade, model.XrayXHTTP:
+	case model.XrayWS, model.XrayHTTPUpgrade, model.XrayXHTTP, model.XrayHTTP:
 		j["path"], j["host"] = p.Path, p.Host
 	case model.XrayGRPC:
 		j["path"] = p.ServiceName // v2rayN carries the grpc service name in "path"
+	case model.XrayKCP:
+		j["type"], j["path"] = p.HeaderType, p.Seed // kcp header in "type", seed in "path"
 	}
 	switch p.Security {
 	case model.XraySecurityReality:

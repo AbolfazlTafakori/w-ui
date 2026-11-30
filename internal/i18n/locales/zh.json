@@ -1169,6 +1169,8 @@
   "interface.xrayFingerprintHint": "TLS 或 Reality 握手所模仿的浏览器指纹。",
   "interface.xraySpiderX": "SpiderX 路径",
   "interface.xrayHost": "主机",
+  "interface.xrayHeaderType": "伪装 (mKCP)",
+  "interface.xraySeed": "Seed（密钥）",
   "interface.xrayKeysNote": "创建入站时，面板会自动生成 Reality 密钥。",
   "interface.xrayPath": "路径",
   "interface.xraySection": "Xray 入站",

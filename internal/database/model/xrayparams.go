@@ -11,8 +11,14 @@ import (
 // checks against cannot drift.
 var (
 	xrayVariants   = []XrayVariant{XrayVLESS, XrayVMess, XrayTrojan, XrayShadowsocks}
-	xrayTransports = []XrayTransport{XrayTCP, XrayWS, XrayGRPC, XrayHTTPUpgrade, XrayXHTTP}
+	xrayTransports = []XrayTransport{XrayTCP, XrayWS, XrayGRPC, XrayHTTPUpgrade, XrayXHTTP, XrayKCP, XrayHTTP}
 	xraySecurities = []XraySecurity{XraySecurityNone, XraySecurityTLS, XraySecurityReality}
+	// The networks Reality may wrap: it needs a stream it can read a TLS
+	// ClientHello out of, which the UDP and WebSocket transports are not.
+	xrayRealityNetworks = []XrayTransport{XrayTCP, XrayHTTP, XrayGRPC, XrayXHTTP}
+	// The mKCP camouflage headers, which disguise the UDP packets as something
+	// a network expects to see.
+	xrayKCPHeaders = []string{"none", "srtp", "utp", "wechat-video", "dtls", "wireguard"}
 	// Only the AES 2022 methods: they alone take more than one user, which a
 	// panel's inbound always has. chacha20 is single-user, so it is left out.
 	xraySSMethods = []string{"2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm"}
@@ -89,6 +95,12 @@ func (p XrayParams) ValidateShape() error {
 	}
 	if p.Security == XraySecurityReality && p.Variant != XrayVLESS && p.Variant != XrayVMess {
 		return fmt.Errorf("xray: reality is for vless or vmess, not %q", p.Variant)
+	}
+	if p.Security == XraySecurityReality && !slices.Contains(xrayRealityNetworks, p.Transport) {
+		return fmt.Errorf("xray: reality cannot wrap the %q transport", p.Transport)
+	}
+	if p.Transport == XrayKCP && p.HeaderType != "" && !slices.Contains(xrayKCPHeaders, p.HeaderType) {
+		return fmt.Errorf("xray: unknown mkcp header %q", p.HeaderType)
 	}
 	if p.Variant == XrayShadowsocks {
 		if !slices.Contains(xraySSMethods, p.Method) {
