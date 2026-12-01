@@ -102,10 +102,11 @@ type ReportAccount struct {
 	// drain gives every other protocol.
 	Up   uint64 `json:"up"`
 	Down uint64 `json:"down"`
-	// Online is whether the device has a live session; Endpoint is its public
-	// source address, for the sharing detector.
-	Online   bool   `json:"online,omitempty"`
-	Endpoint string `json:"endpoint,omitempty"`
+	// Online is whether the device has a live session. IPs are its current
+	// online source addresses, which the panel's sharing detector counts: a
+	// device live from several at once is being shared.
+	Online bool     `json:"online,omitempty"`
+	IPs    []string `json:"ips,omitempty"`
 }
 
 // The agent's State values.

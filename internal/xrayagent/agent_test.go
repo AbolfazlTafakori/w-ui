@@ -19,7 +19,7 @@ type fakeEngine struct {
 	removed    []string
 	stopped    int
 	stats      []byte
-	online     []string
+	online     map[string][]string
 	addErr     error
 }
 
@@ -70,7 +70,7 @@ func (e *fakeEngine) StatsQuery(context.Context) ([]byte, error) {
 	}
 	return e.stats, nil
 }
-func (e *fakeEngine) OnlineEmails(context.Context) ([]string, error) { return e.online, nil }
+func (e *fakeEngine) OnlineIPs(context.Context) (map[string][]string, error) { return e.online, nil }
 
 type fakeFiles struct {
 	state    []byte
@@ -238,7 +238,8 @@ func TestReportMapsUsageAndOnlineBackToAccounts(t *testing.T) {
 		{"name":"user>>>acct-1@wui>>>traffic>>>uplink","value":"300"},
 		{"name":"user>>>acct-1@wui>>>traffic>>>downlink","value":"700"}
 	]}`)
-	e.online = []string{"acct-2@wui"}
+	// Account 2 is live from two addresses at once -- the sharing case.
+	e.online = map[string][]string{"acct-2@wui": {"203.0.113.7", "198.51.100.4"}}
 	f.set(t, stateOf(acct(1, "uuid-1"), acct(2, "uuid-2")))
 	if err := a.Step(context.Background()); err != nil {
 		t.Fatal(err)
@@ -250,8 +251,8 @@ func TestReportMapsUsageAndOnlineBackToAccounts(t *testing.T) {
 	if byAcc[1].Up != 300 || byAcc[1].Down != 700 {
 		t.Fatalf("account 1 usage: %+v", byAcc[1])
 	}
-	if !byAcc[2].Online {
-		t.Fatalf("account 2 should be online: %+v", byAcc[2])
+	if !byAcc[2].Online || len(byAcc[2].IPs) != 2 {
+		t.Fatalf("account 2 should be online from two addresses: %+v", byAcc[2])
 	}
 }
 
@@ -278,6 +279,23 @@ func TestARefusedApiAddRecoversByRestart(t *testing.T) {
 	}
 	if e.restarts != 2 {
 		t.Fatalf("a refused add should have forced a restart: restarts = %d", e.restarts)
+	}
+}
+
+// The two online-api outputs parse: statsgetallonlineusers names the online
+// devices, statsonlineiplist gives one's addresses. (Formats captured from a
+// real xray.)
+func TestParseOnlineUsersAndIPs(t *testing.T) {
+	users := parseOnlineUsers([]byte(`{"users":["user>>>a1@wui>>>online","user>>>a2@wui>>>online","inbound>>>x>>>whatever"]}`))
+	if len(users) != 2 || users[0] != "a1@wui" || users[1] != "a2@wui" {
+		t.Fatalf("online users: %v", users)
+	}
+	ips := parseOnlineIPs([]byte(`{"ips":{"65.109.191.144":1796100264,"203.0.113.7":1796100300},"name":"user>>>a1@wui>>>online"}`))
+	if len(ips) != 2 || ips[0] != "203.0.113.7" || ips[1] != "65.109.191.144" {
+		t.Fatalf("online ips: %v", ips)
+	}
+	if len(parseOnlineUsers([]byte(`{}`))) != 0 || len(parseOnlineIPs([]byte(`{"name":"x"}`))) != 0 {
+		t.Fatal("empty should yield no entries")
 	}
 }
 

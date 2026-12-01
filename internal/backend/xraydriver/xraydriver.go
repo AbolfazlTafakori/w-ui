@@ -230,7 +230,16 @@ func (d *Driver) Stats(context.Context) ([]backend.Stat, error) {
 		if a.Account == 0 || !a.Online {
 			continue
 		}
-		out = append(out, backend.Stat{AccountID: a.Account, LastHandshake: at, Endpoint: a.Endpoint})
+		// One reading per source address the device is live from, so the
+		// panel's sharing detector counts a device used from several at once
+		// exactly as it counts a WireGuard peer that hops between addresses.
+		if len(a.IPs) == 0 {
+			out = append(out, backend.Stat{AccountID: a.Account, LastHandshake: at})
+			continue
+		}
+		for _, ip := range a.IPs {
+			out = append(out, backend.Stat{AccountID: a.Account, LastHandshake: at, Endpoint: ip})
+		}
 	}
 	return out, nil
 }

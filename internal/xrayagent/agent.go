@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -59,9 +60,10 @@ type Engine interface {
 	RemoveUser(ctx context.Context, tag, email string) error
 
 	// StatsQuery is `xray api statsquery --reset`: every counter's name and
-	// value, read-and-zeroed, as JSON. OnlineEmails is who has a live session.
+	// value, read-and-zeroed, as JSON. OnlineIPs maps each online device's
+	// email to the source addresses it is live from, for the sharing detector.
 	StatsQuery(ctx context.Context) ([]byte, error)
-	OnlineEmails(ctx context.Context) ([]string, error)
+	OnlineIPs(ctx context.Context) (map[string][]string, error)
 }
 
 // Files is the agent's view of the panel's directory.
@@ -239,11 +241,7 @@ func (a *Agent) collect(ctx context.Context, want *xrayconf.State) ([]xrayconf.R
 	if err != nil {
 		return nil, err
 	}
-	online, _ := a.sys.OnlineEmails(ctx)
-	onlineSet := map[string]bool{}
-	for _, e := range online {
-		onlineSet[e] = true
-	}
+	online, _ := a.sys.OnlineIPs(ctx)
 
 	byAccount := map[uint]*xrayconf.ReportAccount{}
 	get := func(id uint) *xrayconf.ReportAccount {
@@ -261,9 +259,11 @@ func (a *Agent) collect(ctx context.Context, want *xrayconf.State) ([]xrayconf.R
 		r.Up += u.up
 		r.Down += u.down
 	}
-	for email := range onlineSet {
+	for email, ips := range online {
 		if id, ok := accountOf[email]; ok {
-			get(id).Online = true
+			r := get(id)
+			r.Online = true
+			r.IPs = ips
 		}
 	}
 
@@ -312,6 +312,42 @@ func parseStats(raw []byte) (map[string]usage, error) {
 		out[email] = u
 	}
 	return out, nil
+}
+
+// parseOnlineUsers reads `xray api statsgetallonlineusers` output -- a list of
+// stat names "user>>><email>>>>online" -- into the emails that are online.
+func parseOnlineUsers(raw []byte) []string {
+	var doc struct {
+		Users []string `json:"users"`
+	}
+	if json.Unmarshal(raw, &doc) != nil {
+		return nil
+	}
+	out := make([]string, 0, len(doc.Users))
+	for _, name := range doc.Users {
+		parts := strings.Split(name, ">>>")
+		if len(parts) == 3 && parts[0] == "user" && parts[2] == "online" {
+			out = append(out, parts[1])
+		}
+	}
+	return out
+}
+
+// parseOnlineIPs reads `xray api statsonlineiplist` output -- {"ips":{"addr":
+// lastSeen, ...}} -- into the addresses a device is live from.
+func parseOnlineIPs(raw []byte) []string {
+	var doc struct {
+		IPs map[string]int64 `json:"ips"`
+	}
+	if json.Unmarshal(raw, &doc) != nil {
+		return nil
+	}
+	out := make([]string, 0, len(doc.IPs))
+	for ip := range doc.IPs {
+		out = append(out, ip)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // teardown stops xray when the inbound is gone, and clears what was applied so

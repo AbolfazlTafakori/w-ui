@@ -4,7 +4,6 @@ package xrayagent
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -162,28 +161,28 @@ func (e *linuxEngine) StatsQuery(ctx context.Context) ([]byte, error) {
 	return e.run(ctx, 15*time.Second, "", e.bin, "api", "statsquery", "--server="+apiServer, "-reset")
 }
 
-// OnlineEmails is who has a live session, from the online stats. Best-effort:
-// a build without the online stat, or with none set, reports nobody, and the
-// report simply carries no one online that pass.
-func (e *linuxEngine) OnlineEmails(ctx context.Context) ([]string, error) {
-	out, err := e.run(ctx, 15*time.Second, "", e.bin, "api", "statsquery", "--server="+apiServer, "online")
+// OnlineIPs maps each online device's email to the source addresses it is live
+// from. `xray api statsgetallonlineusers` names the online devices in one call;
+// each one's addresses then come from `xray api statsonlineiplist`. Best-effort:
+// a build or policy without online tracking reports nobody, and the report
+// simply carries no addresses that pass.
+func (e *linuxEngine) OnlineIPs(ctx context.Context) (map[string][]string, error) {
+	out, err := e.run(ctx, 15*time.Second, "", e.bin, "api", "statsgetallonlineusers", "--server="+apiServer)
 	if err != nil {
 		return nil, nil
 	}
-	var doc struct {
-		Stat []struct {
-			Name  string      `json:"name"`
-			Value json.Number `json:"value"`
-		} `json:"stat"`
-	}
-	if json.Unmarshal(out, &doc) != nil {
+	emails := parseOnlineUsers(out)
+	if len(emails) == 0 {
 		return nil, nil
 	}
-	var online []string
-	for _, s := range doc.Stat {
-		parts := strings.Split(s.Name, ">>>")
-		if len(parts) == 3 && parts[0] == "user" && parts[2] == "online" && string(s.Value) != "0" && s.Value != "" {
-			online = append(online, parts[1])
+	online := make(map[string][]string, len(emails))
+	for _, email := range emails {
+		ipOut, err := e.run(ctx, 15*time.Second, "", e.bin, "api", "statsonlineiplist", "--server="+apiServer, "-email="+email)
+		if err != nil {
+			continue
+		}
+		if ips := parseOnlineIPs(ipOut); len(ips) > 0 {
+			online[email] = ips
 		}
 	}
 	return online, nil

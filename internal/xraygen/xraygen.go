@@ -103,7 +103,9 @@ func Config(state *xrayconf.State, apiPort int) ([]byte, error) {
 		"stats": map[string]any{},
 		"policy": map[string]any{
 			"levels": map[string]any{
-				"0": map[string]any{"statsUserUplink": true, "statsUserDownlink": true},
+				// statsUserOnline tracks each device's online source addresses,
+				// which the agent reads to feed the panel's sharing detector.
+				"0": map[string]any{"statsUserUplink": true, "statsUserDownlink": true, "statsUserOnline": true},
 			},
 			"system": map[string]any{
 				"statsInboundUplink":   true,

@@ -26,7 +26,7 @@ func TestStateRoundTrips(t *testing.T) {
 }
 
 func TestReportRoundTrips(t *testing.T) {
-	in := &Report{At: 123, State: StateRunning, Accounts: []ReportAccount{{Account: 1, Up: 10, Down: 20, Online: true, Endpoint: "x"}}}
+	in := &Report{At: 123, State: StateRunning, Accounts: []ReportAccount{{Account: 1, Up: 10, Down: 20, Online: true, IPs: []string{"203.0.113.7"}}}}
 	body, err := EncodeReport(in)
 	if err != nil {
 		t.Fatal(err)

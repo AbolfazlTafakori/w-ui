@@ -141,7 +141,7 @@ func TestStatsReadsWhoIsOnline(t *testing.T) {
 	writeReport(t, d, xrayconf.Report{
 		At: time.Now().Unix(), State: xrayconf.StateRunning,
 		Accounts: []xrayconf.ReportAccount{
-			{Account: 1, Online: true, Endpoint: "203.0.113.7:1234"},
+			{Account: 1, Online: true, IPs: []string{"203.0.113.7", "198.51.100.4"}},
 			{Account: 2, Online: false},
 		},
 	})
@@ -149,8 +149,13 @@ func TestStatsReadsWhoIsOnline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s) != 1 || s[0].AccountID != 1 || s[0].Endpoint != "203.0.113.7:1234" {
+	// One reading per online address, so the sharing detector counts both.
+	if len(s) != 2 || s[0].AccountID != 1 || s[1].AccountID != 1 {
 		t.Fatalf("stats %+v", s)
+	}
+	seen := map[string]bool{s[0].Endpoint: true, s[1].Endpoint: true}
+	if !seen["203.0.113.7"] || !seen["198.51.100.4"] {
+		t.Fatalf("both addresses should be reported: %+v", s)
 	}
 }
 
