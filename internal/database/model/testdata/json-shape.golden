@@ -192,6 +192,7 @@ XrayParams
 	sniffing bool omitempty
 	tls model.XrayTLS omitzero
 	reality model.XrayReality omitzero
+	vlessEnc model.XrayVlessEnc omitzero
 XrayTLS
 	serverName string omitempty
 	usePanelCert bool
@@ -205,6 +206,10 @@ XrayReality
 	publicKey string omitempty
 	shortIds []string omitempty
 	spiderX string omitempty
+XrayVlessEnc
+	on bool omitempty
+	privateKey string omitempty
+	publicKey string omitempty
 Client
 	id uint
 	name string

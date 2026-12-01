@@ -1164,6 +1164,8 @@
   "interface.xraySniHint": "Reality'nin el sıkışmasını ödünç aldığı site; müşterilerden erişilebilen ve TLS 1.3 sunan bir site, örneğin www.speedtest.net.",
   "interface.xrayTransport": "Taşıma",
   "interface.xrayVariant": "Türü",
+  "interface.xrayVlessEnc": "VLESS Şifreleme (post-kuantum)",
+  "interface.xrayVlessEncDesc": "TLS veya Reality yerine VLESS içinde post-kuantum güvenli bir şifreleme katmanı. Anahtarları panel üretir.",
   "interface.xraySniffing": "Sniffing",
   "interface.xraySniffingDesc": "Yönlendirme için gerçek hedefi okur. Her şeyi ileten düz bir VPN için kapalı.",
   "interface.xrayXhttpMode": "XHTTP modu",

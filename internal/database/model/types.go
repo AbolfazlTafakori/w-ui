@@ -550,6 +550,19 @@ type XrayParams struct {
 	TLS XrayTLS `json:"tls,omitzero"`
 	// Reality is set when Security is "reality".
 	Reality XrayReality `json:"reality,omitzero"`
+	// VlessEnc is VLESS Encryption: a post-quantum-safe layer inside VLESS
+	// itself, instead of (or beside) a transport security. VLESS only.
+	VlessEnc XrayVlessEnc `json:"vlessEnc,omitzero"`
+}
+
+// XrayVlessEnc is a VLESS Encryption key pair the panel draws: an x25519 pair
+// carried in xray's hybrid "mlkem768x25519plus" cipher, which is
+// post-quantum-safe in its ephemeral exchange whatever the authentication key.
+// The private key is the server's decryption; the public key goes to clients.
+type XrayVlessEnc struct {
+	On         bool   `json:"on,omitempty"`
+	PrivateKey string `json:"privateKey,omitempty"` // x25519, server (decryption)
+	PublicKey  string `json:"publicKey,omitempty"`  // x25519, client (encryption)
 }
 
 // XrayTLS is an xray inbound's ordinary TLS.

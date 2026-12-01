@@ -1164,6 +1164,8 @@
   "interface.xraySniHint": "Reality 借用其握手的站点；须是客户能访问且支持 TLS 1.3 的站点，例如 www.speedtest.net。",
   "interface.xrayTransport": "传输方式",
   "interface.xrayVariant": "协议类型",
+  "interface.xrayVlessEnc": "VLESS 加密（抗量子）",
+  "interface.xrayVlessEncDesc": "在 VLESS 内部的抗量子加密层，替代 TLS 或 Reality。面板自动生成密钥。",
   "interface.xraySniffing": "流量嗅探",
   "interface.xraySniffingDesc": "读取真实目标用于分流。普通 VPN 转发全部流量，保持关闭。",
   "interface.xrayXhttpMode": "XHTTP 模式",

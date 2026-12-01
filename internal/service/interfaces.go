@@ -308,6 +308,14 @@ func (s *Interfaces) Create(ctx context.Context, in CreateInterfaceInput) (*mode
 			}
 			p.SSPassword = key
 		}
+		if p.VlessEnc.On && (p.VlessEnc.PrivateKey == "" || p.VlessEnc.PublicKey == "") {
+			// The VLESS Encryption key pair: an x25519 pair, as Reality's.
+			priv, pub, err := xraykey.NewReality()
+			if err != nil {
+				return nil, err
+			}
+			p.VlessEnc.PrivateKey, p.VlessEnc.PublicKey = priv, pub
+		}
 		if err := p.Validate(); err != nil {
 			return nil, invalidField("xrayNative", "%s", err)
 		}

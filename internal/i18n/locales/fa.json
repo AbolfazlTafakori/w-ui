@@ -1164,6 +1164,8 @@
   "interface.xraySniHint": "سایتی که Reality دست‌دهی‌اش را قرض می‌گیرد؛ سایتی که از سمت مشتری‌ها در دسترس است و TLS 1.3 دارد، مثل www.speedtest.net.",
   "interface.xrayTransport": "ترنسپورت",
   "interface.xrayVariant": "نوع",
+  "interface.xrayVlessEnc": "رمزنگاریِ VLESS (پساکوانتوم)",
+  "interface.xrayVlessEncDesc": "یک لایه‌ی رمزنگاریِ پساکوانتوم داخلِ خودِ VLESS، به‌جای TLS یا Reality. پنل کلیدها را می‌سازد.",
   "interface.xraySniffing": "Sniffing (شنود مقصد)",
   "interface.xraySniffingDesc": "خواندنِ مقصدِ واقعی برای مسیریابی. برای یک VPN ساده که همه‌چیز را عبور می‌دهد، خاموش.",
   "interface.xrayXhttpMode": "حالتِ XHTTP",

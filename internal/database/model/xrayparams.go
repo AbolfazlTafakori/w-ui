@@ -107,6 +107,9 @@ func (p XrayParams) ValidateShape() error {
 	if p.Transport == XrayXHTTP && p.XHTTPMode != "" && !slices.Contains(xrayXHTTPModes, p.XHTTPMode) {
 		return fmt.Errorf("xray: unknown xhttp mode %q", p.XHTTPMode)
 	}
+	if p.VlessEnc.On && p.Variant != XrayVLESS {
+		return fmt.Errorf("xray: VLESS Encryption is for vless, not %q", p.Variant)
+	}
 	if strings.TrimSpace(p.FallbackDest) != "" {
 		// A fallback is a raw-TCP handoff, so it is VLESS or Trojan over tcp:
 		// the variants and the transport that carry the connection unwrapped.
@@ -173,6 +176,9 @@ func (p XrayParams) Validate() error {
 	}
 	if p.Variant == XrayShadowsocks && strings.TrimSpace(p.SSPassword) == "" {
 		return fmt.Errorf("xray: shadowsocks needs its server key")
+	}
+	if p.VlessEnc.On && (strings.TrimSpace(p.VlessEnc.PrivateKey) == "" || strings.TrimSpace(p.VlessEnc.PublicKey) == "") {
+		return fmt.Errorf("xray: VLESS Encryption needs its key pair")
 	}
 	return nil
 }

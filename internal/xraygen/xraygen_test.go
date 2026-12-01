@@ -294,6 +294,20 @@ func TestXhttpModeAndSniffing(t *testing.T) {
 	}
 }
 
+// VLESS Encryption puts the server's half of the post-quantum cipher in the
+// inbound's decryption, instead of "none".
+func TestVlessEncryption(t *testing.T) {
+	body, err := Config(stateWith(`{"variant":"vless","transport":"tcp","security":"none","vlessEnc":{"on":true,"privateKey":"PRIVKEY"}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served := parse(t, body)
+	settings, _ := served["settings"].(map[string]any)
+	if settings["decryption"] != "mlkem768x25519plus.native.600s.PRIVKEY" {
+		t.Fatalf("decryption: %v", settings["decryption"])
+	}
+}
+
 func TestUnservedVariantIsRefused(t *testing.T) {
 	if _, err := Config(stateWith(`{"variant":"hysteria","transport":"tcp","security":"tls"}`), 10085); err == nil {
 		t.Fatal("an unknown variant should be refused")

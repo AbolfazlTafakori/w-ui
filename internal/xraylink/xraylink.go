@@ -117,7 +117,13 @@ func fingerprint(p model.XrayParams) string {
 func VLESS(iface *model.Interface, acc *model.Account, name string) string {
 	p := iface.Xray.V
 	q := streamQuery(p)
-	q.Set("encryption", "none")
+	// VLESS Encryption replaces the plain "none" with the client's half of the
+	// post-quantum cipher the panel drew.
+	if p.VlessEnc.On && p.VlessEnc.PublicKey != "" {
+		q.Set("encryption", "mlkem768x25519plus.native.0rtt."+p.VlessEnc.PublicKey)
+	} else {
+		q.Set("encryption", "none")
+	}
 	if p.Flow != "" {
 		q.Set("flow", p.Flow)
 	}

@@ -55,7 +55,7 @@ const defaults = {
 // A native xray inbound as the form holds it: the panel draws the Reality keys,
 // so the operator chooses only the transport, the security and the site Reality
 // borrows a handshake from.
-const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '', headerType: 'none', seed: '', fallbackDest: '', xhttpMode: 'auto', sniffing: false }
+const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '', headerType: 'none', seed: '', fallbackDest: '', xhttpMode: 'auto', sniffing: false, vlessEnc: false }
 // The transports a Reality handshake can wrap: it reads a TLS ClientHello, which
 // the UDP and WebSocket streams do not carry.
 const XRAY_REALITY_NETWORKS = ['tcp', 'grpc', 'xhttp']
@@ -79,6 +79,7 @@ const xrayForm = (x) =>
         fallbackDest: x.fallbackDest || '',
         xhttpMode: x.xhttpMode || 'auto',
         sniffing: !!x.sniffing,
+        vlessEnc: !!x.vlessEnc?.on,
       }
     : { ...XRAY_DEFAULTS }
 
@@ -1219,6 +1220,16 @@ defineExpose({ showError })
                 <select id="if-xray-xmode" v-model="form.xray.xhttpMode">
                   <option v-for="m in ['auto', 'packet-up', 'stream-up', 'stream-one']" :key="m" :value="m">{{ m }}</option>
                 </select>
+              </div>
+            </div>
+
+            <div v-if="form.xray.variant === 'vless'" class="aform-item">
+              <div class="opt-card" :class="{ on: form.xray.vlessEnc }">
+                <div class="opt-text">
+                  <div class="opt-title">{{ t('interface.xrayVlessEnc') }}</div>
+                  <div class="opt-desc">{{ t('interface.xrayVlessEncDesc') }}</div>
+                </div>
+                <Toggle v-model="form.xray.vlessEnc" :label="t('interface.xrayVlessEnc')" />
               </div>
             </div>
 

@@ -195,6 +195,8 @@ export function xrayPayload(x) {
   }
   if (transport === 'xhttp' && x?.xhttpMode) out.xhttpMode = x.xhttpMode
   if (x?.sniffing) out.sniffing = true
+  // The panel draws the keys; the form sends only that it is on.
+  if (variant === 'vless' && x?.vlessEnc) out.vlessEnc = { on: true }
   if (transport === 'grpc') out.serviceName = (x?.serviceName || '').trim()
   // A fallback is a raw-TCP handoff: VLESS or Trojan over tcp only.
   if ((variant === 'vless' || variant === 'trojan') && transport === 'tcp') {

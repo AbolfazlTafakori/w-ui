@@ -1164,6 +1164,8 @@
   "interface.xraySniHint": "Сайт, рукопожатие которого заимствует Reality; он должен быть доступен клиентам и поддерживать TLS 1.3, например www.speedtest.net.",
   "interface.xrayTransport": "Транспорт",
   "interface.xrayVariant": "Вариант",
+  "interface.xrayVlessEnc": "Шифрование VLESS (постквантовое)",
+  "interface.xrayVlessEncDesc": "Постквантовый уровень шифрования внутри самого VLESS, вместо TLS или Reality. Панель создаёт ключи.",
   "interface.xraySniffing": "Сниффинг",
   "interface.xraySniffingDesc": "Определять реальное назначение для маршрутизации. Выключено для обычного VPN, который пересылает всё.",
   "interface.xrayXhttpMode": "Режим XHTTP",

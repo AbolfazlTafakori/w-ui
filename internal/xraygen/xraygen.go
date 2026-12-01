@@ -48,7 +48,22 @@ type inbound struct {
 	Sniffing     bool        `json:"sniffing"`
 	TLS          inboundTLS  `json:"tls"`
 	Reality      inboundReal `json:"reality"`
+	VlessEnc     inboundVEnc `json:"vlessEnc"`
 }
+
+type inboundVEnc struct {
+	On         bool   `json:"on"`
+	PrivateKey string `json:"privateKey"`
+	PublicKey  string `json:"publicKey"`
+}
+
+// vlessEncServer and vlessEncClient wrap an x25519 key in xray's hybrid
+// post-quantum VLESS Encryption cipher: the server reads the private key as its
+// decryption, the client the public key as its encryption.
+const (
+	vlessEncServer = "mlkem768x25519plus.native.600s."
+	vlessEncClient = "mlkem768x25519plus.native.0rtt."
+)
 
 type inboundTLS struct {
 	ServerName string   `json:"serverName"`
@@ -178,7 +193,11 @@ func servedInbound(iface xrayconf.Iface, in inbound) (map[string]any, error) {
 			}
 			clients = append(clients, c)
 		}
-		settings = map[string]any{"clients": clients, "decryption": "none"}
+		decryption := "none"
+		if in.VlessEnc.On && in.VlessEnc.PrivateKey != "" {
+			decryption = vlessEncServer + in.VlessEnc.PrivateKey
+		}
+		settings = map[string]any{"clients": clients, "decryption": decryption}
 		addFallback(settings, in.FallbackDest)
 	case "vmess":
 		clients := make([]any, 0, len(iface.Accounts))

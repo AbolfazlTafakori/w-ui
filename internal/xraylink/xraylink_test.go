@@ -197,6 +197,19 @@ func TestTlsRealityDetailInLinks(t *testing.T) {
 	}
 }
 
+// A VLESS Encryption link carries the client's half of the cipher as its
+// encryption, instead of "none".
+func TestVlessEncryptionLink(t *testing.T) {
+	link := VLESS(ifaceWith(model.XrayParams{
+		Variant: model.XrayVLESS, Transport: model.XrayTCP, Security: model.XraySecurityNone,
+		VlessEnc: model.XrayVlessEnc{On: true, PublicKey: "PUBKEY"},
+	}), dev(), "e")
+	_, q := parseLink(t, link)
+	if q.Get("encryption") != "mlkem768x25519plus.native.0rtt.PUBKEY" {
+		t.Fatalf("encryption: %q", q.Get("encryption"))
+	}
+}
+
 // Plain security carries no sni or key, and no flow without a security layer.
 func TestNoSecurityLink(t *testing.T) {
 	link := VLESS(ifaceWith(model.XrayParams{

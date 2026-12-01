@@ -1164,6 +1164,8 @@
   "interface.xraySniHint": "The site whose handshake Reality borrows; one that is reachable from the customers and serves TLS 1.3, such as www.speedtest.net.",
   "interface.xrayTransport": "Transport",
   "interface.xrayVariant": "Variant",
+  "interface.xrayVlessEnc": "VLESS Encryption (post-quantum)",
+  "interface.xrayVlessEncDesc": "A post-quantum-safe encryption layer inside VLESS itself, instead of TLS or Reality. The panel draws the keys.",
   "interface.xraySniffing": "Sniffing",
   "interface.xraySniffingDesc": "Read the real destination for routing. Off for a plain VPN, which forwards everything.",
   "interface.xrayXhttpMode": "XHTTP mode",
