@@ -199,6 +199,12 @@ XrayTLS
 	cert string omitempty
 	key string omitempty
 	alpn []string omitempty
+	ech model.XrayECH omitzero
+XrayECH
+	on bool omitempty
+	publicName string omitempty
+	configList string omitempty
+	serverKeys string omitempty
 XrayReality
 	dest string omitempty
 	serverNames []string omitempty

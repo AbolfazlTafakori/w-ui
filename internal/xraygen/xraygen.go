@@ -66,10 +66,18 @@ const (
 )
 
 type inboundTLS struct {
-	ServerName string   `json:"serverName"`
-	Cert       string   `json:"cert"`
-	Key        string   `json:"key"`
-	ALPN       []string `json:"alpn"`
+	ServerName string     `json:"serverName"`
+	Cert       string     `json:"cert"`
+	Key        string     `json:"key"`
+	ALPN       []string   `json:"alpn"`
+	ECH        inboundECH `json:"ech"`
+}
+
+type inboundECH struct {
+	On         bool   `json:"on"`
+	PublicName string `json:"publicName"`
+	ConfigList string `json:"configList"`
+	ServerKeys string `json:"serverKeys"`
 }
 
 type inboundReal struct {
@@ -309,6 +317,9 @@ func streamSettings(in inbound) (map[string]any, error) {
 				"certificate": pemLines(in.TLS.Cert),
 				"key":         pemLines(in.TLS.Key),
 			}}
+		}
+		if in.TLS.ECH.On && in.TLS.ECH.ServerKeys != "" {
+			tls["echServerKeys"] = in.TLS.ECH.ServerKeys
 		}
 		s["tlsSettings"] = tls
 	case "reality":

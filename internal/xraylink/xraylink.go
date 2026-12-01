@@ -98,6 +98,14 @@ func streamQuery(p model.XrayParams) url.Values {
 		if len(p.TLS.ALPN) > 0 {
 			q.Set("alpn", strings.Join(p.TLS.ALPN, ","))
 		}
+		if p.TLS.ECH.On && p.TLS.ECH.ConfigList != "" {
+			// The client needs the inbound's public ECH config to encrypt its
+			// real ClientHello; it shows the cover name in the clear.
+			q.Set("ech", p.TLS.ECH.ConfigList)
+			if p.TLS.ECH.PublicName != "" {
+				q.Set("sni", p.TLS.ECH.PublicName)
+			}
+		}
 		q.Set("fp", fingerprint(p))
 	}
 	return q
@@ -182,6 +190,12 @@ func vmess(iface *model.Interface, acc *model.Account, name string) string {
 		}
 		if len(p.TLS.ALPN) > 0 {
 			j["alpn"] = strings.Join(p.TLS.ALPN, ",")
+		}
+		if p.TLS.ECH.On && p.TLS.ECH.ConfigList != "" {
+			j["ech"] = p.TLS.ECH.ConfigList
+			if p.TLS.ECH.PublicName != "" {
+				j["sni"] = p.TLS.ECH.PublicName
+			}
 		}
 		j["fp"] = fingerprint(p)
 	default:

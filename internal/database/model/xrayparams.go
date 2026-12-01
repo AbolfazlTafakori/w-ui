@@ -110,6 +110,14 @@ func (p XrayParams) ValidateShape() error {
 	if p.VlessEnc.On && p.Variant != XrayVLESS {
 		return fmt.Errorf("xray: VLESS Encryption is for vless, not %q", p.Variant)
 	}
+	if p.TLS.ECH.On {
+		if p.Security != XraySecurityTLS {
+			return fmt.Errorf("xray: ECH is a TLS feature, not for %q", p.Security)
+		}
+		if strings.TrimSpace(p.TLS.ECH.PublicName) == "" {
+			return fmt.Errorf("xray: ECH needs a public (cover) name")
+		}
+	}
 	if strings.TrimSpace(p.FallbackDest) != "" {
 		// A fallback is a raw-TCP handoff, so it is VLESS or Trojan over tcp:
 		// the variants and the transport that carry the connection unwrapped.
@@ -179,6 +187,9 @@ func (p XrayParams) Validate() error {
 	}
 	if p.VlessEnc.On && (strings.TrimSpace(p.VlessEnc.PrivateKey) == "" || strings.TrimSpace(p.VlessEnc.PublicKey) == "") {
 		return fmt.Errorf("xray: VLESS Encryption needs its key pair")
+	}
+	if p.TLS.ECH.On && (strings.TrimSpace(p.TLS.ECH.ConfigList) == "" || strings.TrimSpace(p.TLS.ECH.ServerKeys) == "") {
+		return fmt.Errorf("xray: ECH needs its key pair")
 	}
 	return nil
 }

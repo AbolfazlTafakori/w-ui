@@ -187,6 +187,9 @@ export function xrayPayload(x) {
     out.tls = { usePanelCert: x?.usePanelCert !== false, serverName: sites[0] || '' }
     const alpn = (x?.alpn || '').split(/[,\s]+/).map((s) => s.trim()).filter(Boolean)
     if (alpn.length) out.tls.alpn = alpn
+    // The panel draws the ECH key pair; the form sends only that it is on and
+    // the cover name a client shows in the clear.
+    if (x?.ech) out.tls.ech = { on: true, publicName: (x?.echPublicName || '').trim() }
   }
   if (variant === 'vless' && security !== 'none' && transport === 'tcp') out.flow = 'xtls-rprx-vision'
   if (['ws', 'httpupgrade', 'xhttp'].includes(transport)) {

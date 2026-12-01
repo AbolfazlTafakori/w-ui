@@ -316,6 +316,16 @@ func (s *Interfaces) Create(ctx context.Context, in CreateInterfaceInput) (*mode
 			}
 			p.VlessEnc.PrivateKey, p.VlessEnc.PublicKey = priv, pub
 		}
+		if p.Security == model.XraySecurityTLS && p.TLS.ECH.On &&
+			(p.TLS.ECH.ConfigList == "" || p.TLS.ECH.ServerKeys == "") {
+			// The ECH key pair: the public config list goes to clients, the
+			// private server keys stay on the inbound.
+			list, keys, err := xraykey.NewECH(p.TLS.ECH.PublicName)
+			if err != nil {
+				return nil, err
+			}
+			p.TLS.ECH.ConfigList, p.TLS.ECH.ServerKeys = list, keys
+		}
 		if err := p.Validate(); err != nil {
 			return nil, invalidField("xrayNative", "%s", err)
 		}

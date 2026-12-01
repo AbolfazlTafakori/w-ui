@@ -576,6 +576,20 @@ type XrayTLS struct {
 	// ALPN is the protocols the inbound offers, in order ("h2", "http/1.1").
 	// Empty leaves xray's default.
 	ALPN []string `json:"alpn,omitempty"`
+	// ECH is Encrypted Client Hello on this TLS inbound.
+	ECH XrayECH `json:"ech,omitzero"`
+}
+
+// XrayECH is Encrypted Client Hello: the real SNI and the rest of a client's
+// ClientHello travel encrypted under the inbound's public key, so a watcher
+// sees only the cover name. The panel draws the key pair: ServerKeys is the
+// private half the inbound decrypts with, ConfigList the public half a client
+// carries. PublicName is the cover SNI a client shows in the clear.
+type XrayECH struct {
+	On         bool   `json:"on,omitempty"`
+	PublicName string `json:"publicName,omitempty"`
+	ConfigList string `json:"configList,omitempty"` // base64, client (in links)
+	ServerKeys string `json:"serverKeys,omitempty"` // base64, server (decryption)
 }
 
 // XrayReality holds a Reality inbound's keys and the site whose TLS handshake

@@ -2,6 +2,7 @@ package xraykey
 
 import (
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"regexp"
 	"testing"
@@ -42,6 +43,63 @@ func TestNewRealityKeysAre32ByteBase64url(t *testing.T) {
 	}
 	if priv == pub {
 		t.Fatal("private and public key are the same")
+	}
+}
+
+// TestNewECHIsTheWireFormat checks the ECH bytes are the TLS ECH wire format
+// xray reads: the config list is one draft-13 ECHConfig carrying the public
+// name and an X25519 key, and the server keys hold a 32-byte private key then
+// that same config list, so the two halves belong to one key.
+func TestNewECHIsTheWireFormat(t *testing.T) {
+	const name = "cover.example.com"
+	list, keys, err := NewECH(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lb, err := base64.StdEncoding.DecodeString(list)
+	if err != nil {
+		t.Fatalf("config list is not base64: %v", err)
+	}
+	kb, err := base64.StdEncoding.DecodeString(keys)
+	if err != nil {
+		t.Fatalf("server keys are not base64: %v", err)
+	}
+
+	// ECHConfigList: a 2-byte length then one ECHConfig that begins with the
+	// draft-13 version.
+	if got := int(binary.BigEndian.Uint16(lb)); got != len(lb)-2 {
+		t.Fatalf("config list length %d, want %d", got, len(lb)-2)
+	}
+	if ver := binary.BigEndian.Uint16(lb[2:]); ver != 0xfe0d {
+		t.Fatalf("ech version %#04x, want 0xfe0d", ver)
+	}
+	// The public name travels in the clear and must be exactly what was asked.
+	if !containsBytes(lb, []byte(name)) {
+		t.Fatalf("public name %q not in config list", name)
+	}
+
+	// Server keys: a 2-byte length, a 32-byte X25519 private key, then the very
+	// config list a client is given.
+	if plen := int(binary.BigEndian.Uint16(kb)); plen != 32 {
+		t.Fatalf("private key length %d, want 32", plen)
+	}
+	if string(kb[2+32:]) != string(lb) {
+		t.Fatal("server keys do not carry the client's config list")
+	}
+}
+
+func containsBytes(hay, needle []byte) bool {
+	for i := 0; i+len(needle) <= len(hay); i++ {
+		if string(hay[i:i+len(needle)]) == string(needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestNewECHRejectsEmptyName(t *testing.T) {
+	if _, _, err := NewECH(""); err == nil {
+		t.Fatal("empty public name was accepted")
 	}
 }
 

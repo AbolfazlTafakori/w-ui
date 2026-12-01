@@ -210,6 +210,29 @@ func TestVlessEncryptionLink(t *testing.T) {
 	}
 }
 
+// An ECH link carries the inbound's public config list as its ech param and
+// shows the cover name as the sni, so a client encrypts its real ClientHello
+// and a watcher sees only the cover.
+func TestEchLink(t *testing.T) {
+	link := VLESS(ifaceWith(model.XrayParams{
+		Variant: model.XrayVLESS, Transport: model.XrayTCP, Security: model.XraySecurityTLS,
+		TLS: model.XrayTLS{ServerName: "real.example.com", ECH: model.XrayECH{
+			On: true, PublicName: "cover.example.com", ConfigList: "AEH+DQ==",
+		}},
+	}), dev(), "ech")
+	_, q := parseLink(t, link)
+	if q.Get("ech") != "AEH+DQ==" {
+		t.Errorf("ech: %q", q.Get("ech"))
+	}
+	if q.Get("sni") != "cover.example.com" {
+		t.Errorf("sni should be the cover name: %q", q.Get("sni"))
+	}
+	// The private server keys never reach a client's link.
+	if strings.Contains(link, "serverKeys") {
+		t.Error("server keys leaked into the link")
+	}
+}
+
 // Plain security carries no sni or key, and no flow without a security layer.
 func TestNoSecurityLink(t *testing.T) {
 	link := VLESS(ifaceWith(model.XrayParams{

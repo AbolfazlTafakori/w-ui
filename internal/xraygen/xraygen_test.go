@@ -308,6 +308,25 @@ func TestVlessEncryption(t *testing.T) {
 	}
 }
 
+// TestECHServerKeysInTLS: an ECH-on inbound carries its private server keys in
+// the TLS settings, where xray decrypts the ClientHello; the public config list
+// is a client's and is not put on the inbound.
+func TestECHServerKeysInTLS(t *testing.T) {
+	body, err := Config(stateWith(`{"variant":"vless","transport":"tcp","security":"tls","tls":{"serverName":"h","cert":"-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----","key":"-----BEGIN PRIVATE KEY-----\nBBB\n-----END PRIVATE KEY-----","ech":{"on":true,"publicName":"cover.example.com","configList":"AEH+DQ==","serverKeys":"SRVKEYS"}}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served := parse(t, body)
+	stream, _ := served["streamSettings"].(map[string]any)
+	tls, _ := stream["tlsSettings"].(map[string]any)
+	if tls["echServerKeys"] != "SRVKEYS" {
+		t.Fatalf("echServerKeys: %v", tls["echServerKeys"])
+	}
+	if _, leaked := tls["echConfigList"]; leaked {
+		t.Fatal("a client's config list was put on the inbound")
+	}
+}
+
 func TestUnservedVariantIsRefused(t *testing.T) {
 	if _, err := Config(stateWith(`{"variant":"hysteria","transport":"tcp","security":"tls"}`), 10085); err == nil {
 		t.Fatal("an unknown variant should be refused")

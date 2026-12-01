@@ -55,7 +55,7 @@ const defaults = {
 // A native xray inbound as the form holds it: the panel draws the Reality keys,
 // so the operator chooses only the transport, the security and the site Reality
 // borrows a handshake from.
-const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '', headerType: 'none', seed: '', fallbackDest: '', xhttpMode: 'auto', sniffing: false, vlessEnc: false }
+const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '', headerType: 'none', seed: '', fallbackDest: '', xhttpMode: 'auto', sniffing: false, vlessEnc: false, ech: false, echPublicName: '' }
 // The transports a Reality handshake can wrap: it reads a TLS ClientHello, which
 // the UDP and WebSocket streams do not carry.
 const XRAY_REALITY_NETWORKS = ['tcp', 'grpc', 'xhttp']
@@ -80,6 +80,8 @@ const xrayForm = (x) =>
         xhttpMode: x.xhttpMode || 'auto',
         sniffing: !!x.sniffing,
         vlessEnc: !!x.vlessEnc?.on,
+        ech: !!x.tls?.ech?.on,
+        echPublicName: x.tls?.ech?.publicName || '',
       }
     : { ...XRAY_DEFAULTS }
 
@@ -1172,6 +1174,19 @@ defineExpose({ showError })
               <div class="aform-item">
                 <label class="aform-label" for="if-xray-alpn">{{ t('interface.xrayAlpn') }}</label>
                 <label class="ainput block"><input id="if-xray-alpn" v-model="form.xray.alpn" class="ltr" autocomplete="off" spellcheck="false" placeholder="h2, http/1.1" /></label>
+              </div>
+              <div class="aform-item">
+                <div class="opt-card" :class="{ on: form.xray.ech }">
+                  <div class="opt-text">
+                    <div class="opt-title">{{ t('interface.xrayEch') }}</div>
+                    <div class="opt-desc">{{ t('interface.xrayEchDesc') }}</div>
+                  </div>
+                  <Toggle v-model="form.xray.ech" :label="t('interface.xrayEch')" />
+                </div>
+              </div>
+              <div v-if="form.xray.ech" class="aform-item">
+                <label class="aform-label" for="if-xray-ech-name">{{ t('interface.xrayEchPublicName') }}</label>
+                <label class="ainput block"><input id="if-xray-ech-name" v-model="form.xray.echPublicName" class="ltr" autocomplete="off" spellcheck="false" placeholder="cloudflare-ech.com" /></label>
               </div>
             </template>
 

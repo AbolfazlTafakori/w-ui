@@ -62,6 +62,15 @@ func TestXrayParamsValidate(t *testing.T) {
 		{"tls without a certificate", XrayParams{Variant: XrayVLESS, Transport: XrayWS, Security: XraySecurityTLS}, false},
 		{"flow on plain security rejected", XrayParams{Variant: XrayVLESS, Transport: XrayTCP, Security: XraySecurityNone, Flow: "xtls-rprx-vision"}, false},
 		{"unknown flow", func() XrayParams { p := validReality(); p.Flow = "made-up"; return p }(), false},
+		{"ech on tls with keys", XrayParams{Variant: XrayVLESS, Transport: XrayWS, Security: XraySecurityTLS, TLS: XrayTLS{UsePanelCert: true, ECH: XrayECH{On: true, PublicName: "cover.example.com", ConfigList: "AEH+DQ==", ServerKeys: "SK"}}}, true},
+		{"ech needs a public name", XrayParams{Variant: XrayVLESS, Transport: XrayWS, Security: XraySecurityTLS, TLS: XrayTLS{UsePanelCert: true, ECH: XrayECH{On: true, ConfigList: "AEH+DQ==", ServerKeys: "SK"}}}, false},
+		{"ech needs its keys", XrayParams{Variant: XrayVLESS, Transport: XrayWS, Security: XraySecurityTLS, TLS: XrayTLS{UsePanelCert: true, ECH: XrayECH{On: true, PublicName: "cover.example.com"}}}, false},
+		{"ech is a tls feature", func() XrayParams {
+			p := validReality()
+			p.Flow = ""
+			p.TLS.ECH = XrayECH{On: true, PublicName: "c", ConfigList: "x", ServerKeys: "y"}
+			return p
+		}(), false},
 	}
 	for _, c := range cases {
 		err := c.p.Validate()

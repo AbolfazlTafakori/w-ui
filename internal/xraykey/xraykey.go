@@ -9,6 +9,7 @@ import (
 	"crypto/ecdh"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 )
@@ -45,6 +46,79 @@ func NewShortID() (string, error) {
 		return "", fmt.Errorf("xraykey: %w", err)
 	}
 	return hex.EncodeToString(b[:]), nil
+}
+
+// NewECH makes an Encrypted Client Hello key for a TLS inbound. It returns the
+// base64 ECHConfigList a client needs (public, carried in links) and the base64
+// ECH keys the inbound decrypts with (private, kept on the server). publicName
+// is the cover SNI a client shows in the clear.
+//
+// The bytes are the TLS ECH wire format (draft-ietf-tls-esni) so xray reads
+// them as its own `xray tls ech` output does: an X25519 HPKE key, the nine
+// HKDF-SHA256/384/512 x AES-128/256-GCM/ChaCha20 suites, and no padding or
+// extensions.
+func NewECH(publicName string) (configList, serverKeys string, err error) {
+	if publicName == "" || len(publicName) > 255 {
+		return "", "", fmt.Errorf("xraykey: ech public name must be 1..255 bytes")
+	}
+	priv, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		return "", "", fmt.Errorf("xraykey: %w", err)
+	}
+	var cfgID [1]byte
+	if _, err := rand.Read(cfgID[:]); err != nil {
+		return "", "", fmt.Errorf("xraykey: %w", err)
+	}
+
+	// HpkeKeyConfig: config_id, kem_id, public_key, cipher_suites.
+	var key []byte
+	key = append(key, cfgID[0])
+	key = be16(key, 0x0020) // DHKEM(X25519, HKDF-SHA256)
+	key = be16(key, uint16(len(priv.PublicKey().Bytes())))
+	key = append(key, priv.PublicKey().Bytes()...)
+	var suites []byte
+	for kdf := uint16(1); kdf <= 3; kdf++ { // HKDF-SHA256/384/512
+		for aead := uint16(1); aead <= 3; aead++ { // AES-128-GCM, AES-256-GCM, ChaCha20Poly1305
+			suites = be16(suites, kdf)
+			suites = be16(suites, aead)
+		}
+	}
+	key = be16(key, uint16(len(suites)))
+	key = append(key, suites...)
+
+	// ECHConfigContents: the key config, maximum_name_length, public_name, no
+	// extensions.
+	var contents []byte
+	contents = append(contents, key...)
+	contents = append(contents, 0) // maximum_name_length
+	contents = append(contents, byte(len(publicName)))
+	contents = append(contents, publicName...)
+	contents = be16(contents, 0) // extensions
+
+	// ECHConfig: version, length, contents.
+	var cfg []byte
+	cfg = be16(cfg, 0xfe0d) // draft-13
+	cfg = be16(cfg, uint16(len(contents)))
+	cfg = append(cfg, contents...)
+
+	// ECHConfigList: a 2-byte length then the configs.
+	var list []byte
+	list = be16(list, uint16(len(cfg)))
+	list = append(list, cfg...)
+
+	// ECH keys: a 2-byte length, the private key, then the config list.
+	var keys []byte
+	keys = be16(keys, uint16(len(priv.Bytes())))
+	keys = append(keys, priv.Bytes()...)
+	keys = append(keys, list...)
+
+	enc := base64.StdEncoding
+	return enc.EncodeToString(list), enc.EncodeToString(keys), nil
+}
+
+// be16 appends a big-endian uint16 to b.
+func be16(b []byte, v uint16) []byte {
+	return binary.BigEndian.AppendUint16(b, v)
 }
 
 // NewShadowsocks is a Shadowsocks 2022 key for the given method: random bytes
