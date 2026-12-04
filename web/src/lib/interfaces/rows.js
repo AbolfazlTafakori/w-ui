@@ -211,6 +211,21 @@ export function xrayPayload(x) {
     const seed = (x?.seed || '').trim()
     if (seed) out.seed = seed
   }
+  // Routing. "" (off) sends nothing, so an inbound that follows no policy stays
+  // byte-identical to before. "global" has the panel's own routing overlaid at
+  // sync time; "custom" keeps the inbound's own stored routing as it is (the
+  // per-inbound rule editor is not in the form yet). Geo rides with either, so
+  // a beginner can let the agent fetch the geo files and an expert can place
+  // their own.
+  const mode = x?.routingMode || ''
+  if (mode === 'global' || mode === 'custom') {
+    out.routingMode = mode
+    const geoMode = x?.geoMode === 'auto' ? 'auto' : 'manual'
+    out.geo = { mode: geoMode }
+    const src = (x?.geoSource || '').trim()
+    if (geoMode === 'auto' && src) out.geo.source = src
+    if (mode === 'custom' && x?.routing) out.routing = x.routing
+  }
   return out
 }
 

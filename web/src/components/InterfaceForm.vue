@@ -55,7 +55,7 @@ const defaults = {
 // A native xray inbound as the form holds it: the panel draws the Reality keys,
 // so the operator chooses only the transport, the security and the site Reality
 // borrows a handshake from.
-const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '', headerType: 'none', seed: '', fallbackDest: '', xhttpMode: 'auto', sniffing: false, vlessEnc: false, ech: false, echPublicName: '' }
+const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '', headerType: 'none', seed: '', fallbackDest: '', xhttpMode: 'auto', sniffing: false, vlessEnc: false, ech: false, echPublicName: '', routingMode: 'global', routing: null, geoMode: 'manual', geoSource: '' }
 // The transports a Reality handshake can wrap: it reads a TLS ClientHello, which
 // the UDP and WebSocket streams do not carry.
 const XRAY_REALITY_NETWORKS = ['tcp', 'grpc', 'xhttp']
@@ -82,6 +82,13 @@ const xrayForm = (x) =>
         vlessEnc: !!x.vlessEnc?.on,
         ech: !!x.tls?.ech?.on,
         echPublicName: x.tls?.ech?.publicName || '',
+        // An inbound saved before routing existed reads back as "off" ("") and
+        // stays byte-identical unless the operator changes it. "custom" keeps
+        // its own routing object, carried through untouched by the form.
+        routingMode: x.routingMode || '',
+        routing: x.routing || null,
+        geoMode: x.geo?.mode || 'manual',
+        geoSource: x.geo?.source || '',
       }
     : { ...XRAY_DEFAULTS }
 
@@ -1263,6 +1270,38 @@ defineExpose({ showError })
               <label class="ainput block"><input id="if-xray-fallback" v-model="form.xray.fallbackDest" class="ltr" autocomplete="off" spellcheck="false" placeholder="80" /></label>
               <p class="field-hint">{{ t('interface.xrayFallbackHint') }}</p>
             </div>
+
+            <div class="aform-item">
+              <label class="aform-label" for="if-xray-routing">{{ t('interface.xrayRouting') }}</label>
+              <div class="aselect has-ic">
+                <span class="in-ic ok"><AntIcon name="ShareAltOutlined" /></span>
+                <select id="if-xray-routing" v-model="form.xray.routingMode">
+                  <option value="">{{ t('interface.xrayRoutingOff') }}</option>
+                  <option value="global">{{ t('interface.xrayRoutingGlobal') }}</option>
+                  <option value="custom">{{ t('interface.xrayRoutingCustom') }}</option>
+                </select>
+              </div>
+              <p class="field-hint">{{ t(`interface.xrayRoutingHint.${form.xray.routingMode || 'off'}`) }}</p>
+            </div>
+
+            <template v-if="form.xray.routingMode">
+              <div class="aform-item">
+                <label class="aform-label" for="if-xray-geo">{{ t('interface.xrayGeo') }}</label>
+                <div class="aselect has-ic">
+                  <span class="in-ic ok"><AntIcon name="GlobalOutlined" /></span>
+                  <select id="if-xray-geo" v-model="form.xray.geoMode">
+                    <option value="manual">{{ t('interface.xrayGeoManual') }}</option>
+                    <option value="auto">{{ t('interface.xrayGeoAuto') }}</option>
+                  </select>
+                </div>
+                <p class="field-hint">{{ t(`interface.xrayGeoHint.${form.xray.geoMode}`) }}</p>
+              </div>
+              <div v-if="form.xray.geoMode === 'auto'" class="aform-item">
+                <label class="aform-label" for="if-xray-geo-src">{{ t('interface.xrayGeoSource') }}</label>
+                <label class="ainput block"><input id="if-xray-geo-src" v-model="form.xray.geoSource" class="ltr" autocomplete="off" spellcheck="false" placeholder="https://github.com/.../releases/latest/download/" /></label>
+                <p class="field-hint">{{ t('interface.xrayGeoSourceHint') }}</p>
+              </div>
+            </template>
 
             <div v-if="form.xray.security === 'reality'" class="aalert info slim"><AntIcon name="InfoCircleOutlined" /><span>{{ t('interface.xrayKeysNote') }}</span></div>
           </section>
