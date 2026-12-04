@@ -251,6 +251,59 @@ func TestStreamExtras(t *testing.T) {
 	}
 }
 
+// A plain reality inbound writes show:false and no version knobs, so a stored
+// inbound from before these fields generates exactly as it did.
+func TestRealityZeroExtras(t *testing.T) {
+	body, err := Config(stateWith(`{"variant":"vless","transport":"tcp","security":"reality","reality":{"dest":"d:443","serverNames":["d"],"privateKey":"priv"}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served := parse(t, body)
+	r, _ := served["streamSettings"].(map[string]any)["realitySettings"].(map[string]any)
+	if r["show"] != false {
+		t.Fatalf("reality show default: %v", r)
+	}
+	for _, k := range []string{"xver", "minClientVer", "maxClientVer", "maxTimeDiff"} {
+		if _, ok := r[k]; ok {
+			t.Errorf("reality wrote %q when unset", k)
+		}
+	}
+}
+
+// The deeper TLS knobs (versions, cipher suites, rejectUnknownSni, a cert from
+// files, OCSP) and the reality client-version bounds reach the stream.
+func TestTlsAndRealityDeepKnobs(t *testing.T) {
+	body, err := Config(stateWith(`{"variant":"vless","transport":"tcp","security":"tls","tls":{"serverName":"e.example.com","minVersion":"1.2","maxVersion":"1.3","cipherSuites":"TLS_AES_128_GCM_SHA256","rejectUnknownSni":true,"certFile":"/c/cert.pem","keyFile":"/c/key.pem","ocspStapling":3600,"buildChain":true}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served := parse(t, body)
+	tls, _ := served["streamSettings"].(map[string]any)["tlsSettings"].(map[string]any)
+	if tls["minVersion"] != "1.2" || tls["maxVersion"] != "1.3" ||
+		tls["cipherSuites"] != "TLS_AES_128_GCM_SHA256" || tls["rejectUnknownSni"] != true {
+		t.Fatalf("tls knobs: %v", tls)
+	}
+	certs, _ := tls["certificates"].([]any)
+	if len(certs) != 1 {
+		t.Fatalf("certificates: %v", tls)
+	}
+	cert, _ := certs[0].(map[string]any)
+	if cert["certificateFile"] != "/c/cert.pem" || cert["keyFile"] != "/c/key.pem" ||
+		cert["ocspStapling"].(float64) != 3600 || cert["buildChain"] != true {
+		t.Fatalf("cert from file: %v", cert)
+	}
+
+	body, err = Config(stateWith(`{"variant":"vless","transport":"tcp","security":"reality","reality":{"dest":"d:443","serverNames":["d"],"privateKey":"priv","show":true,"xver":1,"minClientVer":"1.8.0","maxTimeDiff":70000}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served = parse(t, body)
+	r, _ := served["streamSettings"].(map[string]any)["realitySettings"].(map[string]any)
+	if r["show"] != true || r["xver"].(float64) != 1 || r["minClientVer"] != "1.8.0" || r["maxTimeDiff"].(float64) != 70000 {
+		t.Fatalf("reality knobs: %v", r)
+	}
+}
+
 // A VMess inbound serves the devices as vmess clients, each a UUID keyed by
 // email, with no decryption field (that is VLESS's).
 func TestVmessInbound(t *testing.T) {

@@ -148,11 +148,19 @@ const (
 )
 
 type inboundTLS struct {
-	ServerName string     `json:"serverName"`
-	Cert       string     `json:"cert"`
-	Key        string     `json:"key"`
-	ALPN       []string   `json:"alpn"`
-	ECH        inboundECH `json:"ech"`
+	ServerName       string     `json:"serverName"`
+	Cert             string     `json:"cert"`
+	Key              string     `json:"key"`
+	CertFile         string     `json:"certFile"`
+	KeyFile          string     `json:"keyFile"`
+	ALPN             []string   `json:"alpn"`
+	MinVersion       string     `json:"minVersion"`
+	MaxVersion       string     `json:"maxVersion"`
+	CipherSuites     string     `json:"cipherSuites"`
+	RejectUnknownSNI bool       `json:"rejectUnknownSni"`
+	OCSPStapling     int        `json:"ocspStapling"`
+	BuildChain       bool       `json:"buildChain"`
+	ECH              inboundECH `json:"ech"`
 }
 
 type inboundECH struct {
@@ -163,10 +171,15 @@ type inboundECH struct {
 }
 
 type inboundReal struct {
-	Dest        string   `json:"dest"`
-	ServerNames []string `json:"serverNames"`
-	PrivateKey  string   `json:"privateKey"`
-	ShortIDs    []string `json:"shortIds"`
+	Dest         string   `json:"dest"`
+	ServerNames  []string `json:"serverNames"`
+	PrivateKey   string   `json:"privateKey"`
+	ShortIDs     []string `json:"shortIds"`
+	Show         bool     `json:"show"`
+	Xver         int      `json:"xver"`
+	MinClientVer string   `json:"minClientVer"`
+	MaxClientVer string   `json:"maxClientVer"`
+	MaxTimeDiff  int      `json:"maxTimeDiff"`
 }
 
 // Config builds the xray config.json for one inbound and its devices. apiPort
@@ -597,11 +610,38 @@ func streamSettings(in inbound) (map[string]any, error) {
 		if len(in.TLS.ALPN) > 0 {
 			tls["alpn"] = in.TLS.ALPN
 		}
+		var cert map[string]any
 		if in.TLS.Cert != "" && in.TLS.Key != "" {
-			tls["certificates"] = []any{map[string]any{
+			cert = map[string]any{
 				"certificate": pemLines(in.TLS.Cert),
 				"key":         pemLines(in.TLS.Key),
-			}}
+			}
+		} else if in.TLS.CertFile != "" && in.TLS.KeyFile != "" {
+			cert = map[string]any{
+				"certificateFile": in.TLS.CertFile,
+				"keyFile":         in.TLS.KeyFile,
+			}
+		}
+		if cert != nil {
+			if in.TLS.OCSPStapling > 0 {
+				cert["ocspStapling"] = in.TLS.OCSPStapling
+			}
+			if in.TLS.BuildChain {
+				cert["buildChain"] = true
+			}
+			tls["certificates"] = []any{cert}
+		}
+		if in.TLS.MinVersion != "" {
+			tls["minVersion"] = in.TLS.MinVersion
+		}
+		if in.TLS.MaxVersion != "" {
+			tls["maxVersion"] = in.TLS.MaxVersion
+		}
+		if in.TLS.CipherSuites != "" {
+			tls["cipherSuites"] = in.TLS.CipherSuites
+		}
+		if in.TLS.RejectUnknownSNI {
+			tls["rejectUnknownSni"] = true
 		}
 		if in.TLS.ECH.On && in.TLS.ECH.ServerKeys != "" {
 			tls["echServerKeys"] = in.TLS.ECH.ServerKeys
@@ -613,13 +653,26 @@ func streamSettings(in inbound) (map[string]any, error) {
 		if len(shortIDs) == 0 {
 			shortIDs = []string{""}
 		}
-		s["realitySettings"] = map[string]any{
-			"show":        false,
+		reality := map[string]any{
+			"show":        in.Reality.Show,
 			"dest":        in.Reality.Dest,
 			"serverNames": in.Reality.ServerNames,
 			"privateKey":  in.Reality.PrivateKey,
 			"shortIds":    shortIDs,
 		}
+		if in.Reality.Xver > 0 {
+			reality["xver"] = in.Reality.Xver
+		}
+		if in.Reality.MinClientVer != "" {
+			reality["minClientVer"] = in.Reality.MinClientVer
+		}
+		if in.Reality.MaxClientVer != "" {
+			reality["maxClientVer"] = in.Reality.MaxClientVer
+		}
+		if in.Reality.MaxTimeDiff > 0 {
+			reality["maxTimeDiff"] = in.Reality.MaxTimeDiff
+		}
+		s["realitySettings"] = reality
 	default:
 		return nil, fmt.Errorf("xraygen: security %q is not served yet", in.Security)
 	}

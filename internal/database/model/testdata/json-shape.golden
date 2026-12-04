@@ -202,7 +202,15 @@ XrayTLS
 	usePanelCert bool
 	cert string omitempty
 	key string omitempty
+	certFile string omitempty
+	keyFile string omitempty
 	alpn []string omitempty
+	minVersion string omitempty
+	maxVersion string omitempty
+	cipherSuites string omitempty
+	rejectUnknownSni bool omitempty
+	ocspStapling int omitempty
+	buildChain bool omitempty
 	ech model.XrayECH omitzero
 XrayECH
 	on bool omitempty
@@ -216,6 +224,11 @@ XrayReality
 	publicKey string omitempty
 	shortIds []string omitempty
 	spiderX string omitempty
+	show bool omitempty
+	xver int omitempty
+	minClientVer string omitempty
+	maxClientVer string omitempty
+	maxTimeDiff int omitempty
 XrayVlessEnc
 	on bool omitempty
 	privateKey string omitempty

@@ -708,13 +708,27 @@ type XrayVlessEnc struct {
 type XrayTLS struct {
 	ServerName string `json:"serverName,omitempty"`
 	// UsePanelCert puts the panel's own certificate on the inbound; otherwise
-	// Cert and Key are the PEM the operator supplied.
+	// Cert and Key are the PEM the operator supplied, or CertFile and KeyFile are
+	// paths xray reads the certificate from on the server.
 	UsePanelCert bool   `json:"usePanelCert"`
 	Cert         string `json:"cert,omitempty"`
 	Key          string `json:"key,omitempty"`
+	CertFile     string `json:"certFile,omitempty"`
+	KeyFile      string `json:"keyFile,omitempty"`
 	// ALPN is the protocols the inbound offers, in order ("h2", "http/1.1").
 	// Empty leaves xray's default.
 	ALPN []string `json:"alpn,omitempty"`
+	// MinVersion and MaxVersion bound the TLS version ("1.0".."1.3"); empty
+	// leaves xray's default. CipherSuites is an optional colon-joined list for
+	// TLS 1.2. RejectUnknownSNI drops a handshake whose SNI is not ServerName.
+	MinVersion       string `json:"minVersion,omitempty"`
+	MaxVersion       string `json:"maxVersion,omitempty"`
+	CipherSuites     string `json:"cipherSuites,omitempty"`
+	RejectUnknownSNI bool   `json:"rejectUnknownSni,omitempty"`
+	// OCSPStapling is the refresh interval in seconds for OCSP stapling (0 off);
+	// BuildChain has xray build the certificate chain. Both ride the cert entry.
+	OCSPStapling int  `json:"ocspStapling,omitempty"`
+	BuildChain   bool `json:"buildChain,omitempty"`
 	// ECH is Encrypted Client Hello on this TLS inbound.
 	ECH XrayECH `json:"ech,omitzero"`
 }
@@ -743,6 +757,16 @@ type XrayReality struct {
 	// SpiderX is the crawler path a client walks on the borrowed site before
 	// the real handshake, "/" or empty for none. Client-side, carried in links.
 	SpiderX string `json:"spiderX,omitempty"`
+	// Show logs the reality handshake for debugging. Xver is the PROXY-protocol
+	// version to expect in front of the borrowed target (0 none, 1 or 2).
+	Show bool `json:"show,omitempty"`
+	Xver int  `json:"xver,omitempty"`
+	// MinClientVer and MaxClientVer bound the xray version a client may present
+	// ("", or dotted like "1.8.0"). MaxTimeDiff is the tolerated clock skew in
+	// milliseconds (0 = xray's default).
+	MinClientVer string `json:"minClientVer,omitempty"`
+	MaxClientVer string `json:"maxClientVer,omitempty"`
+	MaxTimeDiff  int    `json:"maxTimeDiff,omitempty"`
 }
 
 // XrayStream is the extra stream tuning a native inbound may carry beyond the

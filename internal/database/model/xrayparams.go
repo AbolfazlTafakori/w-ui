@@ -30,6 +30,8 @@ var (
 	xrayFingerprints = []string{"chrome", "firefox", "safari", "ios", "android", "edge", "360", "qq", "random", "randomized"}
 	// The protocols a TLS inbound may offer.
 	xrayALPNs = []string{"h2", "http/1.1", "h3"}
+	// The TLS versions an inbound may pin its floor or ceiling to.
+	xrayTLSVersions = []string{"1.0", "1.1", "1.2", "1.3"}
 
 	// Sockopt enums: the transparent-proxy modes, the congestion algorithms, and
 	// the per-connection domain-resolution strategies xray's sockopt accepts.
@@ -175,9 +177,20 @@ func (p XrayParams) ValidateShape() error {
 			return fmt.Errorf("xray: reality needs at least one server name")
 		}
 	}
-	if p.Security == XraySecurityTLS && !p.TLS.UsePanelCert &&
-		(strings.TrimSpace(p.TLS.Cert) == "" || strings.TrimSpace(p.TLS.Key) == "") {
-		return fmt.Errorf("xray: tls needs a certificate, or the panel's own")
+	if p.Security == XraySecurityTLS && !p.TLS.UsePanelCert {
+		inline := strings.TrimSpace(p.TLS.Cert) != "" && strings.TrimSpace(p.TLS.Key) != ""
+		file := strings.TrimSpace(p.TLS.CertFile) != "" && strings.TrimSpace(p.TLS.KeyFile) != ""
+		if !inline && !file {
+			return fmt.Errorf("xray: tls needs a certificate, or the panel's own")
+		}
+	}
+	for _, v := range []string{p.TLS.MinVersion, p.TLS.MaxVersion} {
+		if v != "" && !slices.Contains(xrayTLSVersions, v) {
+			return fmt.Errorf("xray: unknown tls version %q", v)
+		}
+	}
+	if p.Reality.Xver != 0 && p.Reality.Xver != 1 && p.Reality.Xver != 2 {
+		return fmt.Errorf("xray: reality xver is 0, 1 or 2, not %d", p.Reality.Xver)
 	}
 	if p.Flow != "" {
 		if p.Variant != XrayVLESS || p.Security == XraySecurityNone {
