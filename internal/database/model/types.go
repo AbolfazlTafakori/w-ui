@@ -554,6 +554,12 @@ type XrayParams struct {
 	// itself, instead of (or beside) a transport security. VLESS only.
 	VlessEnc XrayVlessEnc `json:"vlessEnc,omitzero"`
 
+	// Stream is extra transport tuning beyond the flat fields above: the PROXY
+	// protocol, a raw-TCP HTTP masquerade, ws/grpc/kcp knobs, and socket options.
+	// A zero XrayStream carries none of it, so an untouched inbound generates
+	// exactly as before.
+	Stream XrayStream `json:"stream,omitzero"`
+
 	// RoutingMode is where this inbound's traffic policy comes from:
 	//   - "" (the default, and every inbound made before this field): the
 	//     inbound's own Routing below, which is empty unless set -- so an
@@ -737,4 +743,64 @@ type XrayReality struct {
 	// SpiderX is the crawler path a client walks on the borrowed site before
 	// the real handshake, "/" or empty for none. Client-side, carried in links.
 	SpiderX string `json:"spiderX,omitempty"`
+}
+
+// XrayStream is the extra stream tuning a native inbound may carry beyond the
+// flat Path/Host/ServiceName/HeaderType/Seed/XHTTPMode above. These are the
+// knobs an operator reaches for rarely, grouped so an untouched inbound carries
+// none of them and generates exactly as before. Every field is emitted only
+// when set.
+type XrayStream struct {
+	// ProxyProtocol accepts the PROXY-protocol header a fronting CDN or load
+	// balancer prepends, so the real client address survives. tcp, ws and
+	// httpupgrade.
+	ProxyProtocol bool `json:"proxyProtocol,omitempty"`
+	// TCPHeaderHTTP disguises a raw-tcp stream as HTTP/1.1, so a plain-tcp
+	// inbound reads like web traffic. HTTPHost and HTTPPath shape the masquerade;
+	// empty leaves xray's defaults ("/" and no host).
+	TCPHeaderHTTP bool     `json:"tcpHeaderHttp,omitempty"`
+	HTTPHost      []string `json:"httpHost,omitempty"`
+	HTTPPath      []string `json:"httpPath,omitempty"`
+	// WSHeaders are extra request headers on a ws or httpupgrade stream;
+	// Heartbeat is a ws keep-alive period in seconds (0 = none).
+	WSHeaders map[string]string `json:"wsHeaders,omitempty"`
+	Heartbeat int               `json:"heartbeat,omitempty"`
+	// GRPCMultiMode turns on grpc multi-mode; GRPCAuthority overrides the
+	// :authority header a client sends.
+	GRPCMultiMode bool   `json:"grpcMultiMode,omitempty"`
+	GRPCAuthority string `json:"grpcAuthority,omitempty"`
+	// mKCP tuning. Zero leaves xray's own defaults. KCPUp/KCPDown are the
+	// uplink/downlink capacities in MB/s, KCPCongestion turns congestion control
+	// on.
+	KCPMTU        int  `json:"kcpMtu,omitempty"`
+	KCPTTI        int  `json:"kcpTti,omitempty"`
+	KCPUp         int  `json:"kcpUp,omitempty"`
+	KCPDown       int  `json:"kcpDown,omitempty"`
+	KCPCongestion bool `json:"kcpCongestion,omitempty"`
+	// XHTTPExtra is the xhttp "extra" object, carried as xray-native JSON so the
+	// long tail of padding, xmux and sc* controls is expressible without a field
+	// each. Validated as a JSON object; empty writes nothing.
+	XHTTPExtra json.RawMessage `json:"xhttpExtra,omitempty"`
+	// Sockopt is socket-level tuning applied to the listener.
+	Sockopt XraySockopt `json:"sockopt,omitzero"`
+}
+
+// XraySockopt is xray's streamSettings.sockopt: socket options on the inbound
+// listener. A zero XraySockopt writes no sockopt block at all, so an inbound
+// that never set one is unchanged.
+type XraySockopt struct {
+	AcceptProxyProtocol  bool   `json:"acceptProxyProtocol,omitempty"`
+	TCPFastOpen          bool   `json:"tcpFastOpen,omitempty"`
+	Mark                 int    `json:"mark,omitempty"`
+	TProxy               string `json:"tproxy,omitempty"` // "", "off", "redirect", "tproxy"
+	TCPMptcp             bool   `json:"tcpMptcp,omitempty"`
+	DomainStrategy       string `json:"domainStrategy,omitempty"`
+	DialerProxy          string `json:"dialerProxy,omitempty"`
+	TCPKeepAliveIdle     int    `json:"tcpKeepAliveIdle,omitempty"`
+	TCPKeepAliveInterval int    `json:"tcpKeepAliveInterval,omitempty"`
+	TCPUserTimeout       int    `json:"tcpUserTimeout,omitempty"`
+	TCPCongestion        string `json:"tcpcongestion,omitempty"` // "", "bbr", "cubic", "reno"
+	V6Only               bool   `json:"v6only,omitempty"`
+	Interface            string `json:"interface,omitempty"`
+	TCPMaxSeg            int    `json:"tcpMaxSeg,omitempty"`
 }

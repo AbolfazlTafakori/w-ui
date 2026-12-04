@@ -31,6 +31,12 @@ var (
 	// The protocols a TLS inbound may offer.
 	xrayALPNs = []string{"h2", "http/1.1", "h3"}
 
+	// Sockopt enums: the transparent-proxy modes, the congestion algorithms, and
+	// the per-connection domain-resolution strategies xray's sockopt accepts.
+	xraySockoptTProxy      = []string{"off", "redirect", "tproxy"}
+	xraySockoptCongestion  = []string{"bbr", "cubic", "reno"}
+	xraySockoptDomainStrat = []string{"AsIs", "UseIP", "UseIPv4", "UseIPv6", "UseIPv6v4", "UseIPv4v6", "ForceIP", "ForceIPv4", "ForceIPv6", "ForceIPv6v4", "ForceIPv4v6"}
+
 	// Routing. The domain-resolution strategies xray routing takes, the DNS
 	// query strategies, the networks a rule may name, the sniffed protocols a
 	// rule may match, and the outbound protocols the panel lets an operator add.
@@ -192,6 +198,9 @@ func (p XrayParams) ValidateShape() error {
 	if p.RoutingMode != "" && p.RoutingMode != XrayRoutingGlobal && p.RoutingMode != XrayRoutingCustom {
 		return fmt.Errorf("xray: unknown routing mode %q", p.RoutingMode)
 	}
+	if err := p.Stream.validate(); err != nil {
+		return err
+	}
 	// The inbound's own routing is validated whenever it is carried; under
 	// "global" it is ignored at generation but still kept, so a round-trip
 	// through the form does not have to discard it.
@@ -200,6 +209,26 @@ func (p XrayParams) ValidateShape() error {
 	}
 	if err := p.Geo.validate(); err != nil {
 		return err
+	}
+	return nil
+}
+
+// validate checks the extra stream tuning: the xhttp extra is an object or
+// empty, and the sockopt enums are known. A zero XrayStream passes silently, so
+// an inbound that never set one is never held to these.
+func (s XrayStream) validate() error {
+	if err := jsonObjectOrEmpty(s.XHTTPExtra); err != nil {
+		return fmt.Errorf("xray: xhttp extra: %w", err)
+	}
+	so := s.Sockopt
+	if so.TProxy != "" && !slices.Contains(xraySockoptTProxy, so.TProxy) {
+		return fmt.Errorf("xray: unknown sockopt tproxy %q", so.TProxy)
+	}
+	if so.TCPCongestion != "" && !slices.Contains(xraySockoptCongestion, so.TCPCongestion) {
+		return fmt.Errorf("xray: unknown sockopt tcpcongestion %q", so.TCPCongestion)
+	}
+	if so.DomainStrategy != "" && !slices.Contains(xraySockoptDomainStrat, so.DomainStrategy) {
+		return fmt.Errorf("xray: unknown sockopt domainStrategy %q", so.DomainStrategy)
 	}
 	return nil
 }

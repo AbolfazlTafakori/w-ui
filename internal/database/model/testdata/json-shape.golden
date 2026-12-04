@@ -193,6 +193,7 @@ XrayParams
 	tls model.XrayTLS omitzero
 	reality model.XrayReality omitzero
 	vlessEnc model.XrayVlessEnc omitzero
+	stream model.XrayStream omitzero
 	routingMode string omitempty
 	routing model.XrayRouting omitzero
 	geo model.XrayGeo omitzero
@@ -219,6 +220,37 @@ XrayVlessEnc
 	on bool omitempty
 	privateKey string omitempty
 	publicKey string omitempty
+XrayStream
+	proxyProtocol bool omitempty
+	tcpHeaderHttp bool omitempty
+	httpHost []string omitempty
+	httpPath []string omitempty
+	wsHeaders map[string]string omitempty
+	heartbeat int omitempty
+	grpcMultiMode bool omitempty
+	grpcAuthority string omitempty
+	kcpMtu int omitempty
+	kcpTti int omitempty
+	kcpUp int omitempty
+	kcpDown int omitempty
+	kcpCongestion bool omitempty
+	xhttpExtra jsontext.Value omitempty
+	sockopt model.XraySockopt omitzero
+XraySockopt
+	acceptProxyProtocol bool omitempty
+	tcpFastOpen bool omitempty
+	mark int omitempty
+	tproxy string omitempty
+	tcpMptcp bool omitempty
+	domainStrategy string omitempty
+	dialerProxy string omitempty
+	tcpKeepAliveIdle int omitempty
+	tcpKeepAliveInterval int omitempty
+	tcpUserTimeout int omitempty
+	tcpcongestion string omitempty
+	v6only bool omitempty
+	interface string omitempty
+	tcpMaxSeg int omitempty
 XrayRouting
 	domainStrategy string omitempty
 	outbounds []model.XrayOutbound omitempty

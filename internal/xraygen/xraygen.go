@@ -45,12 +45,51 @@ type inbound struct {
 	XHTTPMode    string       `json:"xhttpMode"`
 	Method       string       `json:"method"`
 	SSPassword   string       `json:"ssPassword"`
-	Sniffing     bool         `json:"sniffing"`
-	TLS          inboundTLS   `json:"tls"`
-	Reality      inboundReal  `json:"reality"`
-	VlessEnc     inboundVEnc  `json:"vlessEnc"`
-	Routing      inboundRoute `json:"routing"`
-	Geo          inboundGeo   `json:"geo"`
+	Sniffing     bool          `json:"sniffing"`
+	TLS          inboundTLS    `json:"tls"`
+	Reality      inboundReal   `json:"reality"`
+	VlessEnc     inboundVEnc   `json:"vlessEnc"`
+	Stream       inboundStream `json:"stream"`
+	Routing      inboundRoute  `json:"routing"`
+	Geo          inboundGeo    `json:"geo"`
+}
+
+// inboundStream mirrors model.XrayStream: the extra transport tuning a native
+// inbound may carry. Every field is emitted only when set, so a zero stream
+// leaves the generated config as it was.
+type inboundStream struct {
+	ProxyProtocol bool              `json:"proxyProtocol"`
+	TCPHeaderHTTP bool              `json:"tcpHeaderHttp"`
+	HTTPHost      []string          `json:"httpHost"`
+	HTTPPath      []string          `json:"httpPath"`
+	WSHeaders     map[string]string `json:"wsHeaders"`
+	Heartbeat     int               `json:"heartbeat"`
+	GRPCMultiMode bool              `json:"grpcMultiMode"`
+	GRPCAuthority string            `json:"grpcAuthority"`
+	KCPMTU        int               `json:"kcpMtu"`
+	KCPTTI        int               `json:"kcpTti"`
+	KCPUp         int               `json:"kcpUp"`
+	KCPDown       int               `json:"kcpDown"`
+	KCPCongestion bool              `json:"kcpCongestion"`
+	XHTTPExtra    json.RawMessage   `json:"xhttpExtra"`
+	Sockopt       inboundSockopt    `json:"sockopt"`
+}
+
+type inboundSockopt struct {
+	AcceptProxyProtocol  bool   `json:"acceptProxyProtocol"`
+	TCPFastOpen          bool   `json:"tcpFastOpen"`
+	Mark                 int    `json:"mark"`
+	TProxy               string `json:"tproxy"`
+	TCPMptcp             bool   `json:"tcpMptcp"`
+	DomainStrategy       string `json:"domainStrategy"`
+	DialerProxy          string `json:"dialerProxy"`
+	TCPKeepAliveIdle     int    `json:"tcpKeepAliveIdle"`
+	TCPKeepAliveInterval int    `json:"tcpKeepAliveInterval"`
+	TCPUserTimeout       int    `json:"tcpUserTimeout"`
+	TCPCongestion        string `json:"tcpcongestion"`
+	V6Only               bool   `json:"v6only"`
+	Interface            string `json:"interface"`
+	TCPMaxSeg            int    `json:"tcpMaxSeg"`
 }
 
 // inboundGeo mirrors model.XrayGeo's JSON shape.
@@ -453,10 +492,13 @@ func servedInbound(iface xrayconf.Iface, in inbound) (map[string]any, error) {
 // streamSettings is the network and security layer the inbound rides.
 func streamSettings(in inbound) (map[string]any, error) {
 	s := map[string]any{"network": in.Transport}
+	st := in.Stream
 
 	switch in.Transport {
 	case "tcp":
-		// nothing extra
+		if tcp := tcpSettings(st); tcp != nil {
+			s["tcpSettings"] = tcp
+		}
 	case "ws":
 		ws := map[string]any{}
 		if in.Path != "" {
@@ -464,6 +506,15 @@ func streamSettings(in inbound) (map[string]any, error) {
 		}
 		if in.Host != "" {
 			ws["host"] = in.Host
+		}
+		if len(st.WSHeaders) > 0 {
+			ws["headers"] = st.WSHeaders
+		}
+		if st.Heartbeat > 0 {
+			ws["heartbeatPeriod"] = st.Heartbeat
+		}
+		if st.ProxyProtocol {
+			ws["acceptProxyProtocol"] = true
 		}
 		s["wsSettings"] = ws
 	case "httpupgrade":
@@ -473,6 +524,12 @@ func streamSettings(in inbound) (map[string]any, error) {
 		}
 		if in.Host != "" {
 			hu["host"] = in.Host
+		}
+		if len(st.WSHeaders) > 0 {
+			hu["headers"] = st.WSHeaders
+		}
+		if st.ProxyProtocol {
+			hu["acceptProxyProtocol"] = true
 		}
 		s["httpupgradeSettings"] = hu
 	case "xhttp":
@@ -486,9 +543,19 @@ func streamSettings(in inbound) (map[string]any, error) {
 		if in.XHTTPMode != "" {
 			xh["mode"] = in.XHTTPMode
 		}
+		if len(st.XHTTPExtra) > 0 {
+			xh["extra"] = json.RawMessage(st.XHTTPExtra)
+		}
 		s["xhttpSettings"] = xh
 	case "grpc":
-		s["grpcSettings"] = map[string]any{"serviceName": in.ServiceName}
+		grpc := map[string]any{"serviceName": in.ServiceName}
+		if st.GRPCMultiMode {
+			grpc["multiMode"] = true
+		}
+		if st.GRPCAuthority != "" {
+			grpc["authority"] = st.GRPCAuthority
+		}
+		s["grpcSettings"] = grpc
 	case "kcp":
 		header := in.HeaderType
 		if header == "" {
@@ -497,6 +564,21 @@ func streamSettings(in inbound) (map[string]any, error) {
 		kcp := map[string]any{"header": map[string]any{"type": header}}
 		if in.Seed != "" {
 			kcp["seed"] = in.Seed
+		}
+		if st.KCPMTU > 0 {
+			kcp["mtu"] = st.KCPMTU
+		}
+		if st.KCPTTI > 0 {
+			kcp["tti"] = st.KCPTTI
+		}
+		if st.KCPUp > 0 {
+			kcp["uplinkCapacity"] = st.KCPUp
+		}
+		if st.KCPDown > 0 {
+			kcp["downlinkCapacity"] = st.KCPDown
+		}
+		if st.KCPCongestion {
+			kcp["congestion"] = true
 		}
 		s["kcpSettings"] = kcp
 	default:
@@ -541,7 +623,91 @@ func streamSettings(in inbound) (map[string]any, error) {
 	default:
 		return nil, fmt.Errorf("xraygen: security %q is not served yet", in.Security)
 	}
+
+	if so := sockoptBlock(in.Stream.Sockopt); so != nil {
+		s["sockopt"] = so
+	}
 	return s, nil
+}
+
+// tcpSettings builds the raw-tcp streamSettings.tcpSettings, or nil when the
+// inbound asks for neither the PROXY protocol nor an HTTP masquerade -- so a
+// plain tcp inbound writes no tcpSettings at all, exactly as before.
+func tcpSettings(st inboundStream) map[string]any {
+	if !st.ProxyProtocol && !st.TCPHeaderHTTP {
+		return nil
+	}
+	tcp := map[string]any{}
+	if st.ProxyProtocol {
+		tcp["acceptProxyProtocol"] = true
+	}
+	if st.TCPHeaderHTTP {
+		header := map[string]any{"type": "http"}
+		req := map[string]any{}
+		if len(st.HTTPPath) > 0 {
+			req["path"] = st.HTTPPath
+		}
+		if len(st.HTTPHost) > 0 {
+			req["headers"] = map[string]any{"Host": st.HTTPHost}
+		}
+		if len(req) > 0 {
+			header["request"] = req
+		}
+		tcp["header"] = header
+	}
+	return tcp
+}
+
+// sockoptBlock builds streamSettings.sockopt, or nil when every option is at its
+// zero so no sockopt block is written and an inbound that set none is unchanged.
+func sockoptBlock(so inboundSockopt) map[string]any {
+	m := map[string]any{}
+	if so.AcceptProxyProtocol {
+		m["acceptProxyProtocol"] = true
+	}
+	if so.TCPFastOpen {
+		m["tcpFastOpen"] = true
+	}
+	if so.Mark != 0 {
+		m["mark"] = so.Mark
+	}
+	if so.TProxy != "" {
+		m["tproxy"] = so.TProxy
+	}
+	if so.TCPMptcp {
+		m["tcpMptcp"] = true
+	}
+	if so.DomainStrategy != "" {
+		m["domainStrategy"] = so.DomainStrategy
+	}
+	if so.DialerProxy != "" {
+		m["dialerProxy"] = so.DialerProxy
+	}
+	if so.TCPKeepAliveIdle != 0 {
+		m["tcpKeepAliveIdle"] = so.TCPKeepAliveIdle
+	}
+	if so.TCPKeepAliveInterval != 0 {
+		m["tcpKeepAliveInterval"] = so.TCPKeepAliveInterval
+	}
+	if so.TCPUserTimeout != 0 {
+		m["tcpUserTimeout"] = so.TCPUserTimeout
+	}
+	if so.TCPCongestion != "" {
+		m["tcpcongestion"] = so.TCPCongestion
+	}
+	if so.V6Only {
+		m["V6Only"] = true
+	}
+	if so.Interface != "" {
+		m["interface"] = so.Interface
+	}
+	if so.TCPMaxSeg != 0 {
+		m["tcpMaxSeg"] = so.TCPMaxSeg
+	}
+	if len(m) == 0 {
+		return nil
+	}
+	return m
 }
 
 // addFallback adds a single fallback to an inbound's settings, where a

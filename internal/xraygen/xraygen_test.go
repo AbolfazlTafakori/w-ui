@@ -168,6 +168,89 @@ func TestWebSocketAndGrpcTransports(t *testing.T) {
 	}
 }
 
+// A plain tcp inbound that sets no stream tuning writes neither a tcpSettings
+// block nor a sockopt: the guarantee that an untouched inbound is generated
+// exactly as it was before the stream fields existed.
+func TestZeroStreamWritesNothingExtra(t *testing.T) {
+	body, err := Config(stateWith(`{"variant":"vless","transport":"tcp","security":"reality","reality":{"dest":"d:443","serverNames":["d"],"privateKey":"priv"}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served := parse(t, body)
+	stream, _ := served["streamSettings"].(map[string]any)
+	if _, ok := stream["tcpSettings"]; ok {
+		t.Error("a plain tcp inbound must write no tcpSettings")
+	}
+	if _, ok := stream["sockopt"]; ok {
+		t.Error("an inbound with no sockopt must write none")
+	}
+}
+
+// The PROXY protocol, a raw-tcp HTTP masquerade and the socket options reach the
+// stream exactly where xray reads them.
+func TestTcpMasqueradeAndSockopt(t *testing.T) {
+	body, err := Config(stateWith(`{"variant":"vless","transport":"tcp","security":"none","stream":{"tcpHeaderHttp":true,"httpHost":["a.example.com"],"httpPath":["/x"],"sockopt":{"tcpFastOpen":true,"tproxy":"tproxy","mark":255,"tcpcongestion":"bbr"}}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served := parse(t, body)
+	stream, _ := served["streamSettings"].(map[string]any)
+	tcp, _ := stream["tcpSettings"].(map[string]any)
+	header, _ := tcp["header"].(map[string]any)
+	if header["type"] != "http" {
+		t.Fatalf("tcp header: %v", tcp)
+	}
+	req, _ := header["request"].(map[string]any)
+	if paths, _ := req["path"].([]any); len(paths) != 1 || paths[0] != "/x" {
+		t.Fatalf("masquerade path: %v", req)
+	}
+	hdrs, _ := req["headers"].(map[string]any)
+	if host, _ := hdrs["Host"].([]any); len(host) != 1 || host[0] != "a.example.com" {
+		t.Fatalf("masquerade host: %v", hdrs)
+	}
+	so, _ := stream["sockopt"].(map[string]any)
+	if so["tcpFastOpen"] != true || so["tproxy"] != "tproxy" || so["mark"].(float64) != 255 || so["tcpcongestion"] != "bbr" {
+		t.Fatalf("sockopt: %v", so)
+	}
+}
+
+// ws carries extra headers, a heartbeat and the PROXY protocol; grpc its
+// multi-mode and authority; mKCP its capacity tuning.
+func TestStreamExtras(t *testing.T) {
+	body, err := Config(stateWith(`{"variant":"vless","transport":"ws","security":"none","path":"/p","stream":{"proxyProtocol":true,"heartbeat":20,"wsHeaders":{"X-Try":"1"}}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served := parse(t, body)
+	ws, _ := served["streamSettings"].(map[string]any)["wsSettings"].(map[string]any)
+	if ws["acceptProxyProtocol"] != true || ws["heartbeatPeriod"].(float64) != 20 {
+		t.Fatalf("ws extras: %v", ws)
+	}
+	if h, _ := ws["headers"].(map[string]any); h["X-Try"] != "1" {
+		t.Fatalf("ws headers: %v", ws)
+	}
+
+	body, err = Config(stateWith(`{"variant":"vless","transport":"grpc","security":"none","serviceName":"gun","stream":{"grpcMultiMode":true,"grpcAuthority":"a.example.com"}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served = parse(t, body)
+	g, _ := served["streamSettings"].(map[string]any)["grpcSettings"].(map[string]any)
+	if g["multiMode"] != true || g["authority"] != "a.example.com" {
+		t.Fatalf("grpc extras: %v", g)
+	}
+
+	body, err = Config(stateWith(`{"variant":"vless","transport":"kcp","security":"none","stream":{"kcpMtu":1350,"kcpUp":5,"kcpDown":20,"kcpCongestion":true}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served = parse(t, body)
+	kcp, _ := served["streamSettings"].(map[string]any)["kcpSettings"].(map[string]any)
+	if kcp["mtu"].(float64) != 1350 || kcp["uplinkCapacity"].(float64) != 5 || kcp["congestion"] != true {
+		t.Fatalf("kcp tuning: %v", kcp)
+	}
+}
+
 // A VMess inbound serves the devices as vmess clients, each a UUID keyed by
 // email, with no decryption field (that is VLESS's).
 func TestVmessInbound(t *testing.T) {
