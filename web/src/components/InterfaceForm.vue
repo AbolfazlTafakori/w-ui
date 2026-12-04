@@ -202,14 +202,15 @@ const protocols = ownProtocols
 const xin = ref(null)
 
 // The native xray inbound is a dense form, so it is split into tabs the way the
-// operator thinks about an inbound: what it is and where it listens, then the
-// protocol, how it is carried, how it is secured, what it reads, and where it
-// sends traffic. Each is a panel kept mounted (v-show, not v-if) so switching
-// tabs never drops a half-filled field or the routing editor's state.
+// operator thinks about an inbound. The choices that define it -- what it is,
+// how it is carried -- stay on Basics in plain sight, with the fields each
+// choice needs; the heavier concerns get a tab of their own: how it is secured,
+// what it reads, where it sends traffic. A thin tab holding a single select
+// only hides the choice, so there are none. Each panel is kept mounted (v-show,
+// not v-if) so switching tabs never drops a half-filled field or the routing
+// editor's state.
 const XRAY_TABS = [
   { key: 'basics', icon: 'ProfileOutlined' },
-  { key: 'protocol', icon: 'ApiOutlined' },
-  { key: 'transport', icon: 'DeploymentUnitOutlined' },
   { key: 'security', icon: 'SafetyCertificateOutlined' },
   { key: 'sniffing', icon: 'EyeOutlined' },
   { key: 'routing', icon: 'ShareAltOutlined' },
@@ -1206,34 +1207,59 @@ defineExpose({ showError })
                   </div>
                 </div>
               </div>
-            </div>
 
-            <!-- Protocol: the variant and its own options. -->
-            <div v-show="xrayTab === 'protocol'" class="xray-panel" role="tabpanel">
-              <div class="aform-item">
-                <label class="aform-label" for="if-xray-variant">{{ t('interface.xrayVariant') }}</label>
-                <div class="aselect has-ic">
-                  <span class="in-ic ok"><AntIcon name="ApiOutlined" /></span>
-                  <select id="if-xray-variant" v-model="form.xray.variant">
-                    <option value="vless">VLESS</option>
-                    <option value="vmess">VMess</option>
-                    <option value="trojan">Trojan</option>
-                    <option value="shadowsocks">Shadowsocks</option>
-                  </select>
+              <!-- The choices that define the inbound: its protocol and how
+                   that protocol is carried, in plain sight, each followed by
+                   the fields it needs. Shadowsocks carries its own cipher over
+                   plain TCP, so it takes neither a transport nor a security. -->
+              <div class="section-head"><span>{{ t('interface.xrayConnectHead') }}</span><span class="section-rule"></span></div>
+              <div class="arow16">
+                <div class="acol12">
+                  <div class="aform-item">
+                    <label class="aform-label" for="if-xray-variant">{{ t('interface.xrayVariant') }}</label>
+                    <div class="aselect has-ic">
+                      <span class="in-ic ok"><AntIcon name="ApiOutlined" /></span>
+                      <select id="if-xray-variant" v-model="form.xray.variant">
+                        <option value="vless">VLESS</option>
+                        <option value="vmess">VMess</option>
+                        <option value="trojan">Trojan</option>
+                        <option value="shadowsocks">Shadowsocks</option>
+                      </select>
+                    </div>
+                    <p class="field-hint">{{ t(`interface.xrayVariantHint.${form.xray.variant}`) }}</p>
+                  </div>
+                </div>
+                <div class="acol12">
+                  <div v-if="form.xray.variant === 'shadowsocks'" class="aform-item">
+                    <label class="aform-label" for="if-xray-method">{{ t('interface.xrayMethod') }}</label>
+                    <div class="aselect has-ic">
+                      <span class="in-ic ok"><AntIcon name="SafetyCertificateOutlined" /></span>
+                      <select id="if-xray-method" v-model="form.xray.method">
+                        <option value="2022-blake3-aes-128-gcm">2022-blake3-aes-128-gcm</option>
+                        <option value="2022-blake3-aes-256-gcm">2022-blake3-aes-256-gcm</option>
+                      </select>
+                    </div>
+                    <p class="field-hint">{{ t('interface.xrayMethodHint') }}</p>
+                  </div>
+                  <div v-else class="aform-item">
+                    <label class="aform-label" for="if-xray-net">{{ t('interface.xrayTransport') }}</label>
+                    <div class="aselect has-ic">
+                      <span class="in-ic ok"><AntIcon name="DeploymentUnitOutlined" /></span>
+                      <select id="if-xray-net" v-model="form.xray.transport">
+                        <option value="tcp">TCP</option>
+                        <option value="ws">WebSocket</option>
+                        <option value="grpc">gRPC</option>
+                        <option value="httpupgrade">HTTPUpgrade</option>
+                        <option value="xhttp">XHTTP</option>
+                        <option value="kcp">mKCP</option>
+                      </select>
+                    </div>
+                    <p class="field-hint">{{ t(`interface.xrayTransportHint.${form.xray.transport}`) }}</p>
+                  </div>
                 </div>
               </div>
 
-              <div v-if="form.xray.variant === 'shadowsocks'" class="aform-item">
-                <label class="aform-label" for="if-xray-method">{{ t('interface.xrayMethod') }}</label>
-                <div class="aselect has-ic">
-                  <span class="in-ic ok"><AntIcon name="SafetyCertificateOutlined" /></span>
-                  <select id="if-xray-method" v-model="form.xray.method">
-                    <option value="2022-blake3-aes-128-gcm">2022-blake3-aes-128-gcm</option>
-                    <option value="2022-blake3-aes-256-gcm">2022-blake3-aes-256-gcm</option>
-                  </select>
-                </div>
-              </div>
-
+              <!-- VLESS post-quantum encryption: VLESS only. -->
               <div v-if="form.xray.variant === 'vless'" class="aform-item">
                 <div class="opt-card" :class="{ on: form.xray.vlessEnc }">
                   <div class="opt-text">
@@ -1244,80 +1270,61 @@ defineExpose({ showError })
                 </div>
               </div>
 
+              <!-- Transport settings, each only where its transport is chosen. -->
+              <div v-if="['ws', 'httpupgrade', 'xhttp'].includes(form.xray.transport) && form.xray.variant !== 'shadowsocks'" class="arow16">
+                <div class="acol12">
+                  <div class="aform-item">
+                    <label class="aform-label" for="if-xray-path">{{ t('interface.xrayPath') }}</label>
+                    <label class="ainput block"><input id="if-xray-path" v-model="form.xray.path" class="ltr" autocomplete="off" spellcheck="false" placeholder="/" /></label>
+                  </div>
+                </div>
+                <div class="acol12">
+                  <div class="aform-item">
+                    <label class="aform-label" for="if-xray-host2">{{ t('interface.xrayHost') }}</label>
+                    <label class="ainput block"><input id="if-xray-host2" v-model="form.xray.host" class="ltr" autocomplete="off" spellcheck="false" placeholder="cdn.example.com" /></label>
+                  </div>
+                </div>
+              </div>
+              <div v-else-if="form.xray.transport === 'grpc' && form.xray.variant !== 'shadowsocks'" class="aform-item">
+                <label class="aform-label" for="if-xray-svc">{{ t('interface.xrayServiceName') }}</label>
+                <label class="ainput block"><input id="if-xray-svc" v-model="form.xray.serviceName" class="ltr" autocomplete="off" spellcheck="false" placeholder="grpc" /></label>
+              </div>
+              <div v-else-if="form.xray.transport === 'kcp' && form.xray.variant !== 'shadowsocks'" class="arow16">
+                <div class="acol12">
+                  <div class="aform-item">
+                    <label class="aform-label" for="if-xray-kcp-hdr">{{ t('interface.xrayHeaderType') }}</label>
+                    <div class="aselect has-ic">
+                      <span class="in-ic ok"><AntIcon name="ApiOutlined" /></span>
+                      <select id="if-xray-kcp-hdr" v-model="form.xray.headerType">
+                        <option v-for="h in ['none', 'srtp', 'utp', 'wechat-video', 'dtls', 'wireguard']" :key="h" :value="h">{{ h }}</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+                <div class="acol12">
+                  <div class="aform-item">
+                    <label class="aform-label" for="if-xray-seed">{{ t('interface.xraySeed') }}</label>
+                    <label class="ainput block"><input id="if-xray-seed" v-model="form.xray.seed" class="ltr" autocomplete="off" spellcheck="false" /></label>
+                  </div>
+                </div>
+              </div>
+              <div v-if="form.xray.transport === 'xhttp' && form.xray.variant !== 'shadowsocks'" class="aform-item">
+                <label class="aform-label" for="if-xray-xmode">{{ t('interface.xrayXhttpMode') }}</label>
+                <div class="aselect has-ic">
+                  <span class="in-ic ok"><AntIcon name="ApiOutlined" /></span>
+                  <select id="if-xray-xmode" v-model="form.xray.xhttpMode">
+                    <option v-for="m in ['auto', 'packet-up', 'stream-up', 'stream-one']" :key="m" :value="m">{{ m }}</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- Fallback couples protocol and transport: VLESS or Trojan over
+                   raw TCP can hand an unrecognised handshake to another port. -->
               <div v-if="(form.xray.variant === 'vless' || form.xray.variant === 'trojan') && form.xray.transport === 'tcp'" class="aform-item">
                 <label class="aform-label" for="if-xray-fallback">{{ t('interface.xrayFallback') }}</label>
                 <label class="ainput block"><input id="if-xray-fallback" v-model="form.xray.fallbackDest" class="ltr" autocomplete="off" spellcheck="false" placeholder="80" /></label>
                 <p class="field-hint">{{ t('interface.xrayFallbackHint') }}</p>
               </div>
-            </div>
-
-            <!-- Transport: how the connection is carried. -->
-            <div v-show="xrayTab === 'transport'" class="xray-panel" role="tabpanel">
-              <div v-if="form.xray.variant === 'shadowsocks'" class="aalert info slim"><AntIcon name="InfoCircleOutlined" /><span>{{ t('interface.xrayTransportSsNote') }}</span></div>
-              <template v-else>
-                <div class="aform-item">
-                  <label class="aform-label" for="if-xray-net">{{ t('interface.xrayTransport') }}</label>
-                  <div class="aselect has-ic">
-                    <span class="in-ic ok"><AntIcon name="ApiOutlined" /></span>
-                    <select id="if-xray-net" v-model="form.xray.transport">
-                      <option value="tcp">TCP</option>
-                      <option value="ws">WebSocket</option>
-                      <option value="grpc">gRPC</option>
-                      <option value="httpupgrade">HTTPUpgrade</option>
-                      <option value="xhttp">XHTTP</option>
-                      <option value="kcp">mKCP</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div v-if="['ws', 'httpupgrade', 'xhttp'].includes(form.xray.transport)" class="arow16">
-                  <div class="acol6">
-                    <div class="aform-item">
-                      <label class="aform-label" for="if-xray-path">{{ t('interface.xrayPath') }}</label>
-                      <label class="ainput block"><input id="if-xray-path" v-model="form.xray.path" class="ltr" autocomplete="off" spellcheck="false" placeholder="/" /></label>
-                    </div>
-                  </div>
-                  <div class="acol6">
-                    <div class="aform-item">
-                      <label class="aform-label" for="if-xray-host2">{{ t('interface.xrayHost') }}</label>
-                      <label class="ainput block"><input id="if-xray-host2" v-model="form.xray.host" class="ltr" autocomplete="off" spellcheck="false" /></label>
-                    </div>
-                  </div>
-                </div>
-                <div v-else-if="form.xray.transport === 'grpc'" class="aform-item">
-                  <label class="aform-label" for="if-xray-svc">{{ t('interface.xrayServiceName') }}</label>
-                  <label class="ainput block"><input id="if-xray-svc" v-model="form.xray.serviceName" class="ltr" autocomplete="off" spellcheck="false" /></label>
-                </div>
-                <div v-else-if="form.xray.transport === 'kcp'" class="arow16">
-                  <div class="acol6">
-                    <div class="aform-item">
-                      <label class="aform-label" for="if-xray-kcp-hdr">{{ t('interface.xrayHeaderType') }}</label>
-                      <div class="aselect has-ic">
-                        <span class="in-ic ok"><AntIcon name="ApiOutlined" /></span>
-                        <select id="if-xray-kcp-hdr" v-model="form.xray.headerType">
-                          <option v-for="h in ['none', 'srtp', 'utp', 'wechat-video', 'dtls', 'wireguard']" :key="h" :value="h">{{ h }}</option>
-                        </select>
-                      </div>
-                    </div>
-                  </div>
-                  <div class="acol6">
-                    <div class="aform-item">
-                      <label class="aform-label" for="if-xray-seed">{{ t('interface.xraySeed') }}</label>
-                      <label class="ainput block"><input id="if-xray-seed" v-model="form.xray.seed" class="ltr" autocomplete="off" spellcheck="false" /></label>
-                    </div>
-                  </div>
-                </div>
-
-                <div v-if="form.xray.transport === 'xhttp'" class="aform-item">
-                  <label class="aform-label" for="if-xray-xmode">{{ t('interface.xrayXhttpMode') }}</label>
-                  <div class="aselect has-ic">
-                    <span class="in-ic ok"><AntIcon name="ApiOutlined" /></span>
-                    <select id="if-xray-xmode" v-model="form.xray.xhttpMode">
-                      <option v-for="m in ['auto', 'packet-up', 'stream-up', 'stream-one']" :key="m" :value="m">{{ m }}</option>
-                    </select>
-                  </div>
-                </div>
-              </template>
             </div>
 
             <!-- Security: how the handshake is disguised and encrypted. -->

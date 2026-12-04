@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest'
+import { createPayload } from './payload.js'
+import { xrayPayload } from './rows.js'
+
+// The json names of service.CreateInterfaceInput; the server refuses any other.
+const SERVER = new Set(['xray', 'name', 'protocol', 'listenPort', 'subnet', 'endpointHost', 'mtu', 'dns', 'natInterface',
+  'mode', 'nodeId', 'enabled', 'xrayNative'])
+
+// A native xray inbound as InterfaceForm.vue holds it, every tab's field set.
+const xform = (xover) => ({
+  name: 'in', protocol: 'xray-native', listenPort: '443', subnet: '10.9.0.0/24', endpointHost: 'vpn.example.com',
+  mtu: '1420', dns: '1.1.1.1', natInterface: 'eth0', mode: '', nodeId: 0, enabled: true,
+  xray: {
+    variant: 'vless', transport: 'tcp', security: 'reality', method: '2022-blake3-aes-128-gcm',
+    site: 'www.speedtest.net', spiderX: '/', fingerprint: 'chrome', usePanelCert: true, alpn: '', ech: false,
+    echPublicName: '', path: '', host: '', serviceName: '', headerType: 'none', seed: '', xhttpMode: 'auto',
+    vlessEnc: false, fallbackDest: '', sniffing: false, routingMode: '', geoMode: 'manual', geoSource: '', routing: null,
+    ...xover,
+  },
+})
+
+describe('a native xray inbound, as sent', () => {
+  it('carries only fields the server knows, whatever the variant', () => {
+    for (const variant of ['vless', 'vmess', 'trojan', 'shadowsocks']) {
+      const unknown = Object.keys(createPayload(xform({ variant }))).filter((k) => !SERVER.has(k))
+      expect(unknown, variant).toEqual([])
+    }
+  })
+
+  it('goes down the native path, not the 3x-ui node path', () => {
+    const p = createPayload(xform({}))
+    expect(p.protocol).toBe('xray-native')
+    expect(p).toHaveProperty('xrayNative')
+    expect(p).not.toHaveProperty('xray') // the node-inbound key; never both
+  })
+})
+
+describe('the xray form, folded to the wire', () => {
+  it('reduces Shadowsocks to its cipher over TCP, ignoring transport and security', () => {
+    // The form fixes these when ss is chosen; the payload must not trust stale values.
+    expect(xrayPayload({ variant: 'shadowsocks', transport: 'ws', security: 'reality', method: '2022-blake3-aes-256-gcm' }))
+      .toEqual({ variant: 'shadowsocks', transport: 'tcp', security: 'none', method: '2022-blake3-aes-256-gcm' })
+  })
+
+  it('gives VLESS over raw TCP with Reality its vision flow and borrowed site', () => {
+    const got = xrayPayload({ variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', fingerprint: 'chrome' })
+    expect(got).toMatchObject({ flow: 'xtls-rprx-vision', fingerprint: 'chrome', reality: { dest: 'www.speedtest.net:443', serverNames: ['www.speedtest.net'] } })
+  })
+
+  it('drops the flow when the transport is not raw TCP, and carries path and host', () => {
+    const got = xrayPayload({ variant: 'vless', transport: 'ws', security: 'tls', site: 's.example.com', path: '/x', host: 'cdn.example.com' })
+    expect(got).not.toHaveProperty('flow')
+    expect(got).toMatchObject({ path: '/x', host: 'cdn.example.com', tls: { serverName: 's.example.com' } })
+  })
+
+  it('keeps a fallback only for VLESS or Trojan over raw TCP', () => {
+    expect(xrayPayload({ variant: 'vless', transport: 'tcp', security: 'none', fallbackDest: '80' })).toMatchObject({ fallbackDest: '80' })
+    expect(xrayPayload({ variant: 'trojan', transport: 'tcp', security: 'tls', fallbackDest: '8080' })).toMatchObject({ fallbackDest: '8080' })
+    expect(xrayPayload({ variant: 'vless', transport: 'ws', security: 'tls', fallbackDest: '80' })).not.toHaveProperty('fallbackDest')
+    expect(xrayPayload({ variant: 'vmess', transport: 'tcp', security: 'tls', fallbackDest: '80' })).not.toHaveProperty('fallbackDest')
+  })
+
+  it('keeps VLESS encryption only on VLESS', () => {
+    expect(xrayPayload({ variant: 'vless', transport: 'tcp', security: 'none', vlessEnc: true })).toMatchObject({ vlessEnc: { on: true } })
+    expect(xrayPayload({ variant: 'vmess', transport: 'tcp', security: 'tls', vlessEnc: true })).not.toHaveProperty('vlessEnc')
+  })
+
+  it('sends routing and geo only once a mode is chosen, so an off inbound stays byte-identical', () => {
+    expect(xrayPayload({ variant: 'vless', routingMode: '' })).not.toHaveProperty('routingMode')
+    expect(xrayPayload({ variant: 'vless', routingMode: '' })).not.toHaveProperty('geo')
+    expect(xrayPayload({ variant: 'vless', routingMode: 'global', geoMode: 'auto', geoSource: 'https://x/' }))
+      .toMatchObject({ routingMode: 'global', geo: { mode: 'auto', source: 'https://x/' } })
+    const custom = xrayPayload({ variant: 'vless', routingMode: 'custom', geoMode: 'manual', routing: { domainStrategy: 'AsIs' } })
+    expect(custom).toMatchObject({ routingMode: 'custom', geo: { mode: 'manual' }, routing: { domainStrategy: 'AsIs' } })
+    expect(custom.geo).not.toHaveProperty('source')
+  })
+})
