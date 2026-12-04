@@ -213,9 +213,11 @@ async function submitForm(input) {
       })
       notify(t('interface.updated'), 'success')
     } else {
-      if (input.xray) {
-        // An inbound on a 3x-ui or Pasarguard node, made there as that
-        // panel's own form would make it.
+      if (input.xray && !input.protocol) {
+        // An inbound on a 3x-ui or Pasarguard node, made there as that panel's
+        // own form would make it. That path emits no protocol; a native xray
+        // inbound carries protocol "xray-native" and its own xray form object,
+        // and goes through createPayload below instead.
         await api.createInterface({
           name: input.name, nodeId: input.nodeId, protocol: 'xray', listenPort: Number(input.listenPort), xray: input.xray,
         })
