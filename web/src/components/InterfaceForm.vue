@@ -5,6 +5,7 @@
 // protocol's own heading.
 import { computed, nextTick, ref, watch } from 'vue'
 import XrayInboundForm from './XrayInboundForm.vue'
+import XrayRoutingEditor from './XrayRoutingEditor.vue'
 import { api } from '../lib/api.js'
 import { store, t, notify } from '../lib/store.js'
 import AntIcon from './AntIcon.vue'
@@ -1284,6 +1285,10 @@ defineExpose({ showError })
               <p class="field-hint">{{ t(`interface.xrayRoutingHint.${form.xray.routingMode || 'off'}`) }}</p>
             </div>
 
+            <div v-if="form.xray.routingMode === 'custom'" class="xr-box">
+              <XrayRoutingEditor v-model="form.xray.routing" />
+            </div>
+
             <template v-if="form.xray.routingMode">
               <div class="aform-item">
                 <label class="aform-label" for="if-xray-geo">{{ t('interface.xrayGeo') }}</label>
@@ -1550,6 +1555,17 @@ html[lang='fa'] .proto-badge { font-family: inherit; }
 .edit-note { margin-bottom: 8px; font-size: 13px; line-height: 20px; align-items: flex-start; }
 .edit-note > .anticon { margin-top: 3px; line-height: 1; }
 .if-form > .aalert.error { margin-bottom: 16px; }
+
+/* The per-inbound routing editor, set off as its own block inside the xray
+   section the way the other grouped settings are. */
+.xr-box {
+  margin: 4px 0 16px;
+  padding: 14px 16px 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.xr-box :deep(.ainput), .xr-box :deep(.aselect), .xr-box :deep(.xr-json), .xr-box :deep(.abtn) { background: var(--surface); }
 
 /* An option with its own explanation: the switch at the end of the line. */
 .opt-card {
