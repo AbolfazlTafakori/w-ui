@@ -170,3 +170,29 @@ func TestRoutingValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestGeoValidation(t *testing.T) {
+	cases := []struct {
+		name string
+		g    XrayGeo
+		ok   bool
+	}{
+		{"empty is manual", XrayGeo{}, true},
+		{"auto no source", XrayGeo{Mode: "auto"}, true},
+		{"auto with https source", XrayGeo{Mode: "auto", Source: "https://example.com/dat/"}, true},
+		{"manual explicit", XrayGeo{Mode: "manual"}, true},
+		{"unknown mode", XrayGeo{Mode: "turbo"}, false},
+		{"non-http source", XrayGeo{Mode: "auto", Source: "ftp://example.com/"}, false},
+	}
+	for _, c := range cases {
+		p := baseTLSParams()
+		p.Geo = c.g
+		err := p.ValidateShape()
+		if c.ok && err != nil {
+			t.Errorf("%s: want valid, got %v", c.name, err)
+		}
+		if !c.ok && err == nil {
+			t.Errorf("%s: want invalid, got nil", c.name)
+		}
+	}
+}

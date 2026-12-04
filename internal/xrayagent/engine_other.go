@@ -19,7 +19,10 @@ type otherEngine struct{}
 // server.
 func NewEngine(*slog.Logger) Engine { return otherEngine{} }
 
-func (otherEngine) EnsureInstalled(context.Context) error                  { return errNotLinux }
+func (otherEngine) EnsureInstalled(context.Context) error { return errNotLinux }
+func (otherEngine) EnsureGeo(context.Context, string, string, bool) (string, error) {
+	return "", errNotLinux
+}
 func (otherEngine) Restart(context.Context, []byte) error                  { return errNotLinux }
 func (otherEngine) Stop(context.Context) error                             { return errNotLinux }
 func (otherEngine) Running() bool                                          { return false }

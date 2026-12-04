@@ -561,7 +561,35 @@ type XrayParams struct {
 	// but xray's own api rule. Carried in the same opaque XrayParams JSON the
 	// agent already reads, so it needs no new file-contract version.
 	Routing XrayRouting `json:"routing,omitzero"`
+
+	// Geo is how the server's geoip.dat and geosite.dat -- the files a
+	// geosite:/geoip: routing rule needs -- are provided. Engine-level, but
+	// carried here because a server runs one native xray inbound and this rides
+	// the same JSON the agent already reads. Empty is the manual default.
+	Geo XrayGeo `json:"geo,omitzero"`
 }
+
+// XrayGeo is the server's geo-data policy. A beginner leaves it on automatic
+// and the agent fetches and keeps the files; an operator who would rather hold
+// the files themselves sets it manual and the agent only points xray at them,
+// warning when a rule needs a file that is not there.
+type XrayGeo struct {
+	// Mode is "" or "manual" (the operator places geoip.dat/geosite.dat; the
+	// agent never fetches) or "auto" (the agent downloads them when a routing
+	// rule needs one and keeps them). The empty default is manual, so an inbound
+	// that never set this -- and a server that never reaches the internet to
+	// fetch -- behaves exactly as before.
+	Mode string `json:"mode,omitempty"`
+	// Source is the base URL auto mode fetches geoip.dat and geosite.dat from,
+	// with a trailing slash. Empty uses the panel's default. Only http/https.
+	Source string `json:"source,omitempty"`
+}
+
+// XrayGeoAuto and XrayGeoManual are the two Geo modes; empty means manual.
+const (
+	XrayGeoAuto   = "auto"
+	XrayGeoManual = "manual"
+)
 
 // XrayRouting is the operator-level traffic policy for a native xray inbound.
 // It is additive: a zero XrayRouting generates no outbound but "direct" and no

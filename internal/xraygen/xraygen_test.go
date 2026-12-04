@@ -467,3 +467,27 @@ func TestRoutingBlockAddedOnce(t *testing.T) {
 		t.Fatalf("want exactly one block outbound, got %d", n)
 	}
 }
+
+// NeedsGeo is true only when a rule actually names a geosite:/geoip: entry, so
+// the agent fetches geo files only when something uses them.
+func TestNeedsGeo(t *testing.T) {
+	no := stateWith(`{"variant":"vless","transport":"tcp","security":"tls","tls":{"serverName":"a","cert":"c","key":"k"},"routing":{"rules":[{"outboundTag":"direct","domain":["domain:example.com"]}]}}`)
+	if NeedsGeo(no) {
+		t.Error("a plain domain rule needs no geo data")
+	}
+	site := stateWith(`{"variant":"vless","transport":"tcp","security":"tls","tls":{"serverName":"a","cert":"c","key":"k"},"routing":{"rules":[{"outboundTag":"block","domain":["geosite:category-ads-all"]}]}}`)
+	if !NeedsGeo(site) {
+		t.Error("a geosite rule needs geo data")
+	}
+	ip := stateWith(`{"variant":"vless","transport":"tcp","security":"tls","tls":{"serverName":"a","cert":"c","key":"k"},"routing":{"rules":[{"outboundTag":"direct","ip":["geoip:ir"]}]}}`)
+	if !NeedsGeo(ip) {
+		t.Error("a geoip rule needs geo data")
+	}
+}
+
+func TestGeoPolicy(t *testing.T) {
+	s := stateWith(`{"variant":"vless","transport":"tcp","security":"tls","tls":{"serverName":"a","cert":"c","key":"k"},"geo":{"mode":"auto","source":"https://x/"}}`)
+	if mode, source := GeoPolicy(s); mode != "auto" || source != "https://x/" {
+		t.Errorf("geo policy wrong: %q %q", mode, source)
+	}
+}

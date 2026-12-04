@@ -21,6 +21,12 @@ type fakeEngine struct {
 	stats      []byte
 	online     map[string][]string
 	addErr     error
+
+	geoCalls  int
+	geoNeed   bool
+	geoMode   string
+	geoNotice string
+	geoErr    error
 }
 
 // addedUser pulls the one device out of the nth adu document the engine was
@@ -43,6 +49,12 @@ func (e *fakeEngine) addedUser(n int) (email, id, password, flow, protocol strin
 }
 
 func (e *fakeEngine) EnsureInstalled(context.Context) error { return nil }
+func (e *fakeEngine) EnsureGeo(_ context.Context, mode, _ string, need bool) (string, error) {
+	e.geoCalls++
+	e.geoMode = mode
+	e.geoNeed = need
+	return e.geoNotice, e.geoErr
+}
 func (e *fakeEngine) Restart(_ context.Context, cfg []byte) error {
 	e.restarts++
 	e.running = true
@@ -334,5 +346,51 @@ func TestNoStateStopsXray(t *testing.T) {
 	}
 	if e.stopped != 1 || !f.removed {
 		t.Fatalf("xray stopped %d times, report removed %v", e.stopped, f.removed)
+	}
+}
+
+// geoState is a state whose inbound JSON a geo test sets in full.
+func geoState(inbound string, accounts ...xrayconf.Account) *xrayconf.State {
+	return &xrayconf.State{Interface: xrayconf.Iface{
+		ID: 7, Name: "xr0", Port: 443,
+		Inbound:  json.RawMessage(inbound),
+		Accounts: accounts,
+	}}
+}
+
+// The geo files are ensured before the (re)start, the engine is told the rule
+// needs them and in which mode, and a notice is carried into the report.
+func TestGeoIsEnsuredBeforeRestart(t *testing.T) {
+	a, e, f := newAgent()
+	e.geoNotice = "geoip.dat is old"
+	f.set(t, geoState(`{"variant":"vless","transport":"tcp","security":"tls","tls":{"serverName":"a","cert":"c","key":"k"},"geo":{"mode":"auto"},"routing":{"rules":[{"outboundTag":"block","domain":["geosite:category-ads-all"]}]}}`, acct(1, "u1")))
+	if err := a.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if e.geoCalls != 1 || e.geoMode != "auto" || !e.geoNeed {
+		t.Fatalf("geo not ensured right: calls=%d mode=%q need=%v", e.geoCalls, e.geoMode, e.geoNeed)
+	}
+	if e.restarts != 1 {
+		t.Fatalf("want one restart after geo ok, got %d", e.restarts)
+	}
+	if f.report.Notice != "geoip.dat is old" {
+		t.Errorf("geo notice not surfaced: %q", f.report.Notice)
+	}
+}
+
+// A geo failure fails the pass and must NOT restart xray, so a config xray
+// would reject never takes down the running inbound.
+func TestGeoErrorPreventsRestart(t *testing.T) {
+	a, e, f := newAgent()
+	e.geoErr = errors.New("missing geoip.dat")
+	f.set(t, geoState(`{"variant":"vless","transport":"tcp","security":"tls","tls":{"serverName":"a","cert":"c","key":"k"},"routing":{"rules":[{"outboundTag":"block","ip":["geoip:ir"]}]}}`, acct(1, "u1")))
+	if err := a.Step(context.Background()); err == nil {
+		t.Fatal("a geo failure must fail the pass")
+	}
+	if e.restarts != 0 {
+		t.Errorf("xray must not be restarted when geo failed, got %d restarts", e.restarts)
+	}
+	if f.report == nil || f.report.State != xrayconf.StateFailed {
+		t.Errorf("report should be failed, got %+v", f.report)
 	}
 }

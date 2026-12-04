@@ -5,7 +5,9 @@ package xrayagent
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,11 +17,24 @@ import (
 
 // The engine's places on the machine.
 const (
-	xrayConfDir = "/usr/local/etc/wui-xray"
-	xrayConf    = xrayConfDir + "/config.json"
-	xrayUnit    = "/etc/systemd/system/wui-xray.service"
-	xrayService = "wui-xray.service"
-	apiServer   = "127.0.0.1:10085"
+	xrayConfDir  = "/usr/local/etc/wui-xray"
+	xrayConf     = xrayConfDir + "/config.json"
+	xrayUnit     = "/etc/systemd/system/wui-xray.service"
+	xrayService  = "wui-xray.service"
+	apiServer    = "127.0.0.1:10085"
+	xrayAssetDir = "/usr/local/share/wui-xray"
+)
+
+// Geo data: the files a geosite:/geoip: routing rule needs, and where auto mode
+// fetches them when the operator has not set a source of their own. The default
+// is the community rules set widely used in this region, which carries the
+// country and ad/malware categories operators reach for.
+const (
+	geoipFile      = "geoip.dat"
+	geositeFile    = "geosite.dat"
+	defaultGeoBase = "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/"
+	maxGeoBytes    = 100 << 20 // a .dat is a few MB; this is a sane ceiling
+	geoStaleAfter  = 7 * 24 * time.Hour
 )
 
 // linuxEngine runs the real xray. xray itself runs under systemd, not as a
@@ -79,11 +94,15 @@ func (e *linuxEngine) EnsureInstalled(ctx context.Context) error {
 	if err := os.MkdirAll(xrayConfDir, 0o750); err != nil {
 		return err
 	}
+	if err := os.MkdirAll(xrayAssetDir, 0o750); err != nil {
+		return err
+	}
 	unit := fmt.Sprintf(`[Unit]
 Description=W-UI xray engine
 After=network.target
 
 [Service]
+Environment=XRAY_LOCATION_ASSET=%s
 ExecStart=%s run -c %s
 Restart=on-failure
 RestartSec=2
@@ -91,7 +110,7 @@ LimitNOFILE=1048576
 
 [Install]
 WantedBy=multi-user.target
-`, e.bin, xrayConf)
+`, xrayAssetDir, e.bin, xrayConf)
 	if cur, err := os.ReadFile(xrayUnit); err != nil || string(cur) != unit {
 		if err := writeAtomicFile(xrayUnit, unit, 0o644); err != nil {
 			return fmt.Errorf("writing the xray unit: %w", err)
@@ -186,6 +205,111 @@ func (e *linuxEngine) OnlineIPs(ctx context.Context) (map[string][]string, error
 		}
 	}
 	return online, nil
+}
+
+// EnsureGeo makes geoip.dat and geosite.dat available to xray in the asset
+// directory the unit points at. See the Engine interface for the contract.
+//
+//   - manual (mode "" or "manual"): the operator provides the files. The engine
+//     only checks, and only when a rule needs geo data: a missing file is a
+//     refusal, so the caller leaves the running config in place rather than
+//     restart xray into one it would reject.
+//   - auto: each file missing or older than the staleness window is fetched. A
+//     fetch that fails is fatal only when the file is needed and still absent;
+//     otherwise the stale-or-absent file becomes a notice and the pass goes on.
+func (e *linuxEngine) EnsureGeo(ctx context.Context, mode, source string, need bool) (string, error) {
+	if err := os.MkdirAll(xrayAssetDir, 0o750); err != nil {
+		return "", err
+	}
+	files := []string{geoipFile, geositeFile}
+
+	if mode != "auto" {
+		if !need {
+			return "", nil
+		}
+		var missing []string
+		for _, f := range files {
+			if !fileThere(filepath.Join(xrayAssetDir, f)) {
+				missing = append(missing, f)
+			}
+		}
+		if len(missing) > 0 {
+			return "", fmt.Errorf("a geosite/geoip rule is set but %s is not in %s; place it there or set geo data to automatic",
+				strings.Join(missing, " and "), xrayAssetDir)
+		}
+		return "", nil
+	}
+
+	base := strings.TrimSpace(source)
+	if base == "" {
+		base = defaultGeoBase
+	}
+	if !strings.HasSuffix(base, "/") {
+		base += "/"
+	}
+	var notices []string
+	for _, f := range files {
+		dest := filepath.Join(xrayAssetDir, f)
+		if geoFresh(dest) {
+			continue
+		}
+		if err := e.downloadGeo(ctx, base+f, dest); err != nil {
+			if need && !fileThere(dest) {
+				return "", fmt.Errorf("fetching %s: %w", f, err)
+			}
+			notices = append(notices, fmt.Sprintf("could not update %s (%v)", f, err))
+		}
+	}
+	if len(notices) > 0 {
+		return strings.Join(notices, "; "), nil
+	}
+	return "", nil
+}
+
+// fileThere reports whether a path exists.
+func fileThere(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// geoFresh reports whether a geo file is present, non-empty, and newer than the
+// staleness window, so auto mode leaves a recent file alone.
+func geoFresh(path string) bool {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	return fi.Size() > 0 && time.Since(fi.ModTime()) < geoStaleAfter
+}
+
+// downloadGeo fetches one geo file to dest, atomically and bounded in both time
+// and size, so a slow or oversized response cannot hang or fill the disk.
+func (e *linuxEngine) downloadGeo(ctx context.Context, url, dest string) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s: %s", url, resp.Status)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxGeoBytes+1))
+	if err != nil {
+		return err
+	}
+	if len(body) == 0 {
+		return fmt.Errorf("the download was empty")
+	}
+	if len(body) > maxGeoBytes {
+		return fmt.Errorf("the file is larger than the %d-byte ceiling", maxGeoBytes)
+	}
+	return writeAtomicFile(dest, string(body), 0o644)
 }
 
 // writeAtomicFile writes through a temporary file renamed into place.

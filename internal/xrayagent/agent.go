@@ -43,6 +43,15 @@ const APIPort = 10085
 type Engine interface {
 	// EnsureInstalled installs xray if it is missing. Called once a run.
 	EnsureInstalled(ctx context.Context) error
+	// EnsureGeo makes the geoip.dat/geosite.dat files available to xray before a
+	// config that needs them is loaded. mode is "auto" (fetch and keep) or
+	// "manual"/"" (the operator provides them). need says whether a routing rule
+	// actually references geo data. It returns a notice the operator should see
+	// (empty when all is well) and an error only when the inbound must not be
+	// started -- a needed file is missing and could not be fetched -- so the
+	// running config is left untouched rather than restarted into one xray would
+	// reject.
+	EnsureGeo(ctx context.Context, mode, source string, need bool) (notice string, err error)
 	// Restart writes the config and (re)starts xray on it. Used for the first
 	// start and whenever the inbound itself changes; a device change does not
 	// restart.
@@ -90,6 +99,10 @@ type Agent struct {
 	applied map[uint]xrayconf.Account
 	// tag is the served inbound's tag, which `xray api` addresses.
 	tag string
+	// notice is something the operator should see about an inbound that is
+	// otherwise running -- geo files set to manual but missing, say -- carried
+	// into the report. Set when the inbound is (re)started.
+	notice string
 	// idle is whether the last pass found no inbound and took xray down.
 	idle bool
 }
@@ -157,6 +170,17 @@ func (a *Agent) apply(ctx context.Context, want *xrayconf.State) error {
 		if err != nil {
 			return err
 		}
+		// The geo files must be in place before xray loads a config that names
+		// them, or it refuses the config and the inbound (and everyone on it)
+		// drops. EnsureGeo fetches or checks them first; its error here means the
+		// running config is left as it was rather than restarted into a broken
+		// one.
+		mode, source := xraygen.GeoPolicy(want)
+		notice, err := a.sys.EnsureGeo(ctx, mode, source, xraygen.NeedsGeo(want))
+		if err != nil {
+			return fmt.Errorf("preparing geo data: %w", err)
+		}
+		a.notice = notice
 		if err := a.sys.Restart(ctx, cfg); err != nil {
 			return fmt.Errorf("starting xray: %w", err)
 		}
@@ -358,6 +382,7 @@ func (a *Agent) teardown(ctx context.Context) {
 	}
 	a.appliedInbound = ""
 	a.applied = nil
+	a.notice = ""
 	_ = a.files.RemoveReport()
 }
 
@@ -374,6 +399,7 @@ func (a *Agent) report(stateName, errMsg string, accounts []xrayconf.ReportAccou
 		At:       a.now().Unix(),
 		State:    stateName,
 		Error:    errMsg,
+		Notice:   a.notice,
 		Applied:  a.appliedInbound,
 		Accounts: accounts,
 	}

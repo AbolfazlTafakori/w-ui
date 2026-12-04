@@ -185,6 +185,24 @@ func (p XrayParams) ValidateShape() error {
 	if err := p.Routing.validate(); err != nil {
 		return err
 	}
+	if err := p.Geo.validate(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// validate checks the geo-data policy: the mode is one of the two known ones,
+// and an auto source, if given, is an http(s) URL. A zero XrayGeo (manual, no
+// source) passes.
+func (g XrayGeo) validate() error {
+	if g.Mode != "" && g.Mode != XrayGeoAuto && g.Mode != XrayGeoManual {
+		return fmt.Errorf("xray: unknown geo mode %q", g.Mode)
+	}
+	if s := strings.TrimSpace(g.Source); s != "" {
+		if !strings.HasPrefix(s, "http://") && !strings.HasPrefix(s, "https://") {
+			return fmt.Errorf("xray: geo source must be an http or https URL")
+		}
+	}
 	return nil
 }
 

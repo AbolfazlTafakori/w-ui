@@ -194,6 +194,7 @@ XrayParams
 	reality model.XrayReality omitzero
 	vlessEnc model.XrayVlessEnc omitzero
 	routing model.XrayRouting omitzero
+	geo model.XrayGeo omitzero
 XrayTLS
 	serverName string omitempty
 	usePanelCert bool
@@ -240,6 +241,9 @@ XrayDNS
 	servers []string omitempty
 	hosts map[string]string omitempty
 	queryStrategy string omitempty
+XrayGeo
+	mode string omitempty
+	source string omitempty
 Client
 	id uint
 	name string

@@ -50,6 +50,13 @@ type inbound struct {
 	Reality      inboundReal  `json:"reality"`
 	VlessEnc     inboundVEnc  `json:"vlessEnc"`
 	Routing      inboundRoute `json:"routing"`
+	Geo          inboundGeo   `json:"geo"`
+}
+
+// inboundGeo mirrors model.XrayGeo's JSON shape.
+type inboundGeo struct {
+	Mode   string `json:"mode"`
+	Source string `json:"source"`
 }
 
 // inboundRoute mirrors model.XrayRouting's JSON shape, so this package reads the
@@ -296,6 +303,56 @@ func dnsBlock(d routeDNS) map[string]any {
 		dns["queryStrategy"] = d.QueryStrategy
 	}
 	return dns
+}
+
+// parseInbound reads the panel's XrayParams out of a state, or an empty inbound
+// when the state carries none.
+func parseInbound(state *xrayconf.State) (inbound, error) {
+	var in inbound
+	if state == nil {
+		return in, fmt.Errorf("xraygen: no state")
+	}
+	if len(state.Interface.Inbound) > 0 {
+		if err := json.Unmarshal(state.Interface.Inbound, &in); err != nil {
+			return in, fmt.Errorf("xraygen: inbound is not readable: %w", err)
+		}
+	}
+	return in, nil
+}
+
+// NeedsGeo reports whether the inbound's routing references a geoip.dat or
+// geosite.dat entry, so the agent fetches or checks for those files only when a
+// rule actually needs them. A malformed state needs nothing.
+func NeedsGeo(state *xrayconf.State) bool {
+	in, err := parseInbound(state)
+	if err != nil {
+		return false
+	}
+	for _, r := range in.Routing.Rules {
+		for _, d := range r.Domain {
+			if strings.HasPrefix(d, "geosite:") {
+				return true
+			}
+		}
+		for _, lists := range [][]string{r.IP, r.Source} {
+			for _, v := range lists {
+				if strings.HasPrefix(v, "geoip:") {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// GeoPolicy is how this inbound's geo-data is provided: the mode ("auto" or
+// "manual"/empty) and the auto source, if the operator set one.
+func GeoPolicy(state *xrayconf.State) (mode, source string) {
+	in, err := parseInbound(state)
+	if err != nil {
+		return "", ""
+	}
+	return in.Geo.Mode, in.Geo.Source
 }
 
 // AddUserDoc is the document `xray api adu` reads a user out of: the served
