@@ -193,6 +193,7 @@ XrayParams
 	tls model.XrayTLS omitzero
 	reality model.XrayReality omitzero
 	vlessEnc model.XrayVlessEnc omitzero
+	routingMode string omitempty
 	routing model.XrayRouting omitzero
 	geo model.XrayGeo omitzero
 XrayTLS
@@ -237,6 +238,8 @@ XrayRoutingRule
 	sourcePort string omitempty
 	network string omitempty
 	protocol []string omitempty
+	user []string omitempty
+	inboundTag []string omitempty
 XrayDNS
 	servers []string omitempty
 	hosts map[string]string omitempty

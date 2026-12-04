@@ -554,12 +554,25 @@ type XrayParams struct {
 	// itself, instead of (or beside) a transport security. VLESS only.
 	VlessEnc XrayVlessEnc `json:"vlessEnc,omitzero"`
 
-	// Routing is the operator's traffic policy on this inbound: extra outbounds,
-	// the rules that pick between them, and an optional DNS block. Empty -- the
-	// default, and every inbound made before this field existed -- leaves the
-	// generated config exactly as it was: one "direct" outbound and no routing
-	// but xray's own api rule. Carried in the same opaque XrayParams JSON the
-	// agent already reads, so it needs no new file-contract version.
+	// RoutingMode is where this inbound's traffic policy comes from:
+	//   - "" (the default, and every inbound made before this field): the
+	//     inbound's own Routing below, which is empty unless set -- so an
+	//     untouched inbound is routed exactly as it was.
+	//   - "global": the panel's own routing, projected from the Outbound,
+	//     RoutingRule and DNS the operator manages on the Routing page, so the
+	//     native inbound honours the same policy as the rest of the panel. The
+	//     Routing below is ignored.
+	//   - "custom": the inbound's own Routing below, the same as "" but chosen
+	//     deliberately, so the form can offer it apart from "global".
+	// New inbounds default to "global" in the form; the empty value is kept only
+	// so a stored inbound that predates this is read without surprise.
+	RoutingMode string `json:"routingMode,omitempty"`
+
+	// Routing is this inbound's own traffic policy, used when RoutingMode is ""
+	// or "custom": extra outbounds, the rules that pick between them, and an
+	// optional DNS block. Empty leaves the generated config as it was -- one
+	// "direct" outbound and no routing but xray's own api rule. Carried in the
+	// same opaque XrayParams JSON the agent already reads.
 	Routing XrayRouting `json:"routing,omitzero"`
 
 	// Geo is how the server's geoip.dat and geosite.dat -- the files a
@@ -589,6 +602,13 @@ type XrayGeo struct {
 const (
 	XrayGeoAuto   = "auto"
 	XrayGeoManual = "manual"
+)
+
+// The RoutingMode values; empty is read as the inbound's own routing, the same
+// as XrayRoutingCustom.
+const (
+	XrayRoutingGlobal = "global"
+	XrayRoutingCustom = "custom"
 )
 
 // XrayRouting is the operator-level traffic policy for a native xray inbound.
@@ -648,6 +668,15 @@ type XrayRoutingRule struct {
 	// Protocol matches sniffed traffic: "http", "tls", "quic", "bittorrent".
 	// Requires the inbound's Sniffing to be on to match anything.
 	Protocol []string `json:"protocol,omitempty"`
+	// User matches by a device's xray email ("acct-<id>@wui"). It is how the
+	// panel's per-customer routing is expressed when the global policy is
+	// projected onto a native inbound; a hand-written custom rule rarely sets it.
+	User []string `json:"user,omitempty"`
+	// InboundTag restricts the rule to traffic that arrived on the named
+	// inbound(s) ("inbound-<id>"). Set when the global policy scopes a rule to
+	// particular tunnels; on a config whose served inbound is not named, such a
+	// rule simply never matches, which is harmless.
+	InboundTag []string `json:"inboundTag,omitempty"`
 }
 
 // XrayDNS is a native inbound's DNS block. Empty leaves xray's default

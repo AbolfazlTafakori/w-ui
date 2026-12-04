@@ -169,6 +169,9 @@ func run() error {
 	tuning := egress.NewTuning()
 	outbounds := egress.NewOutbounds(db, tuning, log)
 	routes := egress.NewRouting(db, tuning, log)
+	// A native xray inbound on "global" routing follows the panel's own policy,
+	// projected into xray's terms by the routing service.
+	xraydriver.SetGlobalRouting(routes.XrayPolicy)
 	// One of each for the whole process: the API, the bot, the reports and
 	// the node syncer all read and change the same customers and tunnels,
 	// through the same live counts.

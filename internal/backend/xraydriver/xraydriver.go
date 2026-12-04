@@ -45,13 +45,23 @@ var (
 	_ backend.Destroyer   = (*Driver)(nil)
 )
 
-// Register makes the driver available to the backend registry. It is not
-// called yet: the native xray protocol is not in Protocol.Valid() until the
-// engine can serve it, and this is wired in at the same time.
+// Register makes the driver available to the backend registry.
 func Register() {
 	backend.Register(model.ProtocolXrayNative, func() backend.Backend { return New() })
 	backend.RegisterRemover(model.ProtocolXrayNative, Remove)
 }
+
+// globalRouting projects the panel's own routing into the shape a native
+// inbound set to RoutingMode "global" is generated from. It is set once at
+// start by SetGlobalRouting; nil (as in tests, or before it is wired) means an
+// inbound asking for global routing is simply given none, never an error.
+var globalRouting func(ctx context.Context) (model.XrayRouting, error)
+
+// SetGlobalRouting wires the panel's routing projector, so a native inbound on
+// RoutingMode "global" follows the same policy as the rest of the panel. Called
+// once at start, after the routing service exists; one panel, one projector,
+// so it is shared by every driver the registry builds.
+func SetGlobalRouting(f func(ctx context.Context) (model.XrayRouting, error)) { globalRouting = f }
 
 // Driver is one native xray inbound. A server may carry several.
 type Driver struct {
@@ -93,7 +103,7 @@ func (d *Driver) Open(ctx context.Context, iface *model.Interface) error {
 	if prev, err := readState(paths); err == nil && prev.Interface.ID == iface.ID {
 		kept = prev.Interface.Accounts
 	}
-	if _, err := d.write(iface, kept); err != nil {
+	if _, err := d.write(ctx, iface, kept); err != nil {
 		return err
 	}
 	if starts {
@@ -102,9 +112,11 @@ func (d *Driver) Open(ctx context.Context, iface *model.Interface) error {
 	return d.agentError(true)
 }
 
-// state builds what the agent is told.
-func state(iface *model.Interface, accounts []xrayconf.Account) (*xrayconf.State, error) {
-	inbound, err := json.Marshal(iface.Xray.V)
+// state builds what the agent is told. params is the inbound as it should be
+// served -- iface.Xray.V, with the panel's own routing overlaid when the
+// inbound follows it.
+func state(iface *model.Interface, params model.XrayParams, accounts []xrayconf.Account) (*xrayconf.State, error) {
+	inbound, err := json.Marshal(params)
 	if err != nil {
 		return nil, fmt.Errorf("xraydriver: encode inbound: %w", err)
 	}
@@ -122,11 +134,11 @@ func state(iface *model.Interface, accounts []xrayconf.Account) (*xrayconf.State
 
 // write puts the state on disk if it differs, and returns the accounts it
 // carried before.
-func (d *Driver) write(iface *model.Interface, accounts []xrayconf.Account) ([]xrayconf.Account, error) {
+func (d *Driver) write(ctx context.Context, iface *model.Interface, accounts []xrayconf.Account) ([]xrayconf.Account, error) {
 	d.mu.Lock()
 	paths := d.paths
 	d.mu.Unlock()
-	st, err := state(iface, accounts)
+	st, err := state(iface, d.effectiveParams(ctx, iface), accounts)
 	if err != nil {
 		return nil, err
 	}
@@ -156,10 +168,28 @@ func (d *Driver) write(iface *model.Interface, accounts []xrayconf.Account) ([]x
 
 // emailFor is a device's stable stats key in xray, derived from its account
 // id so it never collides and never has to be stored. It is not an address.
-func emailFor(accountID uint) string { return fmt.Sprintf("acct-%d@wui", accountID) }
+func emailFor(accountID uint) string { return model.XrayEmail(accountID) }
+
+// effectiveParams is the inbound to serve: the stored XrayParams, with the
+// panel's own routing overlaid when the inbound follows it ("global"). The
+// stored interface is never mutated -- the overlay is on a copy -- so a value
+// read from the panel's routing never leaks back into the database row. A
+// projector error leaves the inbound's own routing in place rather than
+// dropping the whole inbound.
+func (d *Driver) effectiveParams(ctx context.Context, iface *model.Interface) model.XrayParams {
+	p := iface.Xray.V
+	if p.RoutingMode == model.XrayRoutingGlobal && globalRouting != nil {
+		if rt, err := globalRouting(ctx); err != nil {
+			d.log.Warn("could not read the panel's routing for native xray; this inbound keeps its own", "interface", iface.Name, "error", err)
+		} else {
+			p.Routing = rt
+		}
+	}
+	return p
+}
 
 // Sync describes exactly the given accounts to the agent.
-func (d *Driver) Sync(_ context.Context, desired []backend.DesiredAccount) (backend.SyncReport, error) {
+func (d *Driver) Sync(ctx context.Context, desired []backend.DesiredAccount) (backend.SyncReport, error) {
 	d.mu.Lock()
 	iface := d.iface
 	d.mu.Unlock()
@@ -185,7 +215,7 @@ func (d *Driver) Sync(_ context.Context, desired []backend.DesiredAccount) (back
 		want = append(want, xrayconf.Account{ID: a.ID, Secret: a.Secret, Email: email, Flow: flow})
 	}
 	sort.Slice(want, func(i, j int) bool { return want[i].ID < want[j].ID })
-	before, err := d.write(iface, want)
+	before, err := d.write(ctx, iface, want)
 	if err != nil {
 		return backend.SyncReport{}, err
 	}

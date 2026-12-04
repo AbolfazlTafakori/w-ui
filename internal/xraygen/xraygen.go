@@ -84,6 +84,8 @@ type routeRule struct {
 	SourcePort  string   `json:"sourcePort"`
 	Network     string   `json:"network"`
 	Protocol    []string `json:"protocol"`
+	User        []string `json:"user"`
+	InboundTag  []string `json:"inboundTag"`
 }
 
 type routeDNS struct {
@@ -278,6 +280,12 @@ func fieldRule(r routeRule) map[string]any {
 	}
 	if len(r.Protocol) > 0 {
 		rule["protocol"] = r.Protocol
+	}
+	if len(r.User) > 0 {
+		rule["user"] = r.User
+	}
+	if len(r.InboundTag) > 0 {
+		rule["inboundTag"] = r.InboundTag
 	}
 	return rule
 }

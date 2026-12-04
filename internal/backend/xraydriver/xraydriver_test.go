@@ -2,6 +2,8 @@ package xraydriver
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -12,6 +14,9 @@ import (
 	"github.com/abolfazl/w-ui/internal/database/model"
 	"github.com/abolfazl/w-ui/internal/xrayconf"
 )
+
+// errTest is a stand-in projector failure.
+var errTest = errors.New("test: projector unavailable")
 
 func inbound() *model.Interface {
 	return &model.Interface{
@@ -181,5 +186,83 @@ func TestHealthFollowsTheReport(t *testing.T) {
 func TestAnUnopenedDriverIsNotHealthy(t *testing.T) {
 	if err := New().Health(context.Background()); err != backend.ErrNotOpen {
 		t.Fatalf("want ErrNotOpen, got %v", err)
+	}
+}
+
+// readInboundParams decodes the XrayParams the driver wrote into the state.
+func readInboundParams(t *testing.T, d *Driver) model.XrayParams {
+	t.Helper()
+	st, err := readState(d.paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p model.XrayParams
+	if err := json.Unmarshal(st.Interface.Inbound, &p); err != nil {
+		t.Fatalf("inbound not readable: %v", err)
+	}
+	return p
+}
+
+// On "global" the panel's routing is overlaid, and never leaks back into the
+// stored interface (the overlay is on a copy).
+func TestGlobalRoutingOverlaid(t *testing.T) {
+	prev := globalRouting
+	t.Cleanup(func() { globalRouting = prev })
+
+	d := opened(t)
+	d.iface.Xray.V.RoutingMode = model.XrayRoutingGlobal
+	globalRouting = func(context.Context) (model.XrayRouting, error) {
+		return model.XrayRouting{Rules: []model.XrayRoutingRule{{OutboundTag: "block", Domain: []string{"ads.example"}}}}, nil
+	}
+	if _, err := d.Sync(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	p := readInboundParams(t, d)
+	if len(p.Routing.Rules) != 1 || p.Routing.Rules[0].OutboundTag != "block" {
+		t.Fatalf("global routing not overlaid: %+v", p.Routing)
+	}
+	if len(d.iface.Xray.V.Routing.Rules) != 0 {
+		t.Error("the overlay leaked into the stored interface")
+	}
+}
+
+// A projector error leaves the inbound's own routing in place rather than
+// dropping it (or the inbound).
+func TestGlobalRoutingErrorKeepsOwn(t *testing.T) {
+	prev := globalRouting
+	t.Cleanup(func() { globalRouting = prev })
+
+	d := opened(t)
+	d.iface.Xray.V.RoutingMode = model.XrayRoutingGlobal
+	d.iface.Xray.V.Routing = model.XrayRouting{Rules: []model.XrayRoutingRule{{OutboundTag: "direct", Domain: []string{"keep.me"}}}}
+	globalRouting = func(context.Context) (model.XrayRouting, error) {
+		return model.XrayRouting{}, errTest
+	}
+	if _, err := d.Sync(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	p := readInboundParams(t, d)
+	if len(p.Routing.Rules) != 1 || p.Routing.Rules[0].Domain[0] != "keep.me" {
+		t.Fatalf("on projector error the inbound should keep its own routing: %+v", p.Routing)
+	}
+}
+
+// "custom" uses the inbound's own routing even when a global projector is set.
+func TestCustomModeIgnoresGlobal(t *testing.T) {
+	prev := globalRouting
+	t.Cleanup(func() { globalRouting = prev })
+
+	globalRouting = func(context.Context) (model.XrayRouting, error) {
+		return model.XrayRouting{Rules: []model.XrayRoutingRule{{OutboundTag: "block"}}}, nil
+	}
+	d := opened(t)
+	d.iface.Xray.V.RoutingMode = model.XrayRoutingCustom
+	d.iface.Xray.V.Routing = model.XrayRouting{Rules: []model.XrayRoutingRule{{OutboundTag: "direct", Domain: []string{"mine.only"}}}}
+	if _, err := d.Sync(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	p := readInboundParams(t, d)
+	if len(p.Routing.Rules) != 1 || p.Routing.Rules[0].Domain[0] != "mine.only" {
+		t.Fatalf("custom mode must use the inbound's own routing: %+v", p.Routing)
 	}
 }

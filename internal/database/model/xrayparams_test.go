@@ -196,3 +196,18 @@ func TestGeoValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestRoutingModeValidation(t *testing.T) {
+	for _, m := range []string{"", "global", "custom"} {
+		p := baseTLSParams()
+		p.RoutingMode = m
+		if err := p.ValidateShape(); err != nil {
+			t.Errorf("mode %q should be valid: %v", m, err)
+		}
+	}
+	p := baseTLSParams()
+	p.RoutingMode = "sideways"
+	if err := p.ValidateShape(); err == nil {
+		t.Error("an unknown routing mode must be refused")
+	}
+}

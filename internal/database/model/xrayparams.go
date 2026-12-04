@@ -44,6 +44,13 @@ var (
 	xrayReservedTags = []string{"api", "direct", "block"}
 )
 
+// XrayEmail is a device's stable stats and routing key in xray, derived from
+// its account id. It is what the agent reads usage against and what a routing
+// rule's "user" selector names; it is not a real address. Kept here so the
+// driver that writes it and the routing projector that references it cannot
+// drift apart.
+func XrayEmail(accountID uint) string { return fmt.Sprintf("acct-%d@wui", accountID) }
+
 // XrayFingerprints is the uTLS fingerprints a native inbound offers.
 func XrayFingerprints() []string { return append([]string(nil), xrayFingerprints...) }
 
@@ -182,6 +189,12 @@ func (p XrayParams) ValidateShape() error {
 			return fmt.Errorf("xray: unknown alpn %q", a)
 		}
 	}
+	if p.RoutingMode != "" && p.RoutingMode != XrayRoutingGlobal && p.RoutingMode != XrayRoutingCustom {
+		return fmt.Errorf("xray: unknown routing mode %q", p.RoutingMode)
+	}
+	// The inbound's own routing is validated whenever it is carried; under
+	// "global" it is ignored at generation but still kept, so a round-trip
+	// through the form does not have to discard it.
 	if err := p.Routing.validate(); err != nil {
 		return err
 	}
