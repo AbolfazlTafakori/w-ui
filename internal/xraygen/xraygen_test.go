@@ -332,3 +332,138 @@ func TestUnservedVariantIsRefused(t *testing.T) {
 		t.Fatal("an unknown variant should be refused")
 	}
 }
+
+// outboundTags returns the tag of every outbound in the generated config, in
+// order, so a test can assert what was added and that "direct" stays first.
+func outboundTags(t *testing.T, cfg map[string]any) []string {
+	t.Helper()
+	obs, _ := cfg["outbounds"].([]any)
+	tags := make([]string, 0, len(obs))
+	for _, raw := range obs {
+		ob, _ := raw.(map[string]any)
+		tags = append(tags, ob["tag"].(string))
+	}
+	return tags
+}
+
+// routingRules returns the generated routing rules in order.
+func routingRules(t *testing.T, cfg map[string]any) []map[string]any {
+	t.Helper()
+	routing, _ := cfg["routing"].(map[string]any)
+	raws, _ := routing["rules"].([]any)
+	out := make([]map[string]any, 0, len(raws))
+	for _, raw := range raws {
+		r, _ := raw.(map[string]any)
+		out = append(out, r)
+	}
+	return out
+}
+
+// With no routing policy the config is exactly the base: the lone "direct"
+// outbound, the lone api rule, and no dns or domainStrategy. This guards the
+// byte-for-byte upgrade of every inbound made before routing existed.
+func TestRoutingAbsentLeavesBaseConfig(t *testing.T) {
+	body, err := Config(stateWith(`{"variant":"vless","transport":"tcp","security":"tls","tls":{"serverName":"a","cert":"c","key":"k"}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := parse(t, body)
+	if tags := outboundTags(t, cfg); len(tags) != 1 || tags[0] != "direct" {
+		t.Fatalf("outbounds should be just [direct], got %v", tags)
+	}
+	rules := routingRules(t, cfg)
+	if len(rules) != 1 || rules[0]["outboundTag"] != APITag {
+		t.Fatalf("routing should be just the api rule, got %v", rules)
+	}
+	if _, ok := cfg["dns"]; ok {
+		t.Error("a config with no dns policy should carry no dns block")
+	}
+	if _, ok := cfg["routing"].(map[string]any)["domainStrategy"]; ok {
+		t.Error("no domainStrategy should be written when none is set")
+	}
+}
+
+// A full routing policy is folded in: operator outbounds follow "direct", a
+// "block" blackhole is added once however many rules name it, the api rule
+// stays first with the operator rules after it, and dns and domainStrategy land.
+func TestRoutingPolicyIsFoldedIn(t *testing.T) {
+	inbound := `{
+		"variant":"vless","transport":"tcp","security":"tls","sniffing":true,
+		"tls":{"serverName":"a","cert":"c","key":"k"},
+		"routing":{
+			"domainStrategy":"IPIfNonMatch",
+			"outbounds":[{"tag":"warp","protocol":"wireguard","settings":{"secretKey":"x"}}],
+			"rules":[
+				{"outboundTag":"block","domain":["geosite:category-ads-all"]},
+				{"outboundTag":"block","ip":["geoip:private"]},
+				{"outboundTag":"warp","domain":["geosite:openai"]},
+				{"outboundTag":"direct","protocol":["bittorrent"]}
+			],
+			"dns":{"servers":["1.1.1.1","https://dns.google/dns-query"],"queryStrategy":"UseIPv4"}
+		}
+	}`
+	body, err := Config(stateWith(inbound), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := parse(t, body)
+
+	// direct first, then the single operator outbound, then one block only.
+	if tags := outboundTags(t, cfg); len(tags) != 3 || tags[0] != "direct" || tags[1] != "warp" || tags[2] != "block" {
+		t.Fatalf("outbounds wrong: %v", tags)
+	}
+	// warp carries its settings through.
+	obs, _ := cfg["outbounds"].([]any)
+	warp := obs[1].(map[string]any)
+	if _, ok := warp["settings"].(map[string]any); !ok {
+		t.Errorf("warp outbound lost its settings: %v", warp)
+	}
+
+	rules := routingRules(t, cfg)
+	if len(rules) != 5 {
+		t.Fatalf("want api rule + 4 operator rules, got %d: %v", len(rules), rules)
+	}
+	if rules[0]["outboundTag"] != APITag {
+		t.Errorf("api rule must stay first, got %v", rules[0])
+	}
+	if rules[1]["outboundTag"] != "block" || rules[3]["outboundTag"] != "warp" {
+		t.Errorf("operator rules in wrong order: %v", rules)
+	}
+	// Every field rule is typed "field".
+	for i, r := range rules {
+		if r["type"] != "field" {
+			t.Errorf("rule %d not a field rule: %v", i, r)
+		}
+	}
+	if cfg["routing"].(map[string]any)["domainStrategy"] != "IPIfNonMatch" {
+		t.Error("domainStrategy not carried")
+	}
+	dns, ok := cfg["dns"].(map[string]any)
+	if !ok {
+		t.Fatal("dns block missing")
+	}
+	if servers, _ := dns["servers"].([]any); len(servers) != 2 {
+		t.Errorf("dns servers wrong: %v", dns["servers"])
+	}
+	if dns["queryStrategy"] != "UseIPv4" {
+		t.Errorf("dns queryStrategy wrong: %v", dns["queryStrategy"])
+	}
+}
+
+// A single rule naming "block" still adds exactly one blackhole.
+func TestRoutingBlockAddedOnce(t *testing.T) {
+	body, err := Config(stateWith(`{"variant":"vless","transport":"tcp","security":"tls","tls":{"serverName":"a","cert":"c","key":"k"},"routing":{"rules":[{"outboundTag":"block","ip":["geoip:ir"]}]}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := parse(t, body)
+	n := 0
+	for _, tag := range outboundTags(t, cfg) {
+		if tag == "block" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("want exactly one block outbound, got %d", n)
+	}
+}

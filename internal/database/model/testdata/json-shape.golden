@@ -193,6 +193,7 @@ XrayParams
 	tls model.XrayTLS omitzero
 	reality model.XrayReality omitzero
 	vlessEnc model.XrayVlessEnc omitzero
+	routing model.XrayRouting omitzero
 XrayTLS
 	serverName string omitempty
 	usePanelCert bool
@@ -216,6 +217,29 @@ XrayVlessEnc
 	on bool omitempty
 	privateKey string omitempty
 	publicKey string omitempty
+XrayRouting
+	domainStrategy string omitempty
+	outbounds []model.XrayOutbound omitempty
+	rules []model.XrayRoutingRule omitempty
+	dns model.XrayDNS omitzero
+XrayOutbound
+	tag string
+	protocol string
+	settings jsontext.Value omitempty
+	streamSettings jsontext.Value omitempty
+XrayRoutingRule
+	outboundTag string
+	domain []string omitempty
+	ip []string omitempty
+	source []string omitempty
+	port string omitempty
+	sourcePort string omitempty
+	network string omitempty
+	protocol []string omitempty
+XrayDNS
+	servers []string omitempty
+	hosts map[string]string omitempty
+	queryStrategy string omitempty
 Client
 	id uint
 	name string

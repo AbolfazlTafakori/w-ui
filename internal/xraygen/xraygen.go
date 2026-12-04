@@ -32,23 +32,57 @@ const (
 // inbound mirrors model.XrayParams' JSON shape, so this package need not import
 // the model (and its gorm) to read what the panel wrote.
 type inbound struct {
-	Variant      string      `json:"variant"`
-	Transport    string      `json:"transport"`
-	Security     string      `json:"security"`
-	Flow         string      `json:"flow"`
-	FallbackDest string      `json:"fallbackDest"`
-	Path         string      `json:"path"`
-	Host         string      `json:"host"`
-	ServiceName  string      `json:"serviceName"`
-	HeaderType   string      `json:"headerType"`
-	Seed         string      `json:"seed"`
-	XHTTPMode    string      `json:"xhttpMode"`
-	Method       string      `json:"method"`
-	SSPassword   string      `json:"ssPassword"`
-	Sniffing     bool        `json:"sniffing"`
-	TLS          inboundTLS  `json:"tls"`
-	Reality      inboundReal `json:"reality"`
-	VlessEnc     inboundVEnc `json:"vlessEnc"`
+	Variant      string       `json:"variant"`
+	Transport    string       `json:"transport"`
+	Security     string       `json:"security"`
+	Flow         string       `json:"flow"`
+	FallbackDest string       `json:"fallbackDest"`
+	Path         string       `json:"path"`
+	Host         string       `json:"host"`
+	ServiceName  string       `json:"serviceName"`
+	HeaderType   string       `json:"headerType"`
+	Seed         string       `json:"seed"`
+	XHTTPMode    string       `json:"xhttpMode"`
+	Method       string       `json:"method"`
+	SSPassword   string       `json:"ssPassword"`
+	Sniffing     bool         `json:"sniffing"`
+	TLS          inboundTLS   `json:"tls"`
+	Reality      inboundReal  `json:"reality"`
+	VlessEnc     inboundVEnc  `json:"vlessEnc"`
+	Routing      inboundRoute `json:"routing"`
+}
+
+// inboundRoute mirrors model.XrayRouting's JSON shape, so this package reads the
+// operator's traffic policy without importing the model.
+type inboundRoute struct {
+	DomainStrategy string          `json:"domainStrategy"`
+	Outbounds      []routeOutbound `json:"outbounds"`
+	Rules          []routeRule     `json:"rules"`
+	DNS            routeDNS        `json:"dns"`
+}
+
+type routeOutbound struct {
+	Tag      string          `json:"tag"`
+	Protocol string          `json:"protocol"`
+	Settings json.RawMessage `json:"settings"`
+	Stream   json.RawMessage `json:"streamSettings"`
+}
+
+type routeRule struct {
+	OutboundTag string   `json:"outboundTag"`
+	Domain      []string `json:"domain"`
+	IP          []string `json:"ip"`
+	Source      []string `json:"source"`
+	Port        string   `json:"port"`
+	SourcePort  string   `json:"sourcePort"`
+	Network     string   `json:"network"`
+	Protocol    []string `json:"protocol"`
+}
+
+type routeDNS struct {
+	Servers       []string          `json:"servers"`
+	Hosts         map[string]string `json:"hosts"`
+	QueryStrategy string            `json:"queryStrategy"`
 }
 
 type inboundVEnc struct {
@@ -157,7 +191,111 @@ func Config(state *xrayconf.State, apiPort int) ([]byte, error) {
 			}},
 		},
 	}
+	applyRouting(cfg, in.Routing)
 	return json.Marshal(cfg)
+}
+
+// applyRouting folds the operator's traffic policy into the base config. It
+// mutates cfg only when the policy carries something, so an inbound with no
+// routing yields exactly the base config this package has always produced:
+// one "direct" outbound and the lone api rule.
+//
+//   - Each operator outbound is appended after "direct"; a "block" blackhole is
+//     added once, the first time a rule points at it.
+//   - Each rule is appended AFTER the api rule, never before, so the control
+//     inbound is always reachable. The api rule keeps first-match priority.
+//   - domainStrategy and a dns block are set only when given.
+func applyRouting(cfg map[string]any, r inboundRoute) {
+	outbounds := cfg["outbounds"].([]any)
+	routing := cfg["routing"].(map[string]any)
+	rules := routing["rules"].([]any)
+
+	hasBlock := false
+	ensureBlock := func() {
+		if !hasBlock {
+			outbounds = append(outbounds, map[string]any{"protocol": "blackhole", "tag": "block"})
+			hasBlock = true
+		}
+	}
+
+	for _, o := range r.Outbounds {
+		ob := map[string]any{"protocol": o.Protocol, "tag": o.Tag}
+		if len(o.Settings) > 0 {
+			ob["settings"] = json.RawMessage(o.Settings)
+		}
+		if len(o.Stream) > 0 {
+			ob["streamSettings"] = json.RawMessage(o.Stream)
+		}
+		outbounds = append(outbounds, ob)
+	}
+
+	for _, rule := range r.Rules {
+		if rule.OutboundTag == "block" {
+			ensureBlock()
+		}
+		rules = append(rules, fieldRule(rule))
+	}
+
+	if r.DomainStrategy != "" {
+		routing["domainStrategy"] = r.DomainStrategy
+	}
+	cfg["outbounds"] = outbounds
+	routing["rules"] = rules
+
+	if dns := dnsBlock(r.DNS); dns != nil {
+		cfg["dns"] = dns
+	}
+}
+
+// fieldRule turns one operator rule into an xray field routing rule, carrying
+// only the selectors that are set so a rule says no more than it means.
+func fieldRule(r routeRule) map[string]any {
+	rule := map[string]any{"type": "field", "outboundTag": r.OutboundTag}
+	if len(r.Domain) > 0 {
+		rule["domain"] = r.Domain
+	}
+	if len(r.IP) > 0 {
+		rule["ip"] = r.IP
+	}
+	if len(r.Source) > 0 {
+		rule["source"] = r.Source
+	}
+	if r.Port != "" {
+		rule["port"] = r.Port
+	}
+	if r.SourcePort != "" {
+		rule["sourcePort"] = r.SourcePort
+	}
+	if r.Network != "" {
+		rule["network"] = r.Network
+	}
+	if len(r.Protocol) > 0 {
+		rule["protocol"] = r.Protocol
+	}
+	return rule
+}
+
+// dnsBlock builds the dns object, or nil when nothing is set so no empty dns
+// block is written.
+func dnsBlock(d routeDNS) map[string]any {
+	if len(d.Servers) == 0 && len(d.Hosts) == 0 && d.QueryStrategy == "" {
+		return nil
+	}
+	dns := map[string]any{}
+	if len(d.Servers) > 0 {
+		servers := make([]any, len(d.Servers))
+		for i, s := range d.Servers {
+			servers[i] = s
+		}
+		dns["servers"] = servers
+	}
+	if len(d.Hosts) > 0 {
+		dns["hosts"] = d.Hosts
+	}
+	if d.QueryStrategy != "" {
+		dns["queryStrategy"] = d.QueryStrategy
+	}
+	return dns
 }
 
 // AddUserDoc is the document `xray api adu` reads a user out of: the served

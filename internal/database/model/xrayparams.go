@@ -1,6 +1,7 @@
 package model
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -29,6 +30,18 @@ var (
 	xrayFingerprints = []string{"chrome", "firefox", "safari", "ios", "android", "edge", "360", "qq", "random", "randomized"}
 	// The protocols a TLS inbound may offer.
 	xrayALPNs = []string{"h2", "http/1.1", "h3"}
+
+	// Routing. The domain-resolution strategies xray routing takes, the DNS
+	// query strategies, the networks a rule may name, the sniffed protocols a
+	// rule may match, and the outbound protocols the panel lets an operator add.
+	xrayDomainStrategies = []string{"AsIs", "IPIfNonMatch", "IPOnDemand"}
+	xrayQueryStrategies  = []string{"UseIP", "UseIPv4", "UseIPv6"}
+	xrayRuleNetworks     = []string{"tcp", "udp", "tcp,udp"}
+	xrayRuleProtocols    = []string{"http", "tls", "quic", "bittorrent"}
+	xrayOutboundProtos   = []string{"freedom", "blackhole", "dns", "vless", "vmess", "trojan", "shadowsocks", "socks", "http", "wireguard", "loopback"}
+	// Tags the generated config reserves, so an operator outbound cannot shadow
+	// the control inbound's outbound or the two built-ins a rule may always name.
+	xrayReservedTags = []string{"api", "direct", "block"}
 )
 
 // XrayFingerprints is the uTLS fingerprints a native inbound offers.
@@ -168,6 +181,77 @@ func (p XrayParams) ValidateShape() error {
 		if !slices.Contains(xrayALPNs, a) {
 			return fmt.Errorf("xray: unknown alpn %q", a)
 		}
+	}
+	if err := p.Routing.validate(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// validate checks the routing policy: the strategies are known, every outbound
+// has a unique, unreserved tag and a known protocol, and every rule points at a
+// tag that exists. A zero XrayRouting passes without a word, so an inbound that
+// never set one is never held to these.
+func (r XrayRouting) validate() error {
+	if r.DomainStrategy != "" && !slices.Contains(xrayDomainStrategies, r.DomainStrategy) {
+		return fmt.Errorf("xray: unknown routing domainStrategy %q", r.DomainStrategy)
+	}
+	// The tags a rule may name: the two built-ins, plus each operator outbound.
+	tags := map[string]bool{"direct": true, "block": true}
+	for _, o := range r.Outbounds {
+		tag := strings.TrimSpace(o.Tag)
+		if tag == "" {
+			return fmt.Errorf("xray: an outbound has no tag")
+		}
+		if slices.Contains(xrayReservedTags, tag) {
+			return fmt.Errorf("xray: outbound tag %q is reserved", tag)
+		}
+		if tags[tag] {
+			return fmt.Errorf("xray: duplicate outbound tag %q", tag)
+		}
+		if !slices.Contains(xrayOutboundProtos, o.Protocol) {
+			return fmt.Errorf("xray: outbound %q has unknown protocol %q", tag, o.Protocol)
+		}
+		if err := jsonObjectOrEmpty(o.Settings); err != nil {
+			return fmt.Errorf("xray: outbound %q settings: %w", tag, err)
+		}
+		if err := jsonObjectOrEmpty(o.Stream); err != nil {
+			return fmt.Errorf("xray: outbound %q streamSettings: %w", tag, err)
+		}
+		tags[tag] = true
+	}
+	for i, rule := range r.Rules {
+		if strings.TrimSpace(rule.OutboundTag) == "" {
+			return fmt.Errorf("xray: routing rule %d has no outbound", i+1)
+		}
+		if !tags[rule.OutboundTag] {
+			return fmt.Errorf("xray: routing rule %d names unknown outbound %q", i+1, rule.OutboundTag)
+		}
+		if rule.Network != "" && !slices.Contains(xrayRuleNetworks, rule.Network) {
+			return fmt.Errorf("xray: routing rule %d has unknown network %q", i+1, rule.Network)
+		}
+		for _, proto := range rule.Protocol {
+			if !slices.Contains(xrayRuleProtocols, proto) {
+				return fmt.Errorf("xray: routing rule %d names unknown protocol %q", i+1, proto)
+			}
+		}
+	}
+	if r.DNS.QueryStrategy != "" && !slices.Contains(xrayQueryStrategies, r.DNS.QueryStrategy) {
+		return fmt.Errorf("xray: unknown dns queryStrategy %q", r.DNS.QueryStrategy)
+	}
+	return nil
+}
+
+// jsonObjectOrEmpty accepts an empty RawMessage or one that is a JSON object,
+// and rejects anything else -- an array, a bare value, malformed JSON -- so an
+// outbound cannot carry settings xray would never read as settings.
+func jsonObjectOrEmpty(raw []byte) error {
+	if len(raw) == 0 {
+		return nil
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return fmt.Errorf("not a JSON object: %w", err)
 	}
 	return nil
 }

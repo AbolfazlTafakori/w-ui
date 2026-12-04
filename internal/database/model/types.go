@@ -553,6 +553,82 @@ type XrayParams struct {
 	// VlessEnc is VLESS Encryption: a post-quantum-safe layer inside VLESS
 	// itself, instead of (or beside) a transport security. VLESS only.
 	VlessEnc XrayVlessEnc `json:"vlessEnc,omitzero"`
+
+	// Routing is the operator's traffic policy on this inbound: extra outbounds,
+	// the rules that pick between them, and an optional DNS block. Empty -- the
+	// default, and every inbound made before this field existed -- leaves the
+	// generated config exactly as it was: one "direct" outbound and no routing
+	// but xray's own api rule. Carried in the same opaque XrayParams JSON the
+	// agent already reads, so it needs no new file-contract version.
+	Routing XrayRouting `json:"routing,omitzero"`
+}
+
+// XrayRouting is the operator-level traffic policy for a native xray inbound.
+// It is additive: a zero XrayRouting generates no outbound but "direct" and no
+// rule but xray's api rule, so an inbound that never set it is unchanged.
+type XrayRouting struct {
+	// DomainStrategy is how routing resolves a domain before it matches an ip
+	// rule: "AsIs" (the default, and empty), "IPIfNonMatch" or "IPOnDemand".
+	DomainStrategy string `json:"domainStrategy,omitempty"`
+	// Outbounds are the places traffic can be sent beyond the built-in "direct".
+	// Each carries a Tag a rule names. "block" (a blackhole) is built in and
+	// needs no entry; it is added to the config when a rule points at it.
+	Outbounds []XrayOutbound `json:"outbounds,omitempty"`
+	// Rules choose an outbound by what the traffic is, in order: the first that
+	// matches wins, and traffic that matches none goes "direct". They are
+	// appended after xray's api rule, never before it, so the control inbound
+	// can always be reached.
+	Rules []XrayRoutingRule `json:"rules,omitempty"`
+	// DNS is this inbound's DNS resolution. Empty leaves xray's own default.
+	DNS XrayDNS `json:"dns,omitzero"`
+}
+
+// XrayOutbound is one place routing can send traffic. Settings and Stream are
+// carried as xray-native JSON so any outbound xray understands is expressible,
+// while the panel still guarantees a unique Tag and a known Protocol. Whether
+// the settings actually work is xray's to decide when it loads the config, and
+// a failure is surfaced through the agent's report.
+type XrayOutbound struct {
+	Tag      string          `json:"tag"`
+	Protocol string          `json:"protocol"`
+	Settings json.RawMessage `json:"settings,omitempty"`
+	Stream   json.RawMessage `json:"streamSettings,omitempty"`
+}
+
+// XrayRoutingRule mirrors an xray field routing rule. Every selector is
+// optional; a rule with none and only an outbound matches everything, which is
+// how a catch-all is written. The panel sets the rule's inbound itself, so
+// there is no inboundTag here to get wrong.
+type XrayRoutingRule struct {
+	// OutboundTag is where matching traffic goes: "direct", "block", or a tag
+	// from Outbounds. BalancerTag is left for a later phase.
+	OutboundTag string `json:"outboundTag"`
+	// Domain matches the destination domain: "geosite:category-ads-all",
+	// "domain:example.com", "full:host.example.com", "regexp:...", "keyword:ads".
+	Domain []string `json:"domain,omitempty"`
+	// IP matches the destination address: "geoip:ir", "geoip:private", a CIDR,
+	// or a bare address.
+	IP []string `json:"ip,omitempty"`
+	// Source matches the client's own address, the same forms as IP.
+	Source []string `json:"source,omitempty"`
+	// Port and SourcePort are xray's port expressions: "443", "1000-2000",
+	// "80,443,1000-2000".
+	Port       string `json:"port,omitempty"`
+	SourcePort string `json:"sourcePort,omitempty"`
+	// Network is "tcp", "udp" or "tcp,udp".
+	Network string `json:"network,omitempty"`
+	// Protocol matches sniffed traffic: "http", "tls", "quic", "bittorrent".
+	// Requires the inbound's Sniffing to be on to match anything.
+	Protocol []string `json:"protocol,omitempty"`
+}
+
+// XrayDNS is a native inbound's DNS block. Empty leaves xray's default
+// resolver. Servers are resolvers in order ("1.1.1.1", "https://dns.google/dns-query",
+// "localhost"); Hosts are static name-to-address overrides.
+type XrayDNS struct {
+	Servers       []string          `json:"servers,omitempty"`
+	Hosts         map[string]string `json:"hosts,omitempty"`
+	QueryStrategy string            `json:"queryStrategy,omitempty"`
 }
 
 // XrayVlessEnc is a VLESS Encryption key pair the panel draws: an x25519 pair

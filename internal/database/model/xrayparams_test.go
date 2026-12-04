@@ -115,3 +115,58 @@ func TestXrayParamsColumnRoundTrips(t *testing.T) {
 		t.Fatalf("round-trip lost data: %+v", out.V)
 	}
 }
+
+// base is a minimal valid VLESS-over-TLS inbound, so a routing test can set
+// only the routing and keep the rest valid.
+func baseTLSParams() XrayParams {
+	p := XrayParams{Variant: XrayVLESS, Transport: XrayTCP, Security: XraySecurityTLS}
+	p.TLS.Cert, p.TLS.Key = "cert", "key"
+	p.Normalize()
+	return p
+}
+
+// A zero routing policy passes, so an inbound that never set one is never held
+// to the routing checks.
+func TestRoutingEmptyIsValid(t *testing.T) {
+	if err := baseTLSParams().ValidateShape(); err != nil {
+		t.Fatalf("a plain inbound with no routing must validate: %v", err)
+	}
+}
+
+func TestRoutingValidation(t *testing.T) {
+	cases := []struct {
+		name string
+		r    XrayRouting
+		ok   bool
+	}{
+		{"good full", XrayRouting{
+			DomainStrategy: "IPIfNonMatch",
+			Outbounds:      []XrayOutbound{{Tag: "warp", Protocol: "wireguard"}},
+			Rules:          []XrayRoutingRule{{OutboundTag: "block", Domain: []string{"geosite:category-ads-all"}}, {OutboundTag: "warp"}},
+			DNS:            XrayDNS{Servers: []string{"1.1.1.1"}, QueryStrategy: "UseIPv4"},
+		}, true},
+		{"direct and block always nameable", XrayRouting{Rules: []XrayRoutingRule{{OutboundTag: "direct"}, {OutboundTag: "block"}}}, true},
+		{"unknown domainStrategy", XrayRouting{DomainStrategy: "Magic"}, false},
+		{"outbound without tag", XrayRouting{Outbounds: []XrayOutbound{{Protocol: "freedom"}}}, false},
+		{"reserved outbound tag", XrayRouting{Outbounds: []XrayOutbound{{Tag: "direct", Protocol: "freedom"}}}, false},
+		{"duplicate outbound tag", XrayRouting{Outbounds: []XrayOutbound{{Tag: "x", Protocol: "freedom"}, {Tag: "x", Protocol: "blackhole"}}}, false},
+		{"unknown outbound protocol", XrayRouting{Outbounds: []XrayOutbound{{Tag: "x", Protocol: "wormhole"}}}, false},
+		{"rule without outbound", XrayRouting{Rules: []XrayRoutingRule{{Domain: []string{"domain:x"}}}}, false},
+		{"rule names unknown outbound", XrayRouting{Rules: []XrayRoutingRule{{OutboundTag: "ghost"}}}, false},
+		{"unknown rule network", XrayRouting{Rules: []XrayRoutingRule{{OutboundTag: "direct", Network: "sctp"}}}, false},
+		{"unknown rule protocol", XrayRouting{Rules: []XrayRoutingRule{{OutboundTag: "direct", Protocol: []string{"gopher"}}}}, false},
+		{"unknown queryStrategy", XrayRouting{DNS: XrayDNS{QueryStrategy: "UsePixie"}}, false},
+		{"outbound settings not an object", XrayRouting{Outbounds: []XrayOutbound{{Tag: "x", Protocol: "freedom", Settings: []byte("[1,2]")}}}, false},
+	}
+	for _, c := range cases {
+		p := baseTLSParams()
+		p.Routing = c.r
+		err := p.ValidateShape()
+		if c.ok && err != nil {
+			t.Errorf("%s: want valid, got %v", c.name, err)
+		}
+		if !c.ok && err == nil {
+			t.Errorf("%s: want invalid, got nil", c.name)
+		}
+	}
+}
