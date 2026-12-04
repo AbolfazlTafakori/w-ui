@@ -540,11 +540,29 @@ type XrayParams struct {
 	XHTTPMode  string `json:"xhttpMode,omitempty"`
 	Method     string `json:"method,omitempty"`
 	SSPassword string `json:"ssPassword,omitempty"`
+	// SSNetwork is the network a Shadowsocks inbound serves ("tcp", "udp" or
+	// "tcp,udp"); empty keeps the panel's default of both. IVCheck rejects a
+	// replayed nonce. Both Shadowsocks only.
+	SSNetwork string `json:"ssNetwork,omitempty"`
+	IVCheck   bool   `json:"ivCheck,omitempty"`
 
 	// Sniffing lets the inbound read the real destination out of a connection
 	// (its TLS SNI, its HTTP host) for routing. Off by default, as a plain VPN
-	// inbound forwards everything and has no need to look.
+	// inbound forwards everything and has no need to look. Kept as a bare bool
+	// for inbounds made before SniffingOpts; new inbounds carry the full policy
+	// in SniffingOpts and leave this false.
 	Sniffing bool `json:"sniffing,omitempty"`
+
+	// SniffingOpts is the full sniffing policy for a new inbound. When its
+	// Enabled is set it supersedes the bare Sniffing bool; an untouched inbound
+	// carries a zero SniffingOpts and still behaves by Sniffing alone.
+	SniffingOpts XraySniffing `json:"sniffingOpts,omitzero"`
+
+	// Fallbacks are the ordered fallback targets a VLESS or Trojan inbound on
+	// TCP hands a non-matching connection to, so the port can be shared with a
+	// real site. When present they supersede FallbackDest; an inbound made
+	// before this field keeps its single FallbackDest.
+	Fallbacks []XrayFallback `json:"fallbacks,omitempty"`
 
 	// TLS is set when Security is "tls".
 	TLS XrayTLS `json:"tls,omitzero"`
@@ -767,6 +785,34 @@ type XrayReality struct {
 	MinClientVer string `json:"minClientVer,omitempty"`
 	MaxClientVer string `json:"maxClientVer,omitempty"`
 	MaxTimeDiff  int    `json:"maxTimeDiff,omitempty"`
+}
+
+// XrayFallback is one fallback target on a VLESS or Trojan inbound that shares
+// its TCP port with a real site. A connection that is not one of the inbound's
+// own and matches Name (SNI), ALPN and Path is handed to Dest; empty match
+// fields catch anything. Dest is a port ("80"), a host and port, or a unix
+// socket path. Xver is the PROXY-protocol version to prepend (0 none).
+type XrayFallback struct {
+	Name string `json:"name,omitempty"`
+	ALPN string `json:"alpn,omitempty"`
+	Path string `json:"path,omitempty"`
+	Dest string `json:"dest,omitempty"`
+	Xver int    `json:"xver,omitempty"`
+}
+
+// XraySniffing is the full sniffing policy. When Enabled, the inbound reads the
+// real destination of a connection for routing. DestOverride is the protocols it
+// inspects ("http", "tls", "quic", "fakedns"); empty inspects http/tls/quic.
+// MetadataOnly reads only connection metadata, RouteOnly keeps the original
+// address while still routing on the sniffed one, and the two excluded lists
+// leave matching domains or IPs unsniffed.
+type XraySniffing struct {
+	Enabled         bool     `json:"enabled,omitempty"`
+	DestOverride    []string `json:"destOverride,omitempty"`
+	MetadataOnly    bool     `json:"metadataOnly,omitempty"`
+	RouteOnly       bool     `json:"routeOnly,omitempty"`
+	DomainsExcluded []string `json:"domainsExcluded,omitempty"`
+	IPsExcluded     []string `json:"ipsExcluded,omitempty"`
 }
 
 // XrayStream is the extra stream tuning a native inbound may carry beyond the

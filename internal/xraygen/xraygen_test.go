@@ -304,6 +304,67 @@ func TestTlsAndRealityDeepKnobs(t *testing.T) {
 	}
 }
 
+// The full sniffing policy, an ordered multi-fallback list, and the Shadowsocks
+// network / ivCheck all reach the served inbound.
+func TestSniffingFallbacksAndSS(t *testing.T) {
+	body, err := Config(stateWith(`{"variant":"vless","transport":"tcp","security":"none","sniffingOpts":{"enabled":true,"destOverride":["tls","quic"],"routeOnly":true,"domainsExcluded":["ads.example.com"]},"fallbacks":[{"path":"/ws","dest":"8001","xver":1},{"dest":"80"}]}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served := parse(t, body)
+	sn, _ := served["sniffing"].(map[string]any)
+	if sn["enabled"] != true || sn["routeOnly"] != true {
+		t.Fatalf("sniffing: %v", sn)
+	}
+	if d, _ := sn["destOverride"].([]any); len(d) != 2 || d[0] != "tls" {
+		t.Fatalf("sniffing destOverride: %v", sn)
+	}
+	if dx, _ := sn["domainsExcluded"].([]any); len(dx) != 1 || dx[0] != "ads.example.com" {
+		t.Fatalf("sniffing excludes: %v", sn)
+	}
+	fb, _ := served["settings"].(map[string]any)["fallbacks"].([]any)
+	if len(fb) != 2 {
+		t.Fatalf("fallbacks: %v", served["settings"])
+	}
+	f0, _ := fb[0].(map[string]any)
+	if f0["path"] != "/ws" || f0["dest"].(float64) != 8001 || f0["xver"].(float64) != 1 {
+		t.Fatalf("fallback 0: %v", f0)
+	}
+
+	body, err = Config(stateWith(`{"variant":"shadowsocks","transport":"tcp","security":"none","method":"2022-blake3-aes-128-gcm","ssPassword":"k","ssNetwork":"tcp","ivCheck":true}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served = parse(t, body)
+	ss, _ := served["settings"].(map[string]any)
+	if ss["network"] != "tcp" || ss["ivCheck"] != true {
+		t.Fatalf("shadowsocks: %v", ss)
+	}
+}
+
+// An inbound carrying only the bare Sniffing bool and a single FallbackDest —
+// the shape of a row stored before the full policy — generates exactly as it
+// did: enabled http/tls/quic sniffing, one fallback, SS network tcp,udp.
+func TestLegacySniffingAndFallbackUnchanged(t *testing.T) {
+	body, err := Config(stateWith(`{"variant":"vless","transport":"tcp","security":"none","sniffing":true,"fallbackDest":"8080"}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served := parse(t, body)
+	sn, _ := served["sniffing"].(map[string]any)
+	d, _ := sn["destOverride"].([]any)
+	if sn["enabled"] != true || len(d) != 3 || d[0] != "http" {
+		t.Fatalf("legacy sniffing: %v", sn)
+	}
+	if _, ok := sn["routeOnly"]; ok {
+		t.Error("legacy sniffing must write no routeOnly")
+	}
+	fb, _ := served["settings"].(map[string]any)["fallbacks"].([]any)
+	if len(fb) != 1 || fb[0].(map[string]any)["dest"].(float64) != 8080 {
+		t.Fatalf("legacy fallback: %v", fb)
+	}
+}
+
 // A VMess inbound serves the devices as vmess clients, each a UUID keyed by
 // email, with no decryption field (that is VLESS's).
 func TestVmessInbound(t *testing.T) {

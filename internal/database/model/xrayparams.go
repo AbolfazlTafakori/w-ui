@@ -46,6 +46,8 @@ var (
 	xrayQueryStrategies  = []string{"UseIP", "UseIPv4", "UseIPv6"}
 	xrayRuleNetworks     = []string{"tcp", "udp", "tcp,udp"}
 	xrayRuleProtocols    = []string{"http", "tls", "quic", "bittorrent"}
+	// The protocols an inbound's sniffer may inspect.
+	xraySniffDestOverride = []string{"http", "tls", "quic", "fakedns"}
 	xrayOutboundProtos   = []string{"freedom", "blackhole", "dns", "vless", "vmess", "trojan", "shadowsocks", "socks", "http", "wireguard", "loopback"}
 	// Tags the generated config reserves, so an operator outbound cannot shadow
 	// the control inbound's outbound or the two built-ins a rule may always name.
@@ -191,6 +193,22 @@ func (p XrayParams) ValidateShape() error {
 	}
 	if p.Reality.Xver != 0 && p.Reality.Xver != 1 && p.Reality.Xver != 2 {
 		return fmt.Errorf("xray: reality xver is 0, 1 or 2, not %d", p.Reality.Xver)
+	}
+	for _, d := range p.SniffingOpts.DestOverride {
+		if !slices.Contains(xraySniffDestOverride, d) {
+			return fmt.Errorf("xray: unknown sniffing target %q", d)
+		}
+	}
+	if p.SSNetwork != "" && !slices.Contains(xrayRuleNetworks, p.SSNetwork) {
+		return fmt.Errorf("xray: unknown shadowsocks network %q", p.SSNetwork)
+	}
+	for _, f := range p.Fallbacks {
+		if f.ALPN != "" && !slices.Contains(xrayALPNs, f.ALPN) {
+			return fmt.Errorf("xray: unknown fallback alpn %q", f.ALPN)
+		}
+		if f.Xver != 0 && f.Xver != 1 && f.Xver != 2 {
+			return fmt.Errorf("xray: fallback xver is 0, 1 or 2, not %d", f.Xver)
+		}
 	}
 	if p.Flow != "" {
 		if p.Variant != XrayVLESS || p.Security == XraySecurityNone {

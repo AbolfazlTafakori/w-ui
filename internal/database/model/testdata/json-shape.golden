@@ -189,7 +189,11 @@ XrayParams
 	xhttpMode string omitempty
 	method string omitempty
 	ssPassword string omitempty
+	ssNetwork string omitempty
+	ivCheck bool omitempty
 	sniffing bool omitempty
+	sniffingOpts model.XraySniffing omitzero
+	fallbacks []model.XrayFallback omitempty
 	tls model.XrayTLS omitzero
 	reality model.XrayReality omitzero
 	vlessEnc model.XrayVlessEnc omitzero
@@ -197,6 +201,19 @@ XrayParams
 	routingMode string omitempty
 	routing model.XrayRouting omitzero
 	geo model.XrayGeo omitzero
+XraySniffing
+	enabled bool omitempty
+	destOverride []string omitempty
+	metadataOnly bool omitempty
+	routeOnly bool omitempty
+	domainsExcluded []string omitempty
+	ipsExcluded []string omitempty
+XrayFallback
+	name string omitempty
+	alpn string omitempty
+	path string omitempty
+	dest string omitempty
+	xver int omitempty
 XrayTLS
 	serverName string omitempty
 	usePanelCert bool

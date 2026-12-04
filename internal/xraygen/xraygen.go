@@ -32,26 +32,49 @@ const (
 // inbound mirrors model.XrayParams' JSON shape, so this package need not import
 // the model (and its gorm) to read what the panel wrote.
 type inbound struct {
-	Variant      string       `json:"variant"`
-	Transport    string       `json:"transport"`
-	Security     string       `json:"security"`
-	Flow         string       `json:"flow"`
-	FallbackDest string       `json:"fallbackDest"`
-	Path         string       `json:"path"`
-	Host         string       `json:"host"`
-	ServiceName  string       `json:"serviceName"`
-	HeaderType   string       `json:"headerType"`
-	Seed         string       `json:"seed"`
-	XHTTPMode    string       `json:"xhttpMode"`
-	Method       string       `json:"method"`
-	SSPassword   string       `json:"ssPassword"`
+	Variant      string        `json:"variant"`
+	Transport    string        `json:"transport"`
+	Security     string        `json:"security"`
+	Flow         string        `json:"flow"`
+	FallbackDest string        `json:"fallbackDest"`
+	Path         string        `json:"path"`
+	Host         string        `json:"host"`
+	ServiceName  string        `json:"serviceName"`
+	HeaderType   string        `json:"headerType"`
+	Seed         string        `json:"seed"`
+	XHTTPMode    string        `json:"xhttpMode"`
+	Method       string        `json:"method"`
+	SSPassword   string        `json:"ssPassword"`
+	SSNetwork    string        `json:"ssNetwork"`
+	IVCheck      bool          `json:"ivCheck"`
 	Sniffing     bool          `json:"sniffing"`
+	SniffingOpts inboundSniff  `json:"sniffingOpts"`
+	Fallbacks    []inboundFB   `json:"fallbacks"`
 	TLS          inboundTLS    `json:"tls"`
 	Reality      inboundReal   `json:"reality"`
 	VlessEnc     inboundVEnc   `json:"vlessEnc"`
 	Stream       inboundStream `json:"stream"`
 	Routing      inboundRoute  `json:"routing"`
 	Geo          inboundGeo    `json:"geo"`
+}
+
+// inboundFB mirrors model.XrayFallback.
+type inboundFB struct {
+	Name string `json:"name"`
+	ALPN string `json:"alpn"`
+	Path string `json:"path"`
+	Dest string `json:"dest"`
+	Xver int    `json:"xver"`
+}
+
+// inboundSniff mirrors model.XraySniffing.
+type inboundSniff struct {
+	Enabled         bool     `json:"enabled"`
+	DestOverride    []string `json:"destOverride"`
+	MetadataOnly    bool     `json:"metadataOnly"`
+	RouteOnly       bool     `json:"routeOnly"`
+	DomainsExcluded []string `json:"domainsExcluded"`
+	IPsExcluded     []string `json:"ipsExcluded"`
 }
 
 // inboundStream mirrors model.XrayStream: the extra transport tuning a native
@@ -203,9 +226,13 @@ func Config(state *xrayconf.State, apiPort int) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if in.Sniffing {
-		// Read the real destination for routing; off, the inbound forwards
-		// everything blind, which is what a plain VPN inbound wants.
+	// Read the real destination for routing; off, the inbound forwards
+	// everything blind, which is what a plain VPN inbound wants. A new inbound
+	// carries the full policy in SniffingOpts; an older one only the bare bool,
+	// which keeps generating exactly as before.
+	if in.SniffingOpts.Enabled {
+		served["sniffing"] = sniffingBlock(in.SniffingOpts)
+	} else if in.Sniffing {
 		served["sniffing"] = map[string]any{
 			"enabled":      true,
 			"destOverride": []string{"http", "tls", "quic"},
@@ -461,7 +488,7 @@ func servedInbound(iface xrayconf.Iface, in inbound) (map[string]any, error) {
 			decryption = vlessEncServer + in.VlessEnc.PrivateKey
 		}
 		settings = map[string]any{"clients": clients, "decryption": decryption}
-		addFallback(settings, in.FallbackDest)
+		addFallbacks(settings, in)
 	case "vmess":
 		clients := make([]any, 0, len(iface.Accounts))
 		for _, a := range iface.Accounts {
@@ -474,19 +501,27 @@ func servedInbound(iface xrayconf.Iface, in inbound) (map[string]any, error) {
 			clients = append(clients, map[string]any{"password": a.Secret, "email": a.Email})
 		}
 		settings = map[string]any{"clients": clients}
-		addFallback(settings, in.FallbackDest)
+		addFallbacks(settings, in)
 	case "shadowsocks":
 		// SS 2022 multi-user: the inbound-wide server key at the top, each
-		// device's own key in its client. tcp and udp both, as SS carries UDP.
+		// device's own key in its client. tcp and udp both by default, as SS
+		// carries UDP, unless the operator pins the network.
 		clients := make([]any, 0, len(iface.Accounts))
 		for _, a := range iface.Accounts {
 			clients = append(clients, map[string]any{"password": a.Secret, "email": a.Email})
 		}
+		network := "tcp,udp"
+		if in.SSNetwork != "" {
+			network = in.SSNetwork
+		}
 		settings = map[string]any{
 			"method":   in.Method,
 			"password": in.SSPassword,
-			"network":  "tcp,udp",
+			"network":  network,
 			"clients":  clients,
+		}
+		if in.IVCheck {
+			settings["ivCheck"] = true
 		}
 	default:
 		return nil, fmt.Errorf("xraygen: variant %q is not served yet", in.Variant)
@@ -763,19 +798,67 @@ func sockoptBlock(so inboundSockopt) map[string]any {
 	return m
 }
 
-// addFallback adds a single fallback to an inbound's settings, where a
-// connection that is not one of the inbound's own is handed on. A bare number
-// is a port; anything else is an address or a unix socket path.
-func addFallback(settings map[string]any, dest string) {
-	dest = strings.TrimSpace(dest)
+// addFallbacks adds the inbound's fallbacks, where a connection that is not one
+// of the inbound's own is handed on so the port can be shared with a real site.
+// The ordered Fallbacks list wins; an inbound made before it keeps its single
+// FallbackDest, generating exactly as before.
+func addFallbacks(settings map[string]any, in inbound) {
+	if len(in.Fallbacks) > 0 {
+		out := make([]any, 0, len(in.Fallbacks))
+		for _, f := range in.Fallbacks {
+			fb := map[string]any{"dest": fallbackDest(f.Dest), "xver": f.Xver}
+			if f.Name != "" {
+				fb["name"] = f.Name
+			}
+			if f.ALPN != "" {
+				fb["alpn"] = f.ALPN
+			}
+			if f.Path != "" {
+				fb["path"] = f.Path
+			}
+			out = append(out, fb)
+		}
+		settings["fallbacks"] = out
+		return
+	}
+	dest := strings.TrimSpace(in.FallbackDest)
 	if dest == "" {
 		return
 	}
-	var d any = dest
+	settings["fallbacks"] = []any{map[string]any{"dest": fallbackDest(dest), "xver": 0}}
+}
+
+// fallbackDest reads a fallback target: a bare number is a port, anything else
+// an address or a unix socket path.
+func fallbackDest(dest string) any {
+	dest = strings.TrimSpace(dest)
 	if n, err := strconv.Atoi(dest); err == nil {
-		d = n
+		return n
 	}
-	settings["fallbacks"] = []any{map[string]any{"dest": d, "xver": 0}}
+	return dest
+}
+
+// sniffingBlock builds the sniffing object from the full policy. An empty
+// destOverride inspects the same protocols the bare toggle always did.
+func sniffingBlock(sn inboundSniff) map[string]any {
+	dest := sn.DestOverride
+	if len(dest) == 0 {
+		dest = []string{"http", "tls", "quic"}
+	}
+	b := map[string]any{"enabled": true, "destOverride": dest}
+	if sn.MetadataOnly {
+		b["metadataOnly"] = true
+	}
+	if sn.RouteOnly {
+		b["routeOnly"] = true
+	}
+	if len(sn.DomainsExcluded) > 0 {
+		b["domainsExcluded"] = sn.DomainsExcluded
+	}
+	if len(sn.IPsExcluded) > 0 {
+		b["ipsExcluded"] = sn.IPsExcluded
+	}
+	return b
 }
 
 // pemLines splits a PEM block into the line array xray's inline certificate
