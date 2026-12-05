@@ -427,6 +427,8 @@ const isPPTP = computed(() => form.value.protocol === 'pptp')
 const isIKEv2 = computed(() => form.value.protocol === 'ikev2')
 const isOC = computed(() => form.value.protocol === 'openconnect')
 const isXrayNative = computed(() => form.value.protocol === 'xray-native')
+// The subscription share address is a custom host, so its field joins the row.
+const shareIsCustom = computed(() => form.value.xray?.shareAddrStrategy === 'custom')
 // The uTLS fingerprints a device may present, so a TLS or Reality handshake
 // looks like a real browser's.
 const xrayFingerprints = ['chrome', 'firefox', 'safari', 'ios', 'android', 'edge', '360', 'qq', 'random', 'randomized']
@@ -1572,12 +1574,12 @@ defineExpose({ showError })
               </div>
 
               <!-- Subscription: how this inbound shows in a customer's links --
-                   the address they advertise, where it sorts, whether it shows. -->
-              <div class="aform-item">
-                <div class="section-head"><span>{{ t('interface.xraySubSection') }}</span><span class="section-rule"></span></div>
-              </div>
+                   the address they advertise, where it sorts, whether it shows.
+                   The two selects sit together; the custom address joins them as
+                   a third only when it is in use, so the row always fills. -->
+              <div class="section-head"><span>{{ t('interface.xraySubSection') }}</span><span class="section-rule"></span></div>
               <div class="arow16">
-                <div class="acol12">
+                <div :class="shareIsCustom ? 'acol8' : 'acol12'">
                   <div class="aform-item">
                     <label class="aform-label" for="if-xray-share-strategy">{{ t('interface.xrayShareStrategy') }} <HelpTip :text="t('interface.xrayShareStrategyHint')" /></label>
                     <div class="aselect has-ic">
@@ -1591,8 +1593,8 @@ defineExpose({ showError })
                     <p class="field-hint">{{ t('interface.xrayShareStrategySub') }}</p>
                   </div>
                 </div>
-                <div class="acol12">
-                  <div v-if="form.xray.shareAddrStrategy === 'custom'" class="aform-item">
+                <div v-if="shareIsCustom" class="acol8">
+                  <div class="aform-item">
                     <label class="aform-label" for="if-xray-share-addr">{{ t('interface.xrayShareAddr') }}</label>
                     <label class="ainput block has-ic">
                       <span class="in-ic"><AntIcon name="GlobalOutlined" /></span>
@@ -1601,9 +1603,7 @@ defineExpose({ showError })
                     <p class="field-hint">{{ t('interface.xrayShareAddrSub') }}</p>
                   </div>
                 </div>
-              </div>
-              <div class="arow16">
-                <div class="acol12">
+                <div :class="shareIsCustom ? 'acol8' : 'acol12'">
                   <div class="aform-item">
                     <label class="aform-label" for="if-xray-subsort">{{ t('interface.xraySubSort') }} <HelpTip :text="t('interface.xraySubSortHint')" /></label>
                     <label class="ainput block has-ic">
@@ -1613,26 +1613,26 @@ defineExpose({ showError })
                     <p class="field-hint">{{ t('interface.xraySubSortSub') }}</p>
                   </div>
                 </div>
-                <div class="acol12">
-                  <div class="aform-item">
-                    <div class="opt-card" :class="{ on: form.xray.excludeFromSub }">
-                      <div class="opt-text">
-                        <div class="opt-title">{{ t('interface.xrayExcludeSub') }}</div>
-                        <div class="opt-desc">{{ t('interface.xrayExcludeSubDesc') }}</div>
-                      </div>
-                      <Toggle v-model="form.xray.excludeFromSub" :label="t('interface.xrayExcludeSub')" />
-                    </div>
+              </div>
+              <div class="aform-item">
+                <div class="opt-card" :class="{ on: form.xray.excludeFromSub }">
+                  <div class="opt-text">
+                    <div class="opt-title">{{ t('interface.xrayExcludeSub') }}</div>
+                    <div class="opt-desc">{{ t('interface.xrayExcludeSubDesc') }}</div>
                   </div>
+                  <Toggle v-model="form.xray.excludeFromSub" :label="t('interface.xrayExcludeSub')" />
                 </div>
               </div>
 
               <!-- Allowance & lifetime: the inbound's own transfer cap, how it
                    renews, when the inbound stops, and whether a reset keeps each
-                   device's figures. All off by default -- the tunnel is uncapped
-                   and never expires, as every tunnel was. -->
+                   device's figures. The three controls share a row, as Variant,
+                   Transport and Port do; the keep-usage switch takes its own
+                   full-width card below. All off by default -- the tunnel is
+                   uncapped and never expires, as every tunnel was. -->
               <div class="section-head"><span>{{ t('interface.xrayLimitsSection') }}</span><span class="section-rule"></span></div>
               <div class="arow16">
-                <div class="acol12">
+                <div class="acol8">
                   <div class="aform-item">
                     <label class="aform-label" for="if-xray-limit">{{ t('interface.xrayDataLimit') }} (GB) <HelpTip :text="t('interface.xrayDataLimitHint')" /></label>
                     <label class="ainput block has-ic">
@@ -1642,7 +1642,7 @@ defineExpose({ showError })
                     <p class="field-hint">{{ t('interface.xrayDataLimitSub') }}</p>
                   </div>
                 </div>
-                <div class="acol12">
+                <div class="acol8">
                   <div class="aform-item">
                     <label class="aform-label" for="if-xray-reset">{{ t('interface.xrayResetCycle') }} <HelpTip :text="t('interface.xrayResetCycleHint')" /></label>
                     <div class="aselect has-ic">
@@ -1658,9 +1658,7 @@ defineExpose({ showError })
                     <p class="field-hint">{{ t('interface.xrayResetCycleSub') }}</p>
                   </div>
                 </div>
-              </div>
-              <div class="arow16">
-                <div class="acol12">
+                <div class="acol8">
                   <div class="aform-item">
                     <label class="aform-label" for="if-xray-expires">{{ t('interface.xrayExpires') }} <HelpTip :text="t('interface.xrayExpiresHint')" /></label>
                     <label class="ainput block has-ic">
@@ -1670,16 +1668,14 @@ defineExpose({ showError })
                     <p class="field-hint">{{ t('interface.xrayExpiresSub') }}</p>
                   </div>
                 </div>
-                <div class="acol12">
-                  <div class="aform-item">
-                    <div class="opt-card" :class="{ on: form.preserveClientTraffic }">
-                      <div class="opt-text">
-                        <div class="opt-title">{{ t('interface.xrayPreserveTraffic') }}</div>
-                        <div class="opt-desc">{{ t('interface.xrayPreserveTrafficDesc') }}</div>
-                      </div>
-                      <Toggle v-model="form.preserveClientTraffic" :label="t('interface.xrayPreserveTraffic')" />
-                    </div>
+              </div>
+              <div class="aform-item">
+                <div class="opt-card" :class="{ on: form.preserveClientTraffic }">
+                  <div class="opt-text">
+                    <div class="opt-title">{{ t('interface.xrayPreserveTraffic') }}</div>
+                    <div class="opt-desc">{{ t('interface.xrayPreserveTrafficDesc') }}</div>
                   </div>
+                  <Toggle v-model="form.preserveClientTraffic" :label="t('interface.xrayPreserveTraffic')" />
                 </div>
               </div>
             </div>
@@ -2335,6 +2331,7 @@ html[lang='fa'] .proto-badge { font-family: inherit; }
 .xray-tabs .tab .anticon { font-size: 14px; opacity: 0.85; }
 .xray-panel > .aform-item:last-child,
 .xray-panel > .arow16:last-child .aform-item { margin-bottom: 0; }
+.xray-panel > .aform-item:last-child { margin-bottom: 0; }
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
