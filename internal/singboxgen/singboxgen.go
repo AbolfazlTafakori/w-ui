@@ -1,0 +1,273 @@
+// Package singboxgen turns the panel's state into a sing-box config.json.
+//
+// It is the agent's, not the panel's: it is free of the database model and of
+// sing-box itself, and it adds no dependency beyond sbconf. The agent writes
+// this config, runs sing-box against it, and reads per-user usage through
+// sing-box's V2Ray stats gRPC -- so nothing here, and nothing in the one wui
+// binary, links sing-box.
+//
+// Unlike the xray engine, which has a live user API, sing-box has no way to add
+// or remove a user without rewriting the config and reloading. So the agent
+// regenerates the whole config whenever the user set or any inbound changes,
+// and this package always produces the complete config for a given state.
+//
+// The config always carries the V2Ray stats listener and names every inbound
+// and user in its stats policy, because that is what the agent's QueryStats
+// reads. Each inbound is built from the panel's protocol params, carried opaque
+// through sbconf and parsed here into shapes that mirror the model's JSON.
+package singboxgen
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/abolfazl/w-ui/internal/sbconf"
+)
+
+// StatsAddr is the loopback gRPC the V2Ray stats service listens on and the
+// agent's QueryStats dials. A high, fixed port unlikely to clash with a served
+// inbound.
+const StatsAddr = "127.0.0.1:18639"
+
+// directTag is the single outbound every inbound egresses through for now:
+// plain direct. Routing and hops are a later addition, matched to the xray
+// engine's.
+const directTag = "direct"
+
+// InboundTag is an inbound's sing-box tag, derived from its interface id so it
+// is stable and unique across a regenerated config.
+func InboundTag(ifaceID uint) string { return fmt.Sprintf("in-%d", ifaceID) }
+
+// ssInboundTag is the inner Shadowsocks inbound paired with a ShadowTLS
+// inbound: the one that actually carries and meters traffic.
+func ssInboundTag(ifaceID uint) string { return fmt.Sprintf("in-%d-ss", ifaceID) }
+
+// Config builds the whole sing-box config for a state. Inbounds the running
+// sing-box cannot serve are skipped with a note in the returned slice, never
+// emitted half-formed, so one bad inbound does not stop the rest.
+func Config(st *sbconf.State) ([]byte, []string, error) {
+	var inbounds []any
+	var statsInbounds, statsUsers, notes []string
+
+	// Sort interfaces by id so the generated config is deterministic.
+	ifaces := append([]sbconf.Iface(nil), st.Interfaces...)
+	sort.Slice(ifaces, func(i, j int) bool { return ifaces[i].ID < ifaces[j].ID })
+
+	for _, iface := range ifaces {
+		built, ins, users, note, err := inboundFor(iface)
+		if err != nil {
+			return nil, nil, fmt.Errorf("singboxgen: interface %q (%s): %w", iface.Name, iface.Protocol, err)
+		}
+		if note != "" {
+			notes = append(notes, note)
+			continue
+		}
+		inbounds = append(inbounds, built...)
+		statsInbounds = append(statsInbounds, ins...)
+		statsUsers = append(statsUsers, users...)
+	}
+
+	cfg := map[string]any{
+		"log":      map[string]any{"level": "warn", "timestamp": true},
+		"inbounds": inbounds,
+		"outbounds": []any{
+			map[string]any{"type": "direct", "tag": directTag},
+		},
+		"experimental": map[string]any{
+			"v2ray_api": map[string]any{
+				"listen": StatsAddr,
+				"stats": map[string]any{
+					"enabled":   true,
+					"inbounds":  dedupe(statsInbounds),
+					"outbounds": []string{directTag},
+					"users":     dedupe(statsUsers),
+				},
+			},
+		},
+	}
+	if inbounds == nil {
+		cfg["inbounds"] = []any{}
+	}
+
+	raw, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return nil, nil, fmt.Errorf("singboxgen: encode config: %w", err)
+	}
+	return raw, notes, nil
+}
+
+// inboundFor builds the sing-box inbound(s) for one interface, the stats
+// inbound tags and user names they contribute, and a note if the protocol is
+// one this generator does not serve. A protocol it serves returns no note.
+func inboundFor(iface sbconf.Iface) (built []any, statsInbounds, statsUsers []string, note string, err error) {
+	switch iface.Protocol {
+	case "hysteria2":
+		return hysteria2Inbound(iface)
+	default:
+		return nil, nil, nil, fmt.Sprintf("the %q inbound %q is not served by this sing-box build", iface.Protocol, iface.Name), nil
+	}
+}
+
+// --- Hysteria2 ---------------------------------------------------------------
+
+// hy2Params mirrors model.Hysteria2Params' JSON shape.
+type hy2Params struct {
+	TLS        sbTLS   `json:"tls"`
+	Obfs       hy2Obfs `json:"obfs"`
+	Masquerade hy2Masq `json:"masquerade"`
+	UpMbps     int     `json:"upMbps"`
+	DownMbps   int     `json:"downMbps"`
+	IgnoreCB   bool    `json:"ignoreClientBandwidth"`
+}
+
+type hy2Obfs struct {
+	Type     string `json:"type"`
+	Password string `json:"password"`
+}
+
+type hy2Masq struct {
+	Type      string `json:"type"`
+	URL       string `json:"url"`
+	Directory string `json:"directory"`
+	Status    int    `json:"status"`
+	Content   string `json:"content"`
+}
+
+// sbTLS mirrors model.SingboxTLS' JSON shape.
+type sbTLS struct {
+	ServerName   string   `json:"serverName"`
+	ALPN         []string `json:"alpn"`
+	MinVersion   string   `json:"minVersion"`
+	MaxVersion   string   `json:"maxVersion"`
+	CipherSuites []string `json:"cipherSuites"`
+	CertMode     string   `json:"certMode"`
+	CertPath     string   `json:"certPath"`
+	KeyPath      string   `json:"keyPath"`
+	Cert         string   `json:"cert"`
+	Key          string   `json:"key"`
+}
+
+func hysteria2Inbound(iface sbconf.Iface) ([]any, []string, []string, string, error) {
+	var p hy2Params
+	if err := json.Unmarshal(iface.Inbound, &p); err != nil {
+		return nil, nil, nil, "", fmt.Errorf("decode hysteria2 params: %w", err)
+	}
+	tag := InboundTag(iface.ID)
+
+	users := make([]any, 0, len(iface.Accounts))
+	var userNames []string
+	for _, a := range iface.Accounts {
+		users = append(users, map[string]any{"name": a.Name, "password": a.Secret})
+		userNames = append(userNames, a.Name)
+	}
+
+	in := map[string]any{
+		"type":        "hysteria2",
+		"tag":         tag,
+		"listen":      "::",
+		"listen_port": iface.Port,
+		"users":       users,
+		"tls":         tlsBlock(p.TLS),
+	}
+	if p.UpMbps > 0 {
+		in["up_mbps"] = p.UpMbps
+	}
+	if p.DownMbps > 0 {
+		in["down_mbps"] = p.DownMbps
+	}
+	if p.IgnoreCB {
+		in["ignore_client_bandwidth"] = true
+	}
+	if p.Obfs.Type != "" {
+		in["obfs"] = map[string]any{"type": p.Obfs.Type, "password": p.Obfs.Password}
+	}
+	if m := masqBlock(p.Masquerade); m != nil {
+		in["masquerade"] = m
+	}
+	return []any{in}, []string{tag}, userNames, "", nil
+}
+
+// masqBlock renders Hysteria2's masquerade, or nil when none is set.
+func masqBlock(m hy2Masq) any {
+	switch m.Type {
+	case "proxy":
+		return map[string]any{"type": "proxy", "url": m.URL, "rewrite_host": true}
+	case "file":
+		return map[string]any{"type": "file", "directory": m.Directory}
+	case "string":
+		b := map[string]any{"type": "string"}
+		if m.Status > 0 {
+			b["status_code"] = m.Status
+		}
+		if m.Content != "" {
+			b["content"] = m.Content
+		}
+		return b
+	}
+	return nil
+}
+
+// --- shared TLS --------------------------------------------------------------
+
+// tlsBlock renders a sing-box server InboundTLS block. The certificate is
+// always present by the time the agent generates: the panel drew a self-signed
+// pair on create for the self mode, so this reads Cert/Key or the file paths.
+func tlsBlock(t sbTLS) map[string]any {
+	b := map[string]any{"enabled": true}
+	if t.ServerName != "" {
+		b["server_name"] = t.ServerName
+	}
+	if len(t.ALPN) > 0 {
+		b["alpn"] = t.ALPN
+	}
+	if t.MinVersion != "" {
+		b["min_version"] = t.MinVersion
+	}
+	if t.MaxVersion != "" {
+		b["max_version"] = t.MaxVersion
+	}
+	if len(t.CipherSuites) > 0 {
+		b["cipher_suites"] = t.CipherSuites
+	}
+	switch t.CertMode {
+	case "file":
+		b["certificate_path"] = t.CertPath
+		b["key_path"] = t.KeyPath
+	default: // self or inline: PEM carried in the inbound
+		if t.Cert != "" {
+			b["certificate"] = pemLines(t.Cert)
+		}
+		if t.Key != "" {
+			b["key"] = pemLines(t.Key)
+		}
+	}
+	return b
+}
+
+// pemLines splits a PEM blob into the array of lines sing-box expects.
+func pemLines(pem string) []string {
+	lines := strings.Split(strings.TrimRight(pem, "\n"), "\n")
+	out := make([]string, 0, len(lines))
+	for _, l := range lines {
+		out = append(out, strings.TrimRight(l, "\r"))
+	}
+	return out
+}
+
+// dedupe sorts and removes duplicates; an empty input returns an empty,
+// non-nil slice so the stats policy always carries the (possibly empty) arrays.
+func dedupe(in []string) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, s := range in {
+		if s == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	sort.Strings(out)
+	return out
+}

@@ -54,6 +54,7 @@ Interface
 	wgAdvanced model.JSONField[github.com/abolfazl/w-ui/internal/database/model.WGAdvancedParams] omitzero
 	xui model.JSONField[github.com/abolfazl/w-ui/internal/database/model.XUIInbound] omitzero
 	xray model.JSONField[github.com/abolfazl/w-ui/internal/database/model.XrayParams] omitzero
+	hysteria2 model.JSONField[github.com/abolfazl/w-ui/internal/database/model.Hysteria2Params] omitzero
 	dataLimitBytes uint64
 	usedBytes uint64
 	resetCycle model.ResetCycle
@@ -330,6 +331,35 @@ XraySub
 	addr string omitempty
 	sortIndex int omitempty
 	exclude bool omitempty
+JSONField[github.com/abolfazl/w-ui/internal/database/model.Hysteria2Params]
+	V model.Hysteria2Params
+Hysteria2Params
+	tls model.SingboxTLS omitzero
+	obfs model.Hysteria2Obfs omitzero
+	masquerade model.Hysteria2Masquerade omitzero
+	upMbps int omitempty
+	downMbps int omitempty
+	ignoreClientBandwidth bool omitempty
+SingboxTLS
+	serverName string omitempty
+	alpn []string omitempty
+	minVersion string omitempty
+	maxVersion string omitempty
+	cipherSuites []string omitempty
+	certMode model.SingboxCertMode omitempty
+	certPath string omitempty
+	keyPath string omitempty
+	cert string omitempty
+	key string omitempty
+Hysteria2Obfs
+	type model.Hysteria2ObfsType omitempty
+	password string omitempty
+Hysteria2Masquerade
+	type model.Hysteria2MasqType omitempty
+	url string omitempty
+	directory string omitempty
+	status int omitempty
+	content string omitempty
 Client
 	id uint
 	name string

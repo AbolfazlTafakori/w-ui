@@ -1,0 +1,217 @@
+package model
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// SingboxName is a device's stable stats key in sing-box, derived from its
+// account id so it never collides and never has to be stored. It names the
+// device in an inbound's users array and is what the agent reads usage against.
+// It is not an address.
+func SingboxName(accountID uint) string { return fmt.Sprintf("acct-%d", accountID) }
+
+// SingboxCertMode is where an inbound's TLS certificate comes from.
+type SingboxCertMode string
+
+const (
+	// SingboxCertSelf is a self-signed certificate the panel draws on create
+	// for the inbound's server name. The neutral default: these protocols hide
+	// behind QUIC or a cover handshake rather than presenting a trusted name,
+	// so a real certificate is an option, not a requirement.
+	SingboxCertSelf SingboxCertMode = "self"
+	// SingboxCertFile points sing-box at certificate and key files on disk.
+	SingboxCertFile SingboxCertMode = "file"
+	// SingboxCertInline carries the certificate and key as PEM in the inbound.
+	SingboxCertInline SingboxCertMode = "inline"
+)
+
+var singboxCertModes = []SingboxCertMode{SingboxCertSelf, SingboxCertFile, SingboxCertInline}
+
+// singboxTLSVersions are the TLS versions sing-box accepts for min/max.
+var singboxTLSVersions = []string{"1.0", "1.1", "1.2", "1.3"}
+
+// SingboxTLS is the server-side TLS of a sing-box inbound: the handshake it
+// presents. It maps to sing-box's InboundTLS block. The certificate is the
+// panel's to draw on create in the self mode; the operator supplies it in the
+// file or inline modes.
+type SingboxTLS struct {
+	// ServerName is the name the certificate is for and the SNI clients send.
+	ServerName string `json:"serverName,omitempty"`
+	// ALPN is the application protocols offered. Hysteria2 and TUIC ride h3.
+	ALPN []string `json:"alpn,omitempty"`
+	// MinVersion and MaxVersion bound the TLS version; empty leaves sing-box's
+	// own default.
+	MinVersion string `json:"minVersion,omitempty"`
+	MaxVersion string `json:"maxVersion,omitempty"`
+	// CipherSuites restricts the TLS 1.2 cipher suites; empty leaves the
+	// default set.
+	CipherSuites []string `json:"cipherSuites,omitempty"`
+	// CertMode is where the certificate comes from.
+	CertMode SingboxCertMode `json:"certMode,omitempty"`
+	// CertPath and KeyPath are the files, in the file mode.
+	CertPath string `json:"certPath,omitempty"`
+	KeyPath  string `json:"keyPath,omitempty"`
+	// Cert and Key are PEM, in the inline mode and where the panel has drawn a
+	// self-signed pair for the self mode.
+	Cert string `json:"cert,omitempty"`
+	Key  string `json:"key,omitempty"`
+}
+
+// normalize defaults the TLS block. It does not draw the self-signed pair --
+// that is the create path's, which has the panel's key material -- it only
+// settles the mode and the server name's companions.
+func (t *SingboxTLS) normalize(defaultALPN []string) {
+	if t.CertMode == "" {
+		t.CertMode = SingboxCertSelf
+	}
+	if len(t.ALPN) == 0 && len(defaultALPN) > 0 {
+		t.ALPN = slices.Clone(defaultALPN)
+	}
+	t.ServerName = strings.TrimSpace(t.ServerName)
+	t.CertPath = strings.TrimSpace(t.CertPath)
+	t.KeyPath = strings.TrimSpace(t.KeyPath)
+}
+
+// validateShape checks the TLS block except the certificate the panel draws on
+// create: the mode is known, and the file mode has its paths.
+func (t SingboxTLS) validateShape() error {
+	if t.CertMode != "" && !slices.Contains(singboxCertModes, t.CertMode) {
+		return fmt.Errorf("tls: unknown certificate mode %q", t.CertMode)
+	}
+	if t.MinVersion != "" && !slices.Contains(singboxTLSVersions, t.MinVersion) {
+		return fmt.Errorf("tls: unknown min version %q", t.MinVersion)
+	}
+	if t.MaxVersion != "" && !slices.Contains(singboxTLSVersions, t.MaxVersion) {
+		return fmt.Errorf("tls: unknown max version %q", t.MaxVersion)
+	}
+	switch t.CertMode {
+	case SingboxCertFile:
+		if t.CertPath == "" || t.KeyPath == "" {
+			return fmt.Errorf("tls: the file mode needs a certificate and a key path")
+		}
+	case SingboxCertInline:
+		if strings.TrimSpace(t.Cert) == "" || strings.TrimSpace(t.Key) == "" {
+			return fmt.Errorf("tls: the inline mode needs a certificate and a key")
+		}
+	}
+	return nil
+}
+
+// NeedsDrawnCert reports whether the create path must draw a self-signed
+// certificate for this TLS block: the self mode with nothing drawn yet.
+func (t SingboxTLS) NeedsDrawnCert() bool {
+	return (t.CertMode == "" || t.CertMode == SingboxCertSelf) && strings.TrimSpace(t.Cert) == ""
+}
+
+// --- Hysteria2 ---------------------------------------------------------------
+
+// Hysteria2ObfsType is the obfuscation wrapped around Hysteria2's QUIC.
+type Hysteria2ObfsType string
+
+const (
+	// Hysteria2ObfsNone is plain QUIC, which already looks like HTTP/3.
+	Hysteria2ObfsNone Hysteria2ObfsType = ""
+	// Hysteria2ObfsSalamander scrambles the QUIC packets with a shared
+	// password so a censor cannot fingerprint the handshake.
+	Hysteria2ObfsSalamander Hysteria2ObfsType = "salamander"
+)
+
+// Hysteria2Obfs is Hysteria2's packet obfuscation. The password is shared by
+// every device on the inbound and drawn by the panel on create when the layer
+// is on.
+type Hysteria2Obfs struct {
+	Type     Hysteria2ObfsType `json:"type,omitempty"`
+	Password string            `json:"password,omitempty"`
+}
+
+// Hysteria2MasqType is what Hysteria2's TLS face answers to a plain browser.
+type Hysteria2MasqType string
+
+const (
+	Hysteria2MasqNone   Hysteria2MasqType = ""
+	Hysteria2MasqProxy  Hysteria2MasqType = "proxy"  // reverse-proxy a real site
+	Hysteria2MasqFile   Hysteria2MasqType = "file"   // serve a directory
+	Hysteria2MasqString Hysteria2MasqType = "string" // a fixed response
+)
+
+var hysteria2MasqTypes = []Hysteria2MasqType{Hysteria2MasqNone, Hysteria2MasqProxy, Hysteria2MasqFile, Hysteria2MasqString}
+
+// Hysteria2Masquerade is what a non-client that reaches the port sees, so the
+// inbound looks like an ordinary web server rather than returning a 404.
+type Hysteria2Masquerade struct {
+	Type Hysteria2MasqType `json:"type,omitempty"`
+	// URL is the site reverse-proxied, in the proxy mode.
+	URL string `json:"url,omitempty"`
+	// Directory is the web root served, in the file mode.
+	Directory string `json:"directory,omitempty"`
+	// Status and Content are the fixed response, in the string mode.
+	Status  int    `json:"status,omitempty"`
+	Content string `json:"content,omitempty"`
+}
+
+// Hysteria2Params is a Hysteria2 inbound: QUIC with an optional obfuscation
+// layer, a mandatory TLS face with an HTTP masquerade, and a per-device
+// password. Every new field is omitempty so an untouched inbound carries none
+// of it and generates a minimal config.
+type Hysteria2Params struct {
+	TLS        SingboxTLS          `json:"tls,omitzero"`
+	Obfs       Hysteria2Obfs       `json:"obfs,omitzero"`
+	Masquerade Hysteria2Masquerade `json:"masquerade,omitzero"`
+	// UpMbps and DownMbps cap the server's view of each client's bandwidth;
+	// zero leaves it to the client's own estimate. Ignored when
+	// IgnoreClientBandwidth is set.
+	UpMbps   int `json:"upMbps,omitempty"`
+	DownMbps int `json:"downMbps,omitempty"`
+	// IgnoreClientBandwidth tells the server to use its own congestion control
+	// (BBR) and ignore the client's bandwidth hints. Mutually exclusive with
+	// the up/down caps.
+	IgnoreClientBandwidth bool `json:"ignoreClientBandwidth,omitempty"`
+}
+
+// Normalize settles defaults so an untouched inbound is served the plain way.
+func (p *Hysteria2Params) Normalize() {
+	p.TLS.normalize([]string{"h3"})
+	if p.IgnoreClientBandwidth {
+		// The client-ignoring mode and the explicit caps cannot both apply;
+		// the mode wins, so the stored inbound and what is served agree.
+		p.UpMbps = 0
+		p.DownMbps = 0
+	}
+	if p.Obfs.Type == Hysteria2ObfsNone {
+		// No obfuscation means no password to carry.
+		p.Obfs.Password = ""
+	}
+}
+
+// ValidateShape checks everything except the secrets the panel draws on create
+// (the obfs password and a self-signed certificate).
+func (p Hysteria2Params) ValidateShape() error {
+	if err := p.TLS.validateShape(); err != nil {
+		return fmt.Errorf("hysteria2: %w", err)
+	}
+	if p.Obfs.Type != Hysteria2ObfsNone && p.Obfs.Type != Hysteria2ObfsSalamander {
+		return fmt.Errorf("hysteria2: unknown obfs type %q", p.Obfs.Type)
+	}
+	if !slices.Contains(hysteria2MasqTypes, p.Masquerade.Type) {
+		return fmt.Errorf("hysteria2: unknown masquerade type %q", p.Masquerade.Type)
+	}
+	switch p.Masquerade.Type {
+	case Hysteria2MasqProxy:
+		if strings.TrimSpace(p.Masquerade.URL) == "" {
+			return fmt.Errorf("hysteria2: the proxy masquerade needs a URL")
+		}
+	case Hysteria2MasqFile:
+		if strings.TrimSpace(p.Masquerade.Directory) == "" {
+			return fmt.Errorf("hysteria2: the file masquerade needs a directory")
+		}
+	}
+	if p.UpMbps < 0 || p.DownMbps < 0 {
+		return fmt.Errorf("hysteria2: bandwidth cannot be negative")
+	}
+	if p.IgnoreClientBandwidth && (p.UpMbps > 0 || p.DownMbps > 0) {
+		return fmt.Errorf("hysteria2: ignore-client-bandwidth and the up/down caps cannot both be set")
+	}
+	return nil
+}

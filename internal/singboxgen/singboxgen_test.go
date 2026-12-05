@@ -1,0 +1,205 @@
+package singboxgen
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/abolfazl/w-ui/internal/sbconf"
+)
+
+// hy2State builds a state with one Hysteria2 inbound carrying the given params
+// JSON and two devices, as the panel would write.
+func hy2State(inboundJSON string) *sbconf.State {
+	return &sbconf.State{Interfaces: []sbconf.Iface{{
+		ID: 7, Name: "hy0", Protocol: "hysteria2", Port: 8443,
+		Inbound: json.RawMessage(inboundJSON),
+		Accounts: []sbconf.Account{
+			{ID: 1, Name: "acct-1", Secret: "pw1"},
+			{ID: 2, Name: "acct-2", Secret: "pw2"},
+		},
+	}}}
+}
+
+// parse decodes the generated config and returns the tree and the first served
+// inbound (there is no control inbound in sing-box; stats is a gRPC listener).
+func parse(t *testing.T, body []byte) (cfg map[string]any, inbounds []any) {
+	t.Helper()
+	if err := json.Unmarshal(body, &cfg); err != nil {
+		t.Fatalf("generated config is not JSON: %v", err)
+	}
+	inbounds, _ = cfg["inbounds"].([]any)
+	return cfg, inbounds
+}
+
+func statsBlock(t *testing.T, cfg map[string]any) map[string]any {
+	t.Helper()
+	exp, _ := cfg["experimental"].(map[string]any)
+	api, _ := exp["v2ray_api"].(map[string]any)
+	st, _ := api["stats"].(map[string]any)
+	if st == nil {
+		t.Fatal("no experimental.v2ray_api.stats block")
+	}
+	return st
+}
+
+// The config always carries the V2Ray stats listener, enabled, or the agent's
+// QueryStats has nothing to read usage from.
+func TestConfigAlwaysHasStats(t *testing.T) {
+	body, _, err := Config(hy2State(`{"tls":{"certMode":"inline","cert":"C","key":"K"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := parse(t, body)
+	exp, _ := cfg["experimental"].(map[string]any)
+	api, _ := exp["v2ray_api"].(map[string]any)
+	if api["listen"] != StatsAddr {
+		t.Errorf("stats listen = %v, want %v", api["listen"], StatsAddr)
+	}
+	st := statsBlock(t, cfg)
+	if st["enabled"] != true {
+		t.Error("stats not enabled")
+	}
+}
+
+// Every device is a named user on the inbound, and every name is listed in the
+// stats policy so per-user counters are emitted.
+func TestHysteria2UsersAndStatsNames(t *testing.T) {
+	body, _, err := Config(hy2State(`{"tls":{"certMode":"inline","cert":"C","key":"K"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, inbounds := parse(t, body)
+	if len(inbounds) != 1 {
+		t.Fatalf("want one inbound, got %d", len(inbounds))
+	}
+	in, _ := inbounds[0].(map[string]any)
+	if in["type"] != "hysteria2" || in["tag"] != "in-7" {
+		t.Errorf("inbound type/tag wrong: %v / %v", in["type"], in["tag"])
+	}
+	if in["listen_port"].(float64) != 8443 {
+		t.Errorf("listen_port = %v", in["listen_port"])
+	}
+	users, _ := in["users"].([]any)
+	if len(users) != 2 {
+		t.Fatalf("want two users, got %d", len(users))
+	}
+	u0, _ := users[0].(map[string]any)
+	if u0["name"] != "acct-1" || u0["password"] != "pw1" {
+		t.Errorf("first user wrong: %v", u0)
+	}
+	st := statsBlock(t, cfg)
+	names, _ := st["users"].([]any)
+	if len(names) != 2 {
+		t.Errorf("stats users = %v, want 2", names)
+	}
+	ins, _ := st["inbounds"].([]any)
+	if len(ins) != 1 || ins[0] != "in-7" {
+		t.Errorf("stats inbounds = %v, want [in-7]", ins)
+	}
+}
+
+// Bandwidth caps and obfuscation appear only when set.
+func TestHysteria2OptionalFields(t *testing.T) {
+	// Nothing optional set: no up/down, no obfs, no masquerade.
+	body, _, err := Config(hy2State(`{"tls":{"certMode":"inline","cert":"C","key":"K"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, inbounds := parse(t, body)
+	in, _ := inbounds[0].(map[string]any)
+	for _, k := range []string{"up_mbps", "down_mbps", "ignore_client_bandwidth", "obfs", "masquerade"} {
+		if _, ok := in[k]; ok {
+			t.Errorf("unset field %q was emitted", k)
+		}
+	}
+
+	// Caps + salamander obfs + proxy masquerade all set.
+	body, _, err = Config(hy2State(`{"tls":{"certMode":"inline","cert":"C","key":"K"},"upMbps":100,"downMbps":50,"obfs":{"type":"salamander","password":"obf"},"masquerade":{"type":"proxy","url":"https://example.org"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, inbounds = parse(t, body)
+	in, _ = inbounds[0].(map[string]any)
+	if in["up_mbps"].(float64) != 100 || in["down_mbps"].(float64) != 50 {
+		t.Errorf("bandwidth caps wrong: %v %v", in["up_mbps"], in["down_mbps"])
+	}
+	obfs, _ := in["obfs"].(map[string]any)
+	if obfs["type"] != "salamander" || obfs["password"] != "obf" {
+		t.Errorf("obfs wrong: %v", obfs)
+	}
+	masq, _ := in["masquerade"].(map[string]any)
+	if masq["type"] != "proxy" || masq["url"] != "https://example.org" {
+		t.Errorf("masquerade wrong: %v", masq)
+	}
+}
+
+// The inline/self TLS cert is emitted as a line array; the file mode as paths.
+func TestHysteria2TLSModes(t *testing.T) {
+	body, _, err := Config(hy2State(`{"tls":{"certMode":"inline","serverName":"a.example","alpn":["h3"],"minVersion":"1.3","cert":"-----BEGIN-----\nAAAA\n-----END-----","key":"-----BEGIN KEY-----\nBBBB\n-----END KEY-----"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, inbounds := parse(t, body)
+	in, _ := inbounds[0].(map[string]any)
+	tls, _ := in["tls"].(map[string]any)
+	if tls["enabled"] != true || tls["server_name"] != "a.example" || tls["min_version"] != "1.3" {
+		t.Errorf("tls block wrong: %v", tls)
+	}
+	cert, _ := tls["certificate"].([]any)
+	if len(cert) != 3 || cert[0] != "-----BEGIN-----" {
+		t.Errorf("certificate lines wrong: %v", cert)
+	}
+
+	body, _, err = Config(hy2State(`{"tls":{"certMode":"file","certPath":"/c.pem","keyPath":"/k.pem"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, inbounds = parse(t, body)
+	in, _ = inbounds[0].(map[string]any)
+	tls, _ = in["tls"].(map[string]any)
+	if tls["certificate_path"] != "/c.pem" || tls["key_path"] != "/k.pem" {
+		t.Errorf("file-mode tls wrong: %v", tls)
+	}
+}
+
+// An inbound of a protocol this sing-box build does not serve is skipped with a
+// note, not emitted half-formed, and does not stop the rest.
+func TestUnservedProtocolIsNoted(t *testing.T) {
+	st := &sbconf.State{Interfaces: []sbconf.Iface{
+		{ID: 1, Name: "m", Protocol: "masque", Port: 443, Inbound: json.RawMessage(`{}`)},
+		{ID: 2, Name: "h", Protocol: "hysteria2", Port: 8443, Inbound: json.RawMessage(`{"tls":{"certMode":"inline","cert":"C","key":"K"}}`)},
+	}}
+	body, notes, err := Config(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(notes) != 1 {
+		t.Fatalf("want one note, got %v", notes)
+	}
+	_, inbounds := parse(t, body)
+	if len(inbounds) != 1 {
+		t.Fatalf("want the served inbound only, got %d", len(inbounds))
+	}
+	in, _ := inbounds[0].(map[string]any)
+	if in["tag"] != "in-2" {
+		t.Errorf("served the wrong inbound: %v", in["tag"])
+	}
+}
+
+// An empty state generates a valid config with an empty inbound list.
+func TestEmptyState(t *testing.T) {
+	body, notes, err := Config(&sbconf.State{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(notes) != 0 {
+		t.Errorf("unexpected notes: %v", notes)
+	}
+	cfg, inbounds := parse(t, body)
+	if len(inbounds) != 0 {
+		t.Errorf("want no inbounds, got %d", len(inbounds))
+	}
+	if _, ok := cfg["experimental"]; !ok {
+		t.Error("empty state still needs the stats block")
+	}
+}
