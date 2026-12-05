@@ -161,6 +161,84 @@ export function ocPayload(oc) {
   return out
 }
 
+// A comma/space/newline separated list, trimmed and emptied of blanks.
+const list = (s) => (s || '').split(/[,\s]+/).map((v) => v.trim()).filter(Boolean)
+// "Key: Value" lines to a header map; the first colon splits each line.
+const headerMap = (s) => {
+  const out = {}
+  for (const line of (s || '').split(/\r?\n/)) {
+    const i = line.indexOf(':')
+    if (i < 0) continue
+    const k = line.slice(0, i).trim()
+    const v = line.slice(i + 1).trim()
+    if (k) out[k] = v
+  }
+  return out
+}
+// A number from a form string, or undefined so an empty box writes nothing.
+const num = (s) => {
+  const n = parseInt(String(s ?? '').trim(), 10)
+  return Number.isFinite(n) && String(s).trim() !== '' ? n : undefined
+}
+
+// The socket options the form carries, emitted only when the operator turned
+// sockopt on and set something; a zero sockopt writes nothing, so an inbound
+// that never touched it is byte-identical.
+function sockoptPayload(so) {
+  if (!so || !so.on) return undefined
+  const out = {}
+  if (so.acceptProxyProtocol) out.acceptProxyProtocol = true
+  if (so.tcpFastOpen) out.tcpFastOpen = true
+  if (num(so.mark) !== undefined) out.mark = num(so.mark)
+  if (so.tproxy) out.tproxy = so.tproxy
+  if (so.tcpMptcp) out.tcpMptcp = true
+  if (so.domainStrategy) out.domainStrategy = so.domainStrategy
+  if ((so.dialerProxy || '').trim()) out.dialerProxy = so.dialerProxy.trim()
+  if (num(so.tcpKeepAliveIdle) !== undefined) out.tcpKeepAliveIdle = num(so.tcpKeepAliveIdle)
+  if (num(so.tcpKeepAliveInterval) !== undefined) out.tcpKeepAliveInterval = num(so.tcpKeepAliveInterval)
+  if (num(so.tcpUserTimeout) !== undefined) out.tcpUserTimeout = num(so.tcpUserTimeout)
+  if (so.tcpcongestion) out.tcpcongestion = so.tcpcongestion
+  if (so.v6only) out.v6only = true
+  if ((so.interface || '').trim()) out.interface = so.interface.trim()
+  if (num(so.tcpMaxSeg) !== undefined) out.tcpMaxSeg = num(so.tcpMaxSeg)
+  return Object.keys(out).length ? out : undefined
+}
+
+// The extra stream tuning the form carries, folded to model.XrayStream and
+// emitted only where a field is set. Each knob is kept to the transports it
+// belongs to, so switching transport never carries a stale setting across.
+function streamPayload(x, transport) {
+  const st = x?.stream || {}
+  const out = {}
+  if (['tcp', 'ws', 'httpupgrade'].includes(transport) && st.proxyProtocol) out.proxyProtocol = true
+  if (transport === 'tcp' && st.tcpHeaderHttp) {
+    out.tcpHeaderHttp = true
+    const host = list(st.httpHost)
+    const path = list(st.httpPath)
+    if (host.length) out.httpHost = host
+    if (path.length) out.httpPath = path
+  }
+  if (['ws', 'httpupgrade'].includes(transport)) {
+    const hdrs = headerMap(st.wsHeaders)
+    if (Object.keys(hdrs).length) out.wsHeaders = hdrs
+  }
+  if (transport === 'ws' && num(st.heartbeat) !== undefined) out.heartbeat = num(st.heartbeat)
+  if (transport === 'grpc') {
+    if (st.grpcMultiMode) out.grpcMultiMode = true
+    if ((st.grpcAuthority || '').trim()) out.grpcAuthority = st.grpcAuthority.trim()
+  }
+  if (transport === 'kcp') {
+    if (num(st.kcpMtu) !== undefined) out.kcpMtu = num(st.kcpMtu)
+    if (num(st.kcpTti) !== undefined) out.kcpTti = num(st.kcpTti)
+    if (num(st.kcpUp) !== undefined) out.kcpUp = num(st.kcpUp)
+    if (num(st.kcpDown) !== undefined) out.kcpDown = num(st.kcpDown)
+    if (st.kcpCongestion) out.kcpCongestion = true
+  }
+  const sock = sockoptPayload(x?.sockopt)
+  if (sock) out.sockopt = sock
+  return Object.keys(out).length ? out : undefined
+}
+
 // A native xray inbound as the server's model.XrayParams takes it. The panel
 // draws a Reality inbound's keys, so the form sends only the site Reality
 // borrows a handshake from, as the dest and the one server name. A flow is
@@ -170,7 +248,10 @@ export function xrayPayload(x) {
   // Shadowsocks carries its own encryption over plain TCP: no transport
   // security, and a cipher instead. The panel draws the keys.
   if (variant === 'shadowsocks') {
-    return { variant, transport: 'tcp', security: 'none', method: x?.method || '2022-blake3-aes-128-gcm' }
+    const ss = { variant, transport: 'tcp', security: 'none', method: x?.method || '2022-blake3-aes-128-gcm' }
+    const stream = streamPayload(x, 'tcp')
+    if (stream) ss.stream = stream
+    return ss
   }
   const transport = x?.transport || 'tcp'
   const security = x?.security || 'reality'
@@ -211,6 +292,8 @@ export function xrayPayload(x) {
     const seed = (x?.seed || '').trim()
     if (seed) out.seed = seed
   }
+  const stream = streamPayload(x, transport)
+  if (stream) out.stream = stream
   // Routing. "" (off) sends nothing, so an inbound that follows no policy stays
   // byte-identical to before. "global" has the panel's own routing overlaid at
   // sync time; "custom" keeps the inbound's own stored routing as it is (the

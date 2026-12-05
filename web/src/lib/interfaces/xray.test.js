@@ -65,6 +65,32 @@ describe('the xray form, folded to the wire', () => {
     expect(xrayPayload({ variant: 'vmess', transport: 'tcp', security: 'tls', vlessEnc: true })).not.toHaveProperty('vlessEnc')
   })
 
+  it('emits no stream when the transport tab is untouched, so an inbound stays byte-identical', () => {
+    expect(xrayPayload({ variant: 'vless', transport: 'tcp', security: 'none' })).not.toHaveProperty('stream')
+    expect(xrayPayload({ variant: 'vless', transport: 'ws', security: 'tls', stream: { proxyProtocol: false }, sockopt: { on: false } })).not.toHaveProperty('stream')
+  })
+
+  it('folds the transport tuning to stream, each knob only on its own transport', () => {
+    const ws = xrayPayload({ variant: 'vless', transport: 'ws', security: 'none', stream: { proxyProtocol: true, wsHeaders: 'X-A: 1\nX-B: two', heartbeat: '30' } })
+    expect(ws.stream).toEqual({ proxyProtocol: true, wsHeaders: { 'X-A': '1', 'X-B': 'two' }, heartbeat: 30 })
+    const tcp = xrayPayload({ variant: 'vless', transport: 'tcp', security: 'none', stream: { tcpHeaderHttp: true, httpHost: 'a.com, b.com', httpPath: '/x' } })
+    expect(tcp.stream).toEqual({ tcpHeaderHttp: true, httpHost: ['a.com', 'b.com'], httpPath: ['/x'] })
+    // A ws-only knob must not survive a switch to grpc.
+    const grpc = xrayPayload({ variant: 'vless', transport: 'grpc', security: 'none', stream: { heartbeat: '30', grpcMultiMode: true, grpcAuthority: 'g.com' } })
+    expect(grpc.stream).toEqual({ grpcMultiMode: true, grpcAuthority: 'g.com' })
+    const kcp = xrayPayload({ variant: 'vless', transport: 'kcp', security: 'none', stream: { kcpMtu: '1350', kcpUp: '5', kcpCongestion: true } })
+    expect(kcp.stream).toMatchObject({ kcpMtu: 1350, kcpUp: 5, kcpCongestion: true })
+  })
+
+  it('emits sockopt only when turned on and something set', () => {
+    expect(xrayPayload({ variant: 'vless', transport: 'tcp', security: 'none', sockopt: { on: true } })).not.toHaveProperty('stream')
+    const p = xrayPayload({ variant: 'vless', transport: 'tcp', security: 'none', sockopt: { on: true, tcpFastOpen: true, mark: '255', tproxy: 'tproxy', tcpcongestion: 'bbr', mptcp: false } })
+    expect(p.stream.sockopt).toEqual({ tcpFastOpen: true, mark: 255, tproxy: 'tproxy', tcpcongestion: 'bbr' })
+    // Shadowsocks rides tcp, so its sockopt still reaches the wire.
+    const ss = xrayPayload({ variant: 'shadowsocks', method: '2022-blake3-aes-128-gcm', sockopt: { on: true, tcpFastOpen: true } })
+    expect(ss.stream.sockopt).toEqual({ tcpFastOpen: true })
+  })
+
   it('sends routing and geo only once a mode is chosen, so an off inbound stays byte-identical', () => {
     expect(xrayPayload({ variant: 'vless', routingMode: '' })).not.toHaveProperty('routingMode')
     expect(xrayPayload({ variant: 'vless', routingMode: '' })).not.toHaveProperty('geo')

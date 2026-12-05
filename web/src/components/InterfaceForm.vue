@@ -56,10 +56,81 @@ const defaults = {
 // A native xray inbound as the form holds it: the panel draws the Reality keys,
 // so the operator chooses only the transport, the security and the site Reality
 // borrows a handshake from.
-const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '', headerType: 'none', seed: '', fallbackDest: '', xhttpMode: 'auto', sniffing: false, vlessEnc: false, ech: false, echPublicName: '', routingMode: 'global', routing: null, geoMode: 'manual', geoSource: '' }
+// The socket options a native inbound may carry, blank by default so an
+// untouched inbound sends none. Numbers are kept as strings: an empty box reads
+// as "xray's default", not as zero.
+const XRAY_STREAM_DEFAULTS = () => ({
+  proxyProtocol: false,
+  tcpHeaderHttp: false, httpHost: '', httpPath: '',
+  wsHeaders: '', heartbeat: '',
+  grpcMultiMode: false, grpcAuthority: '',
+  kcpMtu: '', kcpTti: '', kcpUp: '', kcpDown: '', kcpCongestion: false,
+})
+const XRAY_SOCKOPT_DEFAULTS = () => ({
+  on: false,
+  acceptProxyProtocol: false, tcpFastOpen: false, mark: '', tproxy: '',
+  tcpMptcp: false, domainStrategy: '', dialerProxy: '',
+  tcpKeepAliveIdle: '', tcpKeepAliveInterval: '', tcpUserTimeout: '',
+  tcpcongestion: '', v6only: false, interface: '', tcpMaxSeg: '',
+})
+const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '', headerType: 'none', seed: '', fallbackDest: '', xhttpMode: 'auto', sniffing: false, vlessEnc: false, ech: false, echPublicName: '', routingMode: 'global', routing: null, geoMode: 'manual', geoSource: '', stream: XRAY_STREAM_DEFAULTS(), sockopt: XRAY_SOCKOPT_DEFAULTS() }
+
+// A map of request headers reads back as "Key: Value" lines, and is parsed the
+// same way on the way out. One per line; the first colon splits each.
+const headersToText = (m) => Object.entries(m || {}).map(([k, v]) => `${k}: ${v}`).join('\n')
+// The listener's sockopt reads back from the stored stream.sockopt; "on" is
+// true when the stored inbound carried any socket option at all.
+const sockoptForm = (so) => {
+  const base = XRAY_SOCKOPT_DEFAULTS()
+  if (!so) return base
+  const num = (n) => (n ? String(n) : '')
+  return {
+    on: Object.keys(so).length > 0,
+    acceptProxyProtocol: !!so.acceptProxyProtocol,
+    tcpFastOpen: !!so.tcpFastOpen,
+    mark: num(so.mark),
+    tproxy: so.tproxy || '',
+    tcpMptcp: !!so.tcpMptcp,
+    domainStrategy: so.domainStrategy || '',
+    dialerProxy: so.dialerProxy || '',
+    tcpKeepAliveIdle: num(so.tcpKeepAliveIdle),
+    tcpKeepAliveInterval: num(so.tcpKeepAliveInterval),
+    tcpUserTimeout: num(so.tcpUserTimeout),
+    tcpcongestion: so.tcpcongestion || '',
+    v6only: !!so.v6only,
+    interface: so.interface || '',
+    tcpMaxSeg: num(so.tcpMaxSeg),
+  }
+}
+// A fresh copy of the defaults, with its own stream/sockopt objects so two
+// forms never share a nested object.
+const freshXray = () => ({ ...XRAY_DEFAULTS, stream: XRAY_STREAM_DEFAULTS(), sockopt: XRAY_SOCKOPT_DEFAULTS() })
+const streamForm = (st) => {
+  const base = XRAY_STREAM_DEFAULTS()
+  if (!st) return base
+  const num = (n) => (n ? String(n) : '')
+  return {
+    proxyProtocol: !!st.proxyProtocol,
+    tcpHeaderHttp: !!st.tcpHeaderHttp,
+    httpHost: (st.httpHost || []).join(', '),
+    httpPath: (st.httpPath || []).join(', '),
+    wsHeaders: headersToText(st.wsHeaders),
+    heartbeat: num(st.heartbeat),
+    grpcMultiMode: !!st.grpcMultiMode,
+    grpcAuthority: st.grpcAuthority || '',
+    kcpMtu: num(st.kcpMtu), kcpTti: num(st.kcpTti),
+    kcpUp: num(st.kcpUp), kcpDown: num(st.kcpDown),
+    kcpCongestion: !!st.kcpCongestion,
+  }
+}
 // The transports a Reality handshake can wrap: it reads a TLS ClientHello, which
 // the UDP and WebSocket streams do not carry.
 const XRAY_REALITY_NETWORKS = ['tcp', 'grpc', 'xhttp']
+// The sockopt choices: transparent-proxy modes, congestion algorithms, and the
+// per-connection domain-resolution strategies, each with a blank "xray default".
+const XRAY_SOCKOPT_TPROXY = ['off', 'redirect', 'tproxy']
+const XRAY_SOCKOPT_CONGESTION = ['bbr', 'cubic', 'reno']
+const XRAY_SOCKOPT_DOMAINSTRAT = ['AsIs', 'UseIP', 'UseIPv4', 'UseIPv6', 'UseIPv6v4', 'UseIPv4v6', 'ForceIP', 'ForceIPv4', 'ForceIPv6', 'ForceIPv6v4', 'ForceIPv4v6']
 const xrayForm = (x) =>
   x
     ? {
@@ -90,8 +161,10 @@ const xrayForm = (x) =>
         routing: x.routing || null,
         geoMode: x.geo?.mode || 'manual',
         geoSource: x.geo?.source || '',
+        stream: streamForm(x.stream),
+        sockopt: sockoptForm(x.stream?.sockopt),
       }
-    : { ...XRAY_DEFAULTS }
+    : freshXray()
 
 // The four ways into an IKEv2 tunnel, each a type in a device's own VPN
 // settings.
@@ -172,7 +245,7 @@ const form = ref(
         // panel's own certificate when it covers the address.
         oc: { dtls: true, camouflage: true, camouflageSecret: '', usePanelCert: true },
         // Native xray's inbound; the panel draws the Reality keys on create.
-        xray: { ...XRAY_DEFAULTS },
+        xray: freshXray(),
         // Drawn by the panel for this server the moment AmneziaWG is chosen.
         awg: null,
         awgLevel: 'modern',
@@ -211,6 +284,7 @@ const xin = ref(null)
 // editor's state.
 const XRAY_TABS = [
   { key: 'basics', icon: 'ProfileOutlined' },
+  { key: 'transport', icon: 'DeploymentUnitOutlined' },
   { key: 'security', icon: 'SafetyCertificateOutlined' },
   { key: 'sniffing', icon: 'EyeOutlined' },
   { key: 'routing', icon: 'ShareAltOutlined' },
@@ -483,7 +557,7 @@ function chooseProtocol(p) {
   form.value.transport = 'udp'
   form.value.transportPort = ''
   form.value.ws = wsOf(null)
-  form.value.xray = { ...XRAY_DEFAULTS }
+  form.value.xray = freshXray()
 }
 
 const fieldError = ref('')
@@ -1327,6 +1401,154 @@ defineExpose({ showError })
               </div>
             </div>
 
+            <!-- Transport: the PROXY protocol, per-transport detail, and the
+                 listener's socket options. -->
+            <div v-show="xrayTab === 'transport'" class="xray-panel" role="tabpanel">
+              <div v-if="form.xray.variant === 'shadowsocks'" class="aalert info slim"><AntIcon name="InfoCircleOutlined" /><span>{{ t('interface.xrayTransportSsNote') }}</span></div>
+              <template v-else>
+                <!-- PROXY protocol: where a fronting CDN or balancer prepends it. -->
+                <div v-if="['tcp', 'ws', 'httpupgrade'].includes(form.xray.transport)" class="aform-item">
+                  <div class="opt-card" :class="{ on: form.xray.stream.proxyProtocol }">
+                    <div class="opt-text">
+                      <div class="opt-title">{{ t('interface.xrayProxyProtocol') }}</div>
+                      <div class="opt-desc">{{ t('interface.xrayProxyProtocolDesc') }}</div>
+                    </div>
+                    <Toggle v-model="form.xray.stream.proxyProtocol" :label="t('interface.xrayProxyProtocol')" />
+                  </div>
+                </div>
+
+                <!-- raw-tcp HTTP masquerade. -->
+                <template v-if="form.xray.transport === 'tcp'">
+                  <div class="aform-item">
+                    <div class="opt-card" :class="{ on: form.xray.stream.tcpHeaderHttp }">
+                      <div class="opt-text">
+                        <div class="opt-title">{{ t('interface.xrayTcpMasq') }}</div>
+                        <div class="opt-desc">{{ t('interface.xrayTcpMasqDesc') }}</div>
+                      </div>
+                      <Toggle v-model="form.xray.stream.tcpHeaderHttp" :label="t('interface.xrayTcpMasq')" />
+                    </div>
+                  </div>
+                  <div v-if="form.xray.stream.tcpHeaderHttp" class="arow16">
+                    <div class="acol12">
+                      <div class="aform-item">
+                        <label class="aform-label" for="if-xray-masqhost">{{ t('interface.xrayMasqHost') }}</label>
+                        <label class="ainput block"><input id="if-xray-masqhost" v-model="form.xray.stream.httpHost" class="ltr" autocomplete="off" spellcheck="false" placeholder="a.example.com, b.example.com" /></label>
+                        <p class="field-hint">{{ t('interface.xrayMasqHostHint') }}</p>
+                      </div>
+                    </div>
+                    <div class="acol12">
+                      <div class="aform-item">
+                        <label class="aform-label" for="if-xray-masqpath">{{ t('interface.xrayMasqPath') }}</label>
+                        <label class="ainput block"><input id="if-xray-masqpath" v-model="form.xray.stream.httpPath" class="ltr" autocomplete="off" spellcheck="false" placeholder="/, /assets" /></label>
+                        <p class="field-hint">{{ t('interface.xrayMasqPathHint') }}</p>
+                      </div>
+                    </div>
+                  </div>
+                </template>
+
+                <!-- ws / httpupgrade extra request headers, and the ws heartbeat. -->
+                <template v-if="['ws', 'httpupgrade'].includes(form.xray.transport)">
+                  <div class="aform-item">
+                    <label class="aform-label" for="if-xray-wshdr">{{ t('interface.xrayWsHeaders') }}</label>
+                    <label class="ainput block area"><textarea id="if-xray-wshdr" v-model="form.xray.stream.wsHeaders" class="ltr" rows="2" autocomplete="off" spellcheck="false" placeholder="X-Header: value"></textarea></label>
+                    <p class="field-hint">{{ t('interface.xrayWsHeadersHint') }}</p>
+                  </div>
+                  <div v-if="form.xray.transport === 'ws'" class="aform-item">
+                    <label class="aform-label" for="if-xray-hb">{{ t('interface.xrayHeartbeat') }}</label>
+                    <label class="ainput number"><input id="if-xray-hb" v-model="form.xray.stream.heartbeat" type="number" min="0" class="ltr" placeholder="0" /></label>
+                    <p class="field-hint">{{ t('interface.xrayHeartbeatHint') }}</p>
+                  </div>
+                </template>
+
+                <!-- grpc multi-mode and the authority header. -->
+                <template v-if="form.xray.transport === 'grpc'">
+                  <div class="aform-item">
+                    <div class="opt-card" :class="{ on: form.xray.stream.grpcMultiMode }">
+                      <div class="opt-text">
+                        <div class="opt-title">{{ t('interface.xrayGrpcMultiMode') }}</div>
+                        <div class="opt-desc">{{ t('interface.xrayGrpcMultiModeDesc') }}</div>
+                      </div>
+                      <Toggle v-model="form.xray.stream.grpcMultiMode" :label="t('interface.xrayGrpcMultiMode')" />
+                    </div>
+                  </div>
+                  <div class="aform-item">
+                    <label class="aform-label" for="if-xray-authority">{{ t('interface.xrayGrpcAuthority') }}</label>
+                    <label class="ainput block"><input id="if-xray-authority" v-model="form.xray.stream.grpcAuthority" class="ltr" autocomplete="off" spellcheck="false" placeholder="grpc.example.com" /></label>
+                  </div>
+                </template>
+
+                <!-- mKCP capacity tuning. -->
+                <template v-if="form.xray.transport === 'kcp'">
+                  <div class="arow16">
+                    <div class="acol6"><div class="aform-item"><label class="aform-label" for="if-xray-kmtu">{{ t('interface.xrayKcpMtu') }}</label><label class="ainput number"><input id="if-xray-kmtu" v-model="form.xray.stream.kcpMtu" type="number" class="ltr" placeholder="1350" /></label></div></div>
+                    <div class="acol6"><div class="aform-item"><label class="aform-label" for="if-xray-ktti">{{ t('interface.xrayKcpTti') }}</label><label class="ainput number"><input id="if-xray-ktti" v-model="form.xray.stream.kcpTti" type="number" class="ltr" placeholder="50" /></label></div></div>
+                    <div class="acol6"><div class="aform-item"><label class="aform-label" for="if-xray-kup">{{ t('interface.xrayKcpUp') }}</label><label class="ainput number"><input id="if-xray-kup" v-model="form.xray.stream.kcpUp" type="number" class="ltr" placeholder="5" /></label></div></div>
+                    <div class="acol6"><div class="aform-item"><label class="aform-label" for="if-xray-kdown">{{ t('interface.xrayKcpDown') }}</label><label class="ainput number"><input id="if-xray-kdown" v-model="form.xray.stream.kcpDown" type="number" class="ltr" placeholder="20" /></label></div></div>
+                  </div>
+                  <div class="aform-item">
+                    <div class="opt-card" :class="{ on: form.xray.stream.kcpCongestion }">
+                      <div class="opt-text">
+                        <div class="opt-title">{{ t('interface.xrayKcpCongestion') }}</div>
+                        <div class="opt-desc">{{ t('interface.xrayKcpCongestionDesc') }}</div>
+                      </div>
+                      <Toggle v-model="form.xray.stream.kcpCongestion" :label="t('interface.xrayKcpCongestion')" />
+                    </div>
+                  </div>
+                </template>
+              </template>
+
+              <!-- Socket options on the listener, for any transport. -->
+              <div class="section-head"><span>{{ t('interface.xraySockopt') }}</span><span class="section-rule"></span></div>
+              <div class="aform-item">
+                <div class="opt-card" :class="{ on: form.xray.sockopt.on }">
+                  <div class="opt-text">
+                    <div class="opt-title">{{ t('interface.xraySockoptOn') }}</div>
+                    <div class="opt-desc">{{ t('interface.xraySockoptDesc') }}</div>
+                  </div>
+                  <Toggle v-model="form.xray.sockopt.on" :label="t('interface.xraySockoptOn')" />
+                </div>
+              </div>
+              <template v-if="form.xray.sockopt.on">
+                <div class="opt-grid">
+                  <div class="opt-card sm" :class="{ on: form.xray.sockopt.acceptProxyProtocol }"><span class="opt-title">{{ t('interface.xraySockoptAcceptProxy') }}</span><Toggle v-model="form.xray.sockopt.acceptProxyProtocol" :label="t('interface.xraySockoptAcceptProxy')" /></div>
+                  <div class="opt-card sm" :class="{ on: form.xray.sockopt.tcpFastOpen }"><span class="opt-title">{{ t('interface.xraySockoptFastOpen') }}</span><Toggle v-model="form.xray.sockopt.tcpFastOpen" :label="t('interface.xraySockoptFastOpen')" /></div>
+                  <div class="opt-card sm" :class="{ on: form.xray.sockopt.tcpMptcp }"><span class="opt-title">{{ t('interface.xraySockoptMptcp') }}</span><Toggle v-model="form.xray.sockopt.tcpMptcp" :label="t('interface.xraySockoptMptcp')" /></div>
+                  <div class="opt-card sm" :class="{ on: form.xray.sockopt.v6only }"><span class="opt-title">{{ t('interface.xraySockoptV6only') }}</span><Toggle v-model="form.xray.sockopt.v6only" :label="t('interface.xraySockoptV6only')" /></div>
+                </div>
+                <div class="arow16">
+                  <div class="acol8">
+                    <div class="aform-item">
+                      <label class="aform-label" for="if-xray-tproxy">{{ t('interface.xraySockoptTproxy') }}</label>
+                      <div class="aselect"><select id="if-xray-tproxy" v-model="form.xray.sockopt.tproxy"><option value="">{{ t('interface.xraySockoptAuto') }}</option><option v-for="m in XRAY_SOCKOPT_TPROXY" :key="m" :value="m">{{ m }}</option></select></div>
+                    </div>
+                  </div>
+                  <div class="acol8">
+                    <div class="aform-item">
+                      <label class="aform-label" for="if-xray-sockds">{{ t('interface.xraySockoptDomainStrategy') }}</label>
+                      <div class="aselect"><select id="if-xray-sockds" v-model="form.xray.sockopt.domainStrategy"><option value="">{{ t('interface.xraySockoptAuto') }}</option><option v-for="m in XRAY_SOCKOPT_DOMAINSTRAT" :key="m" :value="m">{{ m }}</option></select></div>
+                    </div>
+                  </div>
+                  <div class="acol8">
+                    <div class="aform-item">
+                      <label class="aform-label" for="if-xray-sockcong">{{ t('interface.xraySockoptCongestion') }}</label>
+                      <div class="aselect"><select id="if-xray-sockcong" v-model="form.xray.sockopt.tcpcongestion"><option value="">{{ t('interface.xraySockoptAuto') }}</option><option v-for="m in XRAY_SOCKOPT_CONGESTION" :key="m" :value="m">{{ m }}</option></select></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="arow16">
+                  <div class="acol8"><div class="aform-item"><label class="aform-label" for="if-xray-sockmark">{{ t('interface.xraySockoptMark') }}</label><label class="ainput number"><input id="if-xray-sockmark" v-model="form.xray.sockopt.mark" type="number" class="ltr" placeholder="0" /></label></div></div>
+                  <div class="acol8"><div class="aform-item"><label class="aform-label" for="if-xray-sockif">{{ t('interface.xraySockoptInterface') }}</label><label class="ainput block"><input id="if-xray-sockif" v-model="form.xray.sockopt.interface" class="ltr" autocomplete="off" spellcheck="false" placeholder="eth0" /></label></div></div>
+                  <div class="acol8"><div class="aform-item"><label class="aform-label" for="if-xray-sockdp">{{ t('interface.xraySockoptDialerProxy') }}</label><label class="ainput block"><input id="if-xray-sockdp" v-model="form.xray.sockopt.dialerProxy" class="ltr" autocomplete="off" spellcheck="false" /></label></div></div>
+                </div>
+                <div class="arow16">
+                  <div class="acol6"><div class="aform-item"><label class="aform-label" for="if-xray-ski">{{ t('interface.xraySockoptKeepIdle') }}</label><label class="ainput number"><input id="if-xray-ski" v-model="form.xray.sockopt.tcpKeepAliveIdle" type="number" class="ltr" placeholder="0" /></label></div></div>
+                  <div class="acol6"><div class="aform-item"><label class="aform-label" for="if-xray-skv">{{ t('interface.xraySockoptKeepInterval') }}</label><label class="ainput number"><input id="if-xray-skv" v-model="form.xray.sockopt.tcpKeepAliveInterval" type="number" class="ltr" placeholder="0" /></label></div></div>
+                  <div class="acol6"><div class="aform-item"><label class="aform-label" for="if-xray-sut">{{ t('interface.xraySockoptUserTimeout') }}</label><label class="ainput number"><input id="if-xray-sut" v-model="form.xray.sockopt.tcpUserTimeout" type="number" class="ltr" placeholder="0" /></label></div></div>
+                  <div class="acol6"><div class="aform-item"><label class="aform-label" for="if-xray-sms">{{ t('interface.xraySockoptMaxSeg') }}</label><label class="ainput number"><input id="if-xray-sms" v-model="form.xray.sockopt.tcpMaxSeg" type="number" class="ltr" placeholder="0" /></label></div></div>
+                </div>
+              </template>
+            </div>
+
             <!-- Security: how the handshake is disguised and encrypted. -->
             <div v-show="xrayTab === 'security'" class="xray-panel" role="tabpanel">
               <div v-if="form.xray.variant === 'shadowsocks'" class="aalert info slim"><AntIcon name="InfoCircleOutlined" /><span>{{ t('interface.xraySecuritySsNote') }}</span></div>
@@ -1514,13 +1736,23 @@ defineExpose({ showError })
 .arow16 > [class^='acol'] { padding-inline: 8px; min-width: 0; }
 .acol24 { grid-column: 1 / -1; }
 .acol12 { grid-column: span 12; }
+.acol8 { grid-column: span 8; }
 .acol6 { grid-column: span 6; }
 @media (max-width: 768px) {
   .acol12 { grid-column: 1 / -1; }
+  .acol8 { grid-column: span 12; }
   .acol6 { grid-column: span 12; }
   .amodal.w720 { width: calc(100vw - 16px); padding: 16px; max-height: calc(100dvh - 32px); }
   .amodal-backdrop { padding: 16px 8px; align-items: flex-start; }
 }
+
+/* A compact grid of on/off socket options, and the small card each sits in. */
+.opt-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.opt-card.sm { padding: 8px 12px; margin-bottom: 0; }
+.opt-card.sm .opt-title { flex: 1; }
+.ainput.area { padding: 0; }
+.ainput.area textarea { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; padding: 8px 12px; resize: vertical; outline: none; }
+@media (max-width: 480px) { .opt-grid { grid-template-columns: 1fr; } }
 
 .ainput.invalid, .ainput.invalid:hover, .aselect.invalid { border-color: var(--bad); }
 .ainput-suffix { margin-inline-start: 4px; color: var(--faint); font-size: 13px; }
