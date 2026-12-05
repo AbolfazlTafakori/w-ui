@@ -1,0 +1,85 @@
+package singboxagent
+
+import (
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/abolfazl/w-ui/internal/sbconf"
+)
+
+// osFiles is the agent's access to the panel's sing-box directory, through an
+// os.Root so a symlink planted in that directory -- which the panel's
+// unprivileged user owns -- cannot lead the root agent to a file outside it.
+type osFiles struct {
+	root *os.Root
+}
+
+// OpenFiles opens the sing-box directory under the panel's data directory. The
+// returned close releases the root.
+func OpenFiles(dataDir string) (Files, func() error, error) {
+	paths := sbconf.NewPaths(dataDir)
+	if err := os.MkdirAll(paths.Dir, 0o750); err != nil {
+		return nil, nil, fmt.Errorf("singboxagent: %w", err)
+	}
+	root, err := os.OpenRoot(paths.Dir)
+	if err != nil {
+		return nil, nil, fmt.Errorf("singboxagent: %w", err)
+	}
+	return &osFiles{root: root}, root.Close, nil
+}
+
+const (
+	stateName  = "state.json"
+	reportName = "report.json"
+)
+
+// ReadState returns the state the panel wrote, or ok false when there is none.
+func (f *osFiles) ReadState() ([]byte, bool, error) {
+	file, err := f.root.Open(stateName)
+	if os.IsNotExist(err) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("singboxagent: open state: %w", err)
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(file)
+	if err != nil {
+		return nil, false, fmt.Errorf("singboxagent: read state: %w", err)
+	}
+	return raw, true, nil
+}
+
+// WriteReport replaces the report, written through a temporary file renamed into
+// place so a reader never sees half of one.
+func (f *osFiles) WriteReport(r *sbconf.Report) error {
+	body, err := sbconf.EncodeReport(r)
+	if err != nil {
+		return err
+	}
+	const tmp = reportName + ".tmp"
+	w, err := f.root.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o640)
+	if err != nil {
+		return fmt.Errorf("singboxagent: write report: %w", err)
+	}
+	if _, err := w.Write(body); err != nil {
+		w.Close()
+		return fmt.Errorf("singboxagent: write report: %w", err)
+	}
+	if err := w.Close(); err != nil {
+		return fmt.Errorf("singboxagent: write report: %w", err)
+	}
+	if err := f.root.Rename(tmp, reportName); err != nil {
+		return fmt.Errorf("singboxagent: place report: %w", err)
+	}
+	return nil
+}
+
+// RemoveReport takes the report away, when no inbound is left.
+func (f *osFiles) RemoveReport() error {
+	if err := f.root.Remove(reportName); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("singboxagent: remove report: %w", err)
+	}
+	return nil
+}
