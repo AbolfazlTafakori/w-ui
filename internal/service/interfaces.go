@@ -284,47 +284,8 @@ func (s *Interfaces) Create(ctx context.Context, in CreateInterfaceInput) (*mode
 		// what only it can: a Reality inbound's x25519 key pair and a short id.
 		// The private key stays on the server; the public key goes to clients.
 		p := *in.XrayNative
-		if p.Security == model.XraySecurityReality {
-			if p.Reality.PrivateKey == "" || p.Reality.PublicKey == "" {
-				priv, pub, err := xraykey.NewReality()
-				if err != nil {
-					return nil, err
-				}
-				p.Reality.PrivateKey, p.Reality.PublicKey = priv, pub
-			}
-			if len(p.Reality.ShortIDs) == 0 {
-				sid, err := xraykey.NewShortID()
-				if err != nil {
-					return nil, err
-				}
-				p.Reality.ShortIDs = []string{sid}
-			}
-		}
-		if p.Variant == model.XrayShadowsocks && p.SSPassword == "" {
-			// The inbound-wide server key every device's key is joined to.
-			key, err := xraykey.NewShadowsocks(p.Method)
-			if err != nil {
-				return nil, err
-			}
-			p.SSPassword = key
-		}
-		if p.VlessEnc.On && (p.VlessEnc.PrivateKey == "" || p.VlessEnc.PublicKey == "") {
-			// The VLESS Encryption key pair: an x25519 pair, as Reality's.
-			priv, pub, err := xraykey.NewReality()
-			if err != nil {
-				return nil, err
-			}
-			p.VlessEnc.PrivateKey, p.VlessEnc.PublicKey = priv, pub
-		}
-		if p.Security == model.XraySecurityTLS && p.TLS.ECH.On &&
-			(p.TLS.ECH.ConfigList == "" || p.TLS.ECH.ServerKeys == "") {
-			// The ECH key pair: the public config list goes to clients, the
-			// private server keys stay on the inbound.
-			list, keys, err := xraykey.NewECH(p.TLS.ECH.PublicName)
-			if err != nil {
-				return nil, err
-			}
-			p.TLS.ECH.ConfigList, p.TLS.ECH.ServerKeys = list, keys
+		if err := drawXrayKeys(&p); err != nil {
+			return nil, err
 		}
 		if err := p.Validate(); err != nil {
 			return nil, invalidField("xrayNative", "%s", err)
@@ -944,6 +905,14 @@ type UpdateInterfaceInput struct {
 	// TransportWS replaces anchor's, drift's, relay's or bare's
 	// name, path and decoy. An empty path, or cookie, keeps the one there is.
 	TransportWS *WSSettings `json:"transportWs"`
+
+	// XrayNative replaces a native xray inbound's settings. The form sends the
+	// operator-chosen fields, not the secrets only the panel mints (the Reality
+	// keys, the Shadowsocks server key, the VLESS Encryption and ECH keys);
+	// those are carried over from the inbound as it stands, so its customers
+	// keep connecting, and only a changed shape (a new method, a new ECH cover
+	// name, a newly chosen security) draws a fresh one.
+	XrayNative *model.XrayParams `json:"xrayNative"`
 }
 
 // Update applies changes to an interface.
@@ -995,6 +964,9 @@ func (s *Interfaces) Update(ctx context.Context, id uint, in UpdateInterfaceInpu
 	if err := s.updateStealth(ctx, iface, in, fields); err != nil {
 		return nil, err
 	}
+	if err := s.updateXrayNative(iface, in, fields); err != nil {
+		return nil, err
+	}
 
 	if len(fields) == 0 {
 		return iface, nil
@@ -1019,6 +991,121 @@ func (s *Interfaces) Update(ctx context.Context, id uint, in UpdateInterfaceInpu
 	}
 	s.log.Info("interface updated", "id", id, "name", iface.Name, "fields", len(fields))
 	return s.Get(ctx, id)
+}
+
+// drawXrayKeys fills the secrets only the panel can mint on a native inbound: a
+// Reality key pair and short id, the Shadowsocks server key, the VLESS
+// Encryption pair, and the ECH pair. Each is drawn only when missing, so a value
+// already there -- an edit that carried it over -- is kept.
+func drawXrayKeys(p *model.XrayParams) error {
+	if p.Security == model.XraySecurityReality {
+		if p.Reality.PrivateKey == "" || p.Reality.PublicKey == "" {
+			priv, pub, err := xraykey.NewReality()
+			if err != nil {
+				return err
+			}
+			p.Reality.PrivateKey, p.Reality.PublicKey = priv, pub
+		}
+		if len(p.Reality.ShortIDs) == 0 {
+			sid, err := xraykey.NewShortID()
+			if err != nil {
+				return err
+			}
+			p.Reality.ShortIDs = []string{sid}
+		}
+	}
+	if p.Variant == model.XrayShadowsocks && p.SSPassword == "" {
+		// The inbound-wide server key every device's key is joined to.
+		key, err := xraykey.NewShadowsocks(p.Method)
+		if err != nil {
+			return err
+		}
+		p.SSPassword = key
+	}
+	if p.VlessEnc.On && (p.VlessEnc.PrivateKey == "" || p.VlessEnc.PublicKey == "") {
+		// The VLESS Encryption key pair: an x25519 pair, as Reality's.
+		priv, pub, err := xraykey.NewReality()
+		if err != nil {
+			return err
+		}
+		p.VlessEnc.PrivateKey, p.VlessEnc.PublicKey = priv, pub
+	}
+	if p.Security == model.XraySecurityTLS && p.TLS.ECH.On &&
+		(p.TLS.ECH.ConfigList == "" || p.TLS.ECH.ServerKeys == "") {
+		// The ECH key pair: the public config list goes to clients, the private
+		// server keys stay on the inbound.
+		list, keys, err := xraykey.NewECH(p.TLS.ECH.PublicName)
+		if err != nil {
+			return err
+		}
+		p.TLS.ECH.ConfigList, p.TLS.ECH.ServerKeys = list, keys
+	}
+	return nil
+}
+
+// carryXraySecrets copies into p the drawn secrets the form does not resend,
+// from the inbound as it stands, so an edit keeps the Reality keys, Shadowsocks
+// server key, VLESS Encryption keys and ECH keys its customers already use. A
+// secret is carried only while it still fits the new shape; a changed method or
+// ECH cover name, or a switched security or variant, leaves it empty so
+// drawXrayKeys mints a fresh one.
+func carryXraySecrets(p *model.XrayParams, old model.XrayParams) {
+	if p.Security == model.XraySecurityReality && old.Security == model.XraySecurityReality {
+		if p.Reality.PrivateKey == "" {
+			p.Reality.PrivateKey = old.Reality.PrivateKey
+		}
+		if p.Reality.PublicKey == "" {
+			p.Reality.PublicKey = old.Reality.PublicKey
+		}
+		if len(p.Reality.ShortIDs) == 0 {
+			p.Reality.ShortIDs = old.Reality.ShortIDs
+		}
+	}
+	if p.Variant == model.XrayShadowsocks && old.Variant == model.XrayShadowsocks &&
+		p.Method == old.Method && p.SSPassword == "" {
+		p.SSPassword = old.SSPassword
+	}
+	if p.VlessEnc.On && old.VlessEnc.On {
+		if p.VlessEnc.PrivateKey == "" {
+			p.VlessEnc.PrivateKey = old.VlessEnc.PrivateKey
+		}
+		if p.VlessEnc.PublicKey == "" {
+			p.VlessEnc.PublicKey = old.VlessEnc.PublicKey
+		}
+	}
+	if p.Security == model.XraySecurityTLS && old.Security == model.XraySecurityTLS &&
+		p.TLS.ECH.On && old.TLS.ECH.On && p.TLS.ECH.PublicName == old.TLS.ECH.PublicName {
+		if p.TLS.ECH.ConfigList == "" {
+			p.TLS.ECH.ConfigList = old.TLS.ECH.ConfigList
+		}
+		if p.TLS.ECH.ServerKeys == "" {
+			p.TLS.ECH.ServerKeys = old.TLS.ECH.ServerKeys
+		}
+	}
+}
+
+// updateXrayNative replaces a native inbound's xray settings, carrying over the
+// secrets the panel minted so its customers keep connecting. It is for a native
+// inbound only; the field is refused on any other tunnel rather than ignored.
+func (s *Interfaces) updateXrayNative(iface *model.Interface, in UpdateInterfaceInput, fields map[string]any) error {
+	if in.XrayNative == nil {
+		return nil
+	}
+	if iface.Protocol != model.ProtocolXrayNative {
+		return invalidField("xrayNative", "only a native xray inbound carries xray settings")
+	}
+	p := *in.XrayNative
+	// Carry the panel-minted secrets from the inbound as it stands; a value it
+	// never had is simply drawn fresh below.
+	carryXraySecrets(&p, iface.Xray.V)
+	if err := drawXrayKeys(&p); err != nil {
+		return err
+	}
+	if err := p.Validate(); err != nil {
+		return invalidField("xrayNative", "%s", err)
+	}
+	fields["xray"] = model.JSON(p)
+	return nil
 }
 
 // updateName takes the name, which no other tunnel on its server may have.

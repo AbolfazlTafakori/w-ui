@@ -139,3 +139,74 @@ func TestBuildAccountTrojanGetsAPassword(t *testing.T) {
 		t.Fatalf("trojan secret should be a password, not a UUID: %q", acc.Secret)
 	}
 }
+
+// Editing a native inbound saves its new xray settings and carries the panel's
+// drawn Reality keys over, so the inbound stays valid and its customers keep
+// connecting. Before this the update path dropped xray changes entirely.
+func TestUpdateNativeXrayKeepsDrawnKeys(t *testing.T) {
+	svc := newInterfaces(t, testDB(t))
+	ctx := context.Background()
+	iface, err := svc.Create(ctx, CreateInterfaceInput{
+		Name: "xe0", Protocol: model.ProtocolXrayNative,
+		Subnet: "10.92.0.0/24", EndpointHost: "vpn.example.com", ListenPort: freeTCPPort(t),
+		XrayNative: &model.XrayParams{
+			Variant: model.XrayVLESS, Transport: model.XrayTCP, Security: model.XraySecurityReality,
+			Flow:    "xtls-rprx-vision",
+			Reality: model.XrayReality{Dest: "www.cloudflare.com:443", ServerNames: []string{"www.cloudflare.com"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	priv, pub := iface.Xray.V.Reality.PrivateKey, iface.Xray.V.Reality.PublicKey
+	sid := iface.Xray.V.Reality.ShortIDs
+
+	// Change the borrowed site and turn sniffing on; the form never resends keys.
+	edit := &model.XrayParams{
+		Variant: model.XrayVLESS, Transport: model.XrayTCP, Security: model.XraySecurityReality,
+		Flow:    "xtls-rprx-vision",
+		Reality: model.XrayReality{Dest: "www.apple.com:443", ServerNames: []string{"www.apple.com"}},
+		SniffingOpts: model.XraySniffing{Enabled: true, DestOverride: []string{"tls"}},
+	}
+	got, err := svc.Update(ctx, iface.ID, UpdateInterfaceInput{XrayNative: edit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := got.Xray.V.Reality
+	if r.PrivateKey != priv || r.PublicKey != pub {
+		t.Fatalf("the drawn reality keys were not kept: %q/%q vs %q/%q", r.PrivateKey, r.PublicKey, priv, pub)
+	}
+	if len(r.ShortIDs) == 0 || r.ShortIDs[0] != sid[0] {
+		t.Fatalf("the short id was not kept: %v vs %v", r.ShortIDs, sid)
+	}
+	if r.Dest != "www.apple.com:443" {
+		t.Fatalf("the new site did not save: %q", r.Dest)
+	}
+	if !got.Xray.V.SniffingOpts.Enabled {
+		t.Fatal("the new sniffing policy did not save")
+	}
+	if err := got.Xray.V.Validate(); err != nil {
+		t.Fatalf("the edited inbound is invalid: %v", err)
+	}
+}
+
+// The xray settings are refused on a tunnel that is not a native inbound,
+// rather than silently stored.
+func TestUpdateXrayNativeRefusedOnOtherProtocol(t *testing.T) {
+	svc := newInterfaces(t, testDB(t))
+	ctx := context.Background()
+	iface, err := svc.Create(ctx, CreateInterfaceInput{
+		Name: "wg9", Protocol: model.ProtocolWireGuard,
+		Subnet: "10.93.0.0/24", EndpointHost: "vpn.example.com", ListenPort: freeTCPPort(t),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = svc.Update(ctx, iface.ID, UpdateInterfaceInput{
+		XrayNative: &model.XrayParams{Variant: model.XrayVLESS, Transport: model.XrayTCP, Security: model.XraySecurityReality,
+			Reality: model.XrayReality{Dest: "d:443", ServerNames: []string{"d"}}},
+	})
+	if FieldOf(err) != "xrayNative" {
+		t.Fatalf("expected an xrayNative field error, got %v", err)
+	}
+}

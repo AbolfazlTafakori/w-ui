@@ -9,6 +9,7 @@ import { store, t, notify } from '../lib/store.js'
 import { cmpText, generalItems, nextSort, ocPayload, sortRows, totals as totalsOf } from '../lib/interfaces/rows.js'
 import { useInterfaceActions } from '../lib/interfaces/actions.js'
 import { createPayload, wgAdvancedChanged, wgAdvancedForSend, wgTransportChanged, wgTransportOf } from '../lib/interfaces/payload.js'
+import { xrayPayload } from '../lib/interfaces/rows.js'
 import ErrorState from '../components/ErrorState.vue'
 import InterfaceForm from '../components/InterfaceForm.vue'
 import InterfaceDetail from '../components/InterfaceDetail.vue'
@@ -210,6 +211,9 @@ async function submitForm(input) {
         // Keepalive, AllowedIPs and client MTU, only when they moved: each
         // change means a device needs its file again.
         ...(input.protocol === 'wireguard' && wgAdvancedChanged(input, formFor.value.iface) ? { wgAdvanced: wgAdvancedForSend(input.wgAdvanced) } : {}),
+        // A native xray inbound's whole settings object; the server carries the
+        // drawn secrets over, so customers keep connecting.
+        ...(input.protocol === 'xray-native' ? { xrayNative: xrayPayload(input.xray) } : {}),
       })
       notify(t('interface.updated'), 'success')
     } else {
