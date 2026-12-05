@@ -1348,30 +1348,15 @@ defineExpose({ showError })
                   </div>
                 </div>
               </div>
-              <!-- A native xray inbound has no overlay: it just listens on a
-                   port. The subnet, NAT device, DNS and MTU a WireGuard-style
-                   tunnel carries are internal bookkeeping the panel fills on its
-                   own, so they are not shown here. -->
-              <div class="arow16">
-                <div class="acol12">
-                  <div class="aform-item">
-                    <label class="aform-label required" for="if-xray-port">{{ t('interface.port') }}</label>
-                    <label class="ainput number" :class="{ invalid: fieldName === 'listenPort' }">
-                      <input id="if-xray-port" v-model="form.listenPort" data-field="listenPort" type="number" min="1" max="65535" class="ltr" @input="clearError('listenPort')" />
-                    </label>
-                    <p v-if="fieldName === 'listenPort'" class="field-error" role="alert">{{ fieldError }}</p>
-                    <p v-else class="field-hint">{{ t('interface.portSub') }}</p>
-                  </div>
-                </div>
-              </div>
-
-              <!-- The choices that define the inbound: its protocol and how
-                   that protocol is carried, in plain sight, each followed by
-                   the fields it needs. Shadowsocks carries its own cipher over
-                   plain TCP, so it takes neither a transport nor a security. -->
+              <!-- The choices that define the inbound: variant, how it is
+                   carried, and the port it listens on, in one row. Shadowsocks
+                   carries its own cipher over plain TCP, so its second column is
+                   the cipher, not a transport. A native inbound has no overlay
+                   (subnet, NAT, DNS, MTU): the panel fills those itself, so they
+                   are not shown. -->
               <div class="section-head"><span>{{ t('interface.xrayConnectHead') }}</span><span class="section-rule"></span></div>
               <div class="arow16">
-                <div class="acol12">
+                <div class="acol8">
                   <div class="aform-item">
                     <label class="aform-label" for="if-xray-variant">{{ t('interface.xrayVariant') }}</label>
                     <div class="aselect has-ic">
@@ -1386,7 +1371,7 @@ defineExpose({ showError })
                     <p class="field-hint">{{ t(`interface.xrayVariantHint.${form.xray.variant}`) }}</p>
                   </div>
                 </div>
-                <div class="acol12">
+                <div class="acol8">
                   <div v-if="form.xray.variant === 'shadowsocks'" class="aform-item">
                     <label class="aform-label" for="if-xray-method">{{ t('interface.xrayMethod') }}</label>
                     <div class="aselect has-ic">
@@ -1412,6 +1397,16 @@ defineExpose({ showError })
                       </select>
                     </div>
                     <p class="field-hint">{{ t(`interface.xrayTransportHint.${form.xray.transport}`) }}</p>
+                  </div>
+                </div>
+                <div class="acol8">
+                  <div class="aform-item">
+                    <label class="aform-label required" for="if-xray-port">{{ t('interface.port') }}</label>
+                    <label class="ainput number" :class="{ invalid: fieldName === 'listenPort' }">
+                      <input id="if-xray-port" v-model="form.listenPort" data-field="listenPort" type="number" min="1" max="65535" class="ltr" @input="clearError('listenPort')" />
+                    </label>
+                    <p v-if="fieldName === 'listenPort'" class="field-error" role="alert">{{ fieldError }}</p>
+                    <p v-else class="field-hint">{{ t('interface.portSub') }}</p>
                   </div>
                 </div>
               </div>
