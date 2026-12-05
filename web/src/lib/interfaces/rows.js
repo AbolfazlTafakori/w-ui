@@ -318,6 +318,7 @@ export function xrayPayload(x) {
   // security, and a cipher instead. The panel draws the keys.
   if (variant === 'shadowsocks') {
     const ss = { variant, transport: 'tcp', security: 'none', method: x?.method || '2022-blake3-aes-128-gcm' }
+    if ((x?.listen || '').trim()) ss.listen = x.listen.trim()
     if (x?.ssNetwork && x.ssNetwork !== 'tcp,udp') ss.ssNetwork = x.ssNetwork
     if (x?.ivCheck) ss.ivCheck = true
     const stream = streamPayload(x, 'tcp')
@@ -331,6 +332,8 @@ export function xrayPayload(x) {
   const transport = x?.transport || 'tcp'
   const security = x?.security || 'reality'
   const out = { variant, transport, security }
+  // The single bind address, when the operator pinned one; empty binds every IP.
+  if ((x?.listen || '').trim()) out.listen = x.listen.trim()
   // A comma or space separated list, trimmed; the first is the handshake's.
   const sites = (x?.site || '').split(/[,\s]+/).map((s) => s.trim()).filter(Boolean)
   if (security === 'reality') {
@@ -369,7 +372,12 @@ export function xrayPayload(x) {
     if (num(x?.ocspStapling) !== undefined) out.tls.ocspStapling = num(x.ocspStapling)
     if (x?.buildChain) out.tls.buildChain = true
   }
-  if (variant === 'vless' && security !== 'none' && transport === 'tcp') out.flow = 'xtls-rprx-vision'
+  // The vision flow is VLESS's over raw TCP with a real TLS layer, unless the
+  // operator turned it off for a client that cannot speak it.
+  if (variant === 'vless' && security !== 'none' && transport === 'tcp') {
+    if (x?.disableFlow) out.disableFlow = true
+    else out.flow = 'xtls-rprx-vision'
+  }
   if (['ws', 'httpupgrade', 'xhttp'].includes(transport)) {
     out.path = (x?.path || '').trim()
     out.host = (x?.host || '').trim()

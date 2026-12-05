@@ -86,6 +86,8 @@ func TestXrayParamsValidate(t *testing.T) {
 			p.Raw = XrayRaw{Stream: []byte(`"nope"`)}
 			return p
 		}(), false},
+		{"a listen IP is accepted", func() XrayParams { p := validReality(); p.Listen = "10.0.0.5"; return p }(), true},
+		{"a listen host name is rejected", func() XrayParams { p := validReality(); p.Listen = "localhost"; return p }(), false},
 	}
 	for _, c := range cases {
 		err := c.p.Validate()
@@ -110,6 +112,13 @@ func TestXrayParamsNormalizeDefaultsAndClearsStrayFlow(t *testing.T) {
 	stray.Normalize()
 	if stray.Flow != "" {
 		t.Errorf("a flow on non-vless was kept: %q", stray.Flow)
+	}
+	// Turning the flow off clears it even where it would otherwise apply, so the
+	// stored inbound matches the toggle.
+	off := XrayParams{Variant: XrayVLESS, Transport: XrayTCP, Security: XraySecurityReality, Flow: "xtls-rprx-vision", DisableFlow: true}
+	off.Normalize()
+	if off.Flow != "" {
+		t.Errorf("disableFlow did not clear the flow: %q", off.Flow)
 	}
 }
 

@@ -85,7 +85,7 @@ const xrayFallbackRow = () => ({ name: '', alpn: '', path: '', dest: '', xver: '
 // The operator's raw per-section overrides as the form holds them: three JSON
 // textareas, each empty by default so an untouched inbound carries no raw block.
 const XRAY_RAW_DEFAULTS = () => ({ settings: '', stream: '', sniffing: '' })
-const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '', headerType: 'none', seed: '', fallbackDest: '', xhttpMode: 'auto', sniffing: false, vlessEnc: false, ech: false, echPublicName: '', routingMode: 'global', routing: null, geoMode: 'manual', geoSource: '', stream: XRAY_STREAM_DEFAULTS(), sockopt: XRAY_SOCKOPT_DEFAULTS(),
+const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', listen: '', disableFlow: false, site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '', headerType: 'none', seed: '', fallbackDest: '', xhttpMode: 'auto', sniffing: false, vlessEnc: false, ech: false, echPublicName: '', routingMode: 'global', routing: null, geoMode: 'manual', geoSource: '', stream: XRAY_STREAM_DEFAULTS(), sockopt: XRAY_SOCKOPT_DEFAULTS(),
   // TLS detail beyond serverName/alpn/ECH: version bounds, cipher suites, the
   // operator certificate (inline PEM or file paths when the panel's own is off),
   // OCSP stapling and chain building. Blank by default.
@@ -195,6 +195,8 @@ const xrayForm = (x) =>
         variant: x.variant || 'vless',
         transport: x.transport || 'tcp',
         security: x.security || 'reality',
+        listen: x.listen || '',
+        disableFlow: !!x.disableFlow,
         method: x.method || '2022-blake3-aes-128-gcm',
         site: (x.reality?.serverNames || []).join(', ') || x.tls?.serverName || '',
         path: x.path || '',
@@ -1325,7 +1327,7 @@ defineExpose({ showError })
                 </div>
               </div>
               <div class="arow16">
-                <div class="acol12">
+                <div class="acol8">
                   <div class="aform-item">
                     <label class="aform-label required" for="if-xray-name">{{ t('interface.xrayRemark') }}</label>
                     <label class="ainput block has-ic" :class="{ invalid: fieldName === 'name' }">
@@ -1336,7 +1338,7 @@ defineExpose({ showError })
                     <p v-else class="field-hint">{{ t('interface.xrayRemarkHint') }}</p>
                   </div>
                 </div>
-                <div class="acol12">
+                <div class="acol8">
                   <div class="aform-item">
                     <label class="aform-label required" for="if-xray-host">{{ t('interface.endpoint') }} <HelpTip :text="t('interface.endpointHint')" /></label>
                     <label class="ainput block has-ic" :class="{ invalid: fieldName === 'endpointHost' }">
@@ -1345,6 +1347,16 @@ defineExpose({ showError })
                     </label>
                     <p v-if="fieldName === 'endpointHost'" class="field-error" role="alert">{{ fieldError }}</p>
                     <p v-else class="field-hint">{{ t('interface.endpointSub') }}</p>
+                  </div>
+                </div>
+                <div class="acol8">
+                  <div class="aform-item">
+                    <label class="aform-label" for="if-xray-listen">{{ t('interface.xrayListen') }} <HelpTip :text="t('interface.xrayListenHint')" /></label>
+                    <label class="ainput block has-ic" :class="{ invalid: fieldName === 'xrayNative' }">
+                      <span class="in-ic"><AntIcon name="GlobalOutlined" /></span>
+                      <input id="if-xray-listen" v-model="form.xray.listen" class="ltr" autocomplete="off" spellcheck="false" :placeholder="t('interface.xrayListenPlaceholder')" @input="clearError('xrayNative')" />
+                    </label>
+                    <p class="field-hint">{{ t('interface.xrayListenSub') }}</p>
                   </div>
                 </div>
               </div>
@@ -1447,6 +1459,18 @@ defineExpose({ showError })
                     <div class="opt-desc">{{ t('interface.xrayVlessEncDesc') }}</div>
                   </div>
                   <Toggle v-model="form.xray.vlessEnc" :label="t('interface.xrayVlessEnc')" />
+                </div>
+              </div>
+
+              <!-- Disable the vision flow: only where one would otherwise apply
+                   (VLESS over raw TCP with TLS or Reality). -->
+              <div v-if="form.xray.variant === 'vless' && form.xray.transport === 'tcp' && form.xray.security !== 'none'" class="aform-item">
+                <div class="opt-card" :class="{ on: form.xray.disableFlow }">
+                  <div class="opt-text">
+                    <div class="opt-title">{{ t('interface.xrayDisableFlow') }}</div>
+                    <div class="opt-desc">{{ t('interface.xrayDisableFlowDesc') }}</div>
+                  </div>
+                  <Toggle v-model="form.xray.disableFlow" :label="t('interface.xrayDisableFlow')" />
                 </div>
               </div>
 

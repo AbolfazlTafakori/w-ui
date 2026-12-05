@@ -36,6 +36,7 @@ type inbound struct {
 	Transport    string        `json:"transport"`
 	Security     string        `json:"security"`
 	Flow         string        `json:"flow"`
+	Listen       string        `json:"listen"`
 	FallbackDest string        `json:"fallbackDest"`
 	Path         string        `json:"path"`
 	Host         string        `json:"host"`
@@ -549,9 +550,13 @@ func servedInbound(iface xrayconf.Iface, in inbound) (map[string]any, error) {
 		return nil, fmt.Errorf("xraygen: variant %q is not served yet", in.Variant)
 	}
 
+	listen := "0.0.0.0"
+	if in.Listen != "" {
+		listen = in.Listen
+	}
 	return map[string]any{
 		"tag":            fmt.Sprintf("inbound-%d", iface.ID),
-		"listen":         "0.0.0.0",
+		"listen":         listen,
 		"port":           iface.Port,
 		"protocol":       string(in.Variant),
 		"settings":       settings,

@@ -179,6 +179,8 @@ XrayParams
 	transport model.XrayTransport
 	security model.XraySecurity
 	flow string omitempty
+	disableFlow bool omitempty
+	listen string omitempty
 	fingerprint string omitempty
 	fallbackDest string omitempty
 	path string omitempty

@@ -749,3 +749,16 @@ func mustConfig(t *testing.T, inbound string) []byte {
 	}
 	return body
 }
+
+// The inbound binds every address by default, and the operator's single listen
+// address when one is set.
+func TestListenAddress(t *testing.T) {
+	_, served := parse(t, mustConfig(t, `{"variant":"vless","transport":"tcp","security":"reality","reality":{"dest":"d:443","serverNames":["d"],"privateKey":"priv"}}`))
+	if served["listen"] != "0.0.0.0" {
+		t.Errorf("default listen: %v", served["listen"])
+	}
+	_, bound := parse(t, mustConfig(t, `{"variant":"vless","transport":"tcp","security":"reality","listen":"10.0.0.5","reality":{"dest":"d:443","serverNames":["d"],"privateKey":"priv"}}`))
+	if bound["listen"] != "10.0.0.5" {
+		t.Errorf("set listen: %v", bound["listen"])
+	}
+}

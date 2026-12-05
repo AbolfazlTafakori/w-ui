@@ -3,6 +3,7 @@ package model
 import (
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 )
@@ -97,7 +98,9 @@ func (p *XrayParams) Normalize() {
 	}
 	// Flow belongs only to VLESS on a real TLS layer; carried anywhere else it
 	// is a client-breaking mismatch, so it is cleared rather than trusted.
-	if p.Variant != XrayVLESS || p.Security == XraySecurityNone {
+	// Turning flow off explicitly clears it too, so the stored inbound and the
+	// toggle never disagree.
+	if p.Variant != XrayVLESS || p.Security == XraySecurityNone || p.DisableFlow {
 		p.Flow = ""
 	}
 	// A fingerprint is a TLS/Reality handshake's; plain and Shadowsocks have no
@@ -243,6 +246,11 @@ func (p XrayParams) ValidateShape() error {
 	}
 	if err := p.Raw.validate(); err != nil {
 		return err
+	}
+	if p.Listen != "" {
+		if _, err := netip.ParseAddr(p.Listen); err != nil {
+			return fmt.Errorf("xray: listen address %q is not an IP", p.Listen)
+		}
 	}
 	return nil
 }

@@ -514,6 +514,15 @@ type XrayParams struct {
 	// on TLS or Reality carries one.
 	Flow string `json:"flow,omitempty"`
 
+	// DisableFlow turns off the VLESS vision flow the panel adds by default, for
+	// a client that cannot speak it. When set, the inbound carries no flow even
+	// where one would otherwise apply. Normalize clears Flow to keep them in step.
+	DisableFlow bool `json:"disableFlow,omitempty"`
+
+	// Listen is the single address the inbound binds to; empty binds every
+	// address (0.0.0.0). An IP literal only -- the port is the interface's.
+	Listen string `json:"listen,omitempty"`
+
 	// Fingerprint is the uTLS browser fingerprint a client presents on a TLS or
 	// Reality connection, so the handshake looks like a real browser's. Empty
 	// is the panel's default (chrome).
