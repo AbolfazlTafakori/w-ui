@@ -73,6 +73,14 @@ const XRAY_SOCKOPT_DEFAULTS = () => ({
   tcpKeepAliveIdle: '', tcpKeepAliveInterval: '', tcpUserTimeout: '',
   tcpcongestion: '', v6only: false, interface: '', tcpMaxSeg: '',
 })
+// The full sniffing policy. The four destOverride protocols are kept as
+// booleans; http/tls/quic default on to match the old bare-toggle behaviour.
+const XRAY_SNIFF_DEFAULTS = () => ({
+  overHttp: true, overTls: true, overQuic: true, overFakedns: false,
+  metadataOnly: false, routeOnly: false, domainsExcluded: '', ipsExcluded: '',
+})
+// One fallback row as the form holds it.
+const xrayFallbackRow = () => ({ name: '', alpn: '', path: '', dest: '', xver: '' })
 const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '', headerType: 'none', seed: '', fallbackDest: '', xhttpMode: 'auto', sniffing: false, vlessEnc: false, ech: false, echPublicName: '', routingMode: 'global', routing: null, geoMode: 'manual', geoSource: '', stream: XRAY_STREAM_DEFAULTS(), sockopt: XRAY_SOCKOPT_DEFAULTS(),
   // TLS detail beyond serverName/alpn/ECH: version bounds, cipher suites, the
   // operator certificate (inline PEM or file paths when the panel's own is off),
@@ -81,7 +89,10 @@ const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality',
   certMode: 'inline', cert: '', key: '', certFile: '', keyFile: '', ocspStapling: '', buildChain: false,
   // Reality detail beyond the SNI and spiderX: the handshake log, the PROXY
   // version in front of the target, the client-version bounds and clock skew.
-  realityShow: false, realityXver: '', minClientVer: '', maxClientVer: '', maxTimeDiff: '' }
+  realityShow: false, realityXver: '', minClientVer: '', maxClientVer: '', maxTimeDiff: '',
+  // Shadowsocks network and replay check, and the full sniffing policy and
+  // multi-fallback list.
+  ssNetwork: 'tcp,udp', ivCheck: false, sniffOpts: XRAY_SNIFF_DEFAULTS(), fallbacks: [] }
 
 // A map of request headers reads back as "Key: Value" lines, and is parsed the
 // same way on the way out. One per line; the first colon splits each.
@@ -112,7 +123,23 @@ const sockoptForm = (so) => {
 }
 // A fresh copy of the defaults, with its own stream/sockopt objects so two
 // forms never share a nested object.
-const freshXray = () => ({ ...XRAY_DEFAULTS, stream: XRAY_STREAM_DEFAULTS(), sockopt: XRAY_SOCKOPT_DEFAULTS() })
+const freshXray = () => ({ ...XRAY_DEFAULTS, stream: XRAY_STREAM_DEFAULTS(), sockopt: XRAY_SOCKOPT_DEFAULTS(), sniffOpts: XRAY_SNIFF_DEFAULTS(), fallbacks: [] })
+// The sniffing policy as the form holds it. An inbound saved with only the bare
+// Sniffing bool reads back with the default http/tls/quic protocols checked, so
+// re-saving it generates the same config.
+const sniffForm = (x) => {
+  const base = XRAY_SNIFF_DEFAULTS()
+  const sn = x?.sniffingOpts
+  if (!sn) return base
+  const over = sn.destOverride || []
+  return {
+    overHttp: over.includes('http'), overTls: over.includes('tls'),
+    overQuic: over.includes('quic'), overFakedns: over.includes('fakedns'),
+    metadataOnly: !!sn.metadataOnly, routeOnly: !!sn.routeOnly,
+    domainsExcluded: (sn.domainsExcluded || []).join(', '),
+    ipsExcluded: (sn.ipsExcluded || []).join(', '),
+  }
+}
 const streamForm = (st) => {
   const base = XRAY_STREAM_DEFAULTS()
   if (!st) return base
@@ -160,7 +187,7 @@ const xrayForm = (x) =>
         seed: x.seed || '',
         fallbackDest: x.fallbackDest || '',
         xhttpMode: x.xhttpMode || 'auto',
-        sniffing: !!x.sniffing,
+        sniffing: !!(x.sniffingOpts?.enabled || x.sniffing),
         vlessEnc: !!x.vlessEnc?.on,
         ech: !!x.tls?.ech?.on,
         echPublicName: x.tls?.ech?.publicName || '',
@@ -189,6 +216,10 @@ const xrayForm = (x) =>
         minClientVer: x.reality?.minClientVer || '',
         maxClientVer: x.reality?.maxClientVer || '',
         maxTimeDiff: x.reality?.maxTimeDiff ? String(x.reality.maxTimeDiff) : '',
+        ssNetwork: x.ssNetwork || 'tcp,udp',
+        ivCheck: !!x.ivCheck,
+        sniffOpts: sniffForm(x),
+        fallbacks: (x.fallbacks || []).map((f) => ({ name: f.name || '', alpn: f.alpn || '', path: f.path || '', dest: f.dest || '', xver: f.xver ? String(f.xver) : '' })),
       }
     : freshXray()
 
@@ -1359,6 +1390,34 @@ defineExpose({ showError })
                 </div>
               </div>
 
+              <!-- Shadowsocks network and replay check. -->
+              <div v-if="form.xray.variant === 'shadowsocks'" class="arow16">
+                <div class="acol12">
+                  <div class="aform-item">
+                    <label class="aform-label" for="if-xray-ssnet">{{ t('interface.xraySsNetwork') }}</label>
+                    <div class="aselect has-ic">
+                      <span class="in-ic ok"><AntIcon name="DeploymentUnitOutlined" /></span>
+                      <select id="if-xray-ssnet" v-model="form.xray.ssNetwork">
+                        <option value="tcp,udp">TCP + UDP</option>
+                        <option value="tcp">TCP</option>
+                        <option value="udp">UDP</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+                <div class="acol12">
+                  <div class="aform-item">
+                    <div class="opt-card" :class="{ on: form.xray.ivCheck }">
+                      <div class="opt-text">
+                        <div class="opt-title">{{ t('interface.xrayIvCheck') }}</div>
+                        <div class="opt-desc">{{ t('interface.xrayIvCheckDesc') }}</div>
+                      </div>
+                      <Toggle v-model="form.xray.ivCheck" :label="t('interface.xrayIvCheck')" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               <!-- VLESS post-quantum encryption: VLESS only. -->
               <div v-if="form.xray.variant === 'vless'" class="aform-item">
                 <div class="opt-card" :class="{ on: form.xray.vlessEnc }">
@@ -1418,12 +1477,24 @@ defineExpose({ showError })
                 </div>
               </div>
 
-              <!-- Fallback couples protocol and transport: VLESS or Trojan over
-                   raw TCP can hand an unrecognised handshake to another port. -->
+              <!-- Fallbacks couple protocol and transport: VLESS or Trojan over
+                   raw TCP can hand an unrecognised handshake to other ports, so
+                   the inbound shares its port with a real site. An ordered list,
+                   matched top to bottom on SNI, ALPN and path. -->
               <div v-if="(form.xray.variant === 'vless' || form.xray.variant === 'trojan') && form.xray.transport === 'tcp'" class="aform-item">
-                <label class="aform-label" for="if-xray-fallback">{{ t('interface.xrayFallback') }}</label>
-                <label class="ainput block"><input id="if-xray-fallback" v-model="form.xray.fallbackDest" class="ltr" autocomplete="off" spellcheck="false" placeholder="80" /></label>
-                <p class="field-hint">{{ t('interface.xrayFallbackHint') }}</p>
+                <div class="section-head"><span>{{ t('interface.xrayFallbacks') }}</span><span class="section-rule"></span></div>
+                <p class="field-hint fb-intro">{{ t('interface.xrayFallbacksHint') }}</p>
+                <div v-for="(fb, i) in form.xray.fallbacks" :key="i" class="fb-row">
+                  <div class="fb-grid">
+                    <label class="ainput block sm"><input v-model="fb.name" class="ltr" autocomplete="off" spellcheck="false" :placeholder="t('interface.xrayFbName')" /></label>
+                    <label class="ainput block sm"><input v-model="fb.alpn" class="ltr" autocomplete="off" spellcheck="false" :placeholder="t('interface.xrayFbAlpn')" /></label>
+                    <label class="ainput block sm"><input v-model="fb.path" class="ltr" autocomplete="off" spellcheck="false" :placeholder="t('interface.xrayFbPath')" /></label>
+                    <label class="ainput block sm"><input v-model="fb.dest" class="ltr" autocomplete="off" spellcheck="false" :placeholder="t('interface.xrayFbDest')" /></label>
+                    <label class="ainput number sm"><input v-model="fb.xver" type="number" min="0" max="2" class="ltr" :placeholder="t('interface.xrayFbXver')" /></label>
+                  </div>
+                  <button type="button" class="abtn icon ghost" :aria-label="t('action.remove')" @click="form.xray.fallbacks.splice(i, 1)"><AntIcon name="DeleteOutlined" /></button>
+                </div>
+                <button type="button" class="abtn sm add-fb" @click="form.xray.fallbacks.push(xrayFallbackRow())"><AntIcon name="PlusOutlined" />{{ t('interface.xrayFbAdd') }}</button>
               </div>
             </div>
 
@@ -1693,7 +1764,7 @@ defineExpose({ showError })
               </template>
             </div>
 
-            <!-- Sniffing: whether xray reads the real destination. -->
+            <!-- Sniffing: whether xray reads the real destination, and how. -->
             <div v-show="xrayTab === 'sniffing'" class="xray-panel" role="tabpanel">
               <div class="aform-item">
                 <div class="opt-card" :class="{ on: form.xray.sniffing }">
@@ -1705,6 +1776,28 @@ defineExpose({ showError })
                 </div>
                 <p class="field-hint">{{ t('interface.xraySniffingRoutingNote') }}</p>
               </div>
+              <template v-if="form.xray.sniffing">
+                <div class="section-head"><span>{{ t('interface.xraySniffProtocols') }}</span><span class="section-rule"></span></div>
+                <div class="opt-grid">
+                  <div class="opt-card sm" :class="{ on: form.xray.sniffOpts.overHttp }"><span class="opt-title">HTTP</span><Toggle v-model="form.xray.sniffOpts.overHttp" label="HTTP" /></div>
+                  <div class="opt-card sm" :class="{ on: form.xray.sniffOpts.overTls }"><span class="opt-title">TLS</span><Toggle v-model="form.xray.sniffOpts.overTls" label="TLS" /></div>
+                  <div class="opt-card sm" :class="{ on: form.xray.sniffOpts.overQuic }"><span class="opt-title">QUIC</span><Toggle v-model="form.xray.sniffOpts.overQuic" label="QUIC" /></div>
+                  <div class="opt-card sm" :class="{ on: form.xray.sniffOpts.overFakedns }"><span class="opt-title">FakeDNS</span><Toggle v-model="form.xray.sniffOpts.overFakedns" label="FakeDNS" /></div>
+                </div>
+                <div class="arow16">
+                  <div class="acol12"><div class="aform-item"><div class="opt-card" :class="{ on: form.xray.sniffOpts.metadataOnly }"><div class="opt-text"><div class="opt-title">{{ t('interface.xraySniffMetadataOnly') }}</div><div class="opt-desc">{{ t('interface.xraySniffMetadataOnlyDesc') }}</div></div><Toggle v-model="form.xray.sniffOpts.metadataOnly" :label="t('interface.xraySniffMetadataOnly')" /></div></div></div>
+                  <div class="acol12"><div class="aform-item"><div class="opt-card" :class="{ on: form.xray.sniffOpts.routeOnly }"><div class="opt-text"><div class="opt-title">{{ t('interface.xraySniffRouteOnly') }}</div><div class="opt-desc">{{ t('interface.xraySniffRouteOnlyDesc') }}</div></div><Toggle v-model="form.xray.sniffOpts.routeOnly" :label="t('interface.xraySniffRouteOnly')" /></div></div></div>
+                </div>
+                <div class="aform-item">
+                  <label class="aform-label" for="if-xray-sniff-dom">{{ t('interface.xraySniffDomainsExcluded') }}</label>
+                  <label class="ainput block"><input id="if-xray-sniff-dom" v-model="form.xray.sniffOpts.domainsExcluded" class="ltr" autocomplete="off" spellcheck="false" placeholder="example.com, ads.example.net" /></label>
+                  <p class="field-hint">{{ t('interface.xraySniffExcludedHint') }}</p>
+                </div>
+                <div class="aform-item">
+                  <label class="aform-label" for="if-xray-sniff-ips">{{ t('interface.xraySniffIpsExcluded') }}</label>
+                  <label class="ainput block"><input id="if-xray-sniff-ips" v-model="form.xray.sniffOpts.ipsExcluded" class="ltr" autocomplete="off" spellcheck="false" placeholder="10.0.0.0/8, 192.168.0.0/16" /></label>
+                </div>
+              </template>
             </div>
 
             <!-- Routing: where this inbound sends traffic, and its geo data. -->
@@ -1822,6 +1915,17 @@ defineExpose({ showError })
 .ainput.area { padding: 0; }
 .ainput.area textarea { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; padding: 8px 12px; resize: vertical; outline: none; }
 @media (max-width: 480px) { .opt-grid { grid-template-columns: 1fr; } }
+
+/* The ordered fallback list: a grid of fields per row, with a remove button. */
+.fb-intro { margin-top: -4px; margin-bottom: 8px; }
+.fb-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.fb-grid { flex: 1; display: grid; grid-template-columns: 1.2fr 0.8fr 1fr 1fr 0.6fr; gap: 6px; min-width: 0; }
+.ainput.sm { padding: 6px 10px; }
+.abtn.sm { height: 32px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; }
+.abtn.icon.ghost { background: transparent; border-color: transparent; color: var(--faint); flex: none; }
+.abtn.icon.ghost:hover { color: var(--bad); background: var(--surface); }
+.add-fb { margin-top: 4px; }
+@media (max-width: 640px) { .fb-grid { grid-template-columns: 1fr 1fr; } }
 
 .ainput.invalid, .ainput.invalid:hover, .aselect.invalid { border-color: var(--bad); }
 .ainput-suffix { margin-inline-start: 4px; color: var(--faint); font-size: 13px; }

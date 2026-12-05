@@ -116,6 +116,29 @@ describe('the xray form, folded to the wire', () => {
     expect(r.reality).toMatchObject({ show: true, xver: 1, minClientVer: '1.8.0', maxTimeDiff: 70000 })
   })
 
+  it('folds the full sniffing policy, emitted only when sniffing is on', () => {
+    expect(xrayPayload({ variant: 'vless', transport: 'tcp', security: 'none', sniffing: false, sniffOpts: { overHttp: true } })).not.toHaveProperty('sniffingOpts')
+    const p = xrayPayload({ variant: 'vless', transport: 'tcp', security: 'none', sniffing: true, sniffOpts: { overHttp: true, overTls: false, overQuic: true, overFakedns: true, routeOnly: true, domainsExcluded: 'a.com, b.com', ipsExcluded: '' } })
+    expect(p.sniffingOpts).toEqual({ enabled: true, destOverride: ['http', 'quic', 'fakedns'], routeOnly: true, domainsExcluded: ['a.com', 'b.com'] })
+    expect(p).not.toHaveProperty('sniffing')
+  })
+
+  it('folds a multi-fallback list, dropping rows with no destination; else keeps the single dest', () => {
+    const p = xrayPayload({ variant: 'vless', transport: 'tcp', security: 'none', fallbacks: [{ path: '/ws', dest: '8001', xver: '1' }, { name: 'x', dest: '' }] })
+    expect(p.fallbacks).toEqual([{ path: '/ws', dest: '8001', xver: 1 }])
+    expect(p).not.toHaveProperty('fallbackDest')
+    // No list rows -> the legacy single dest still rides.
+    const legacy = xrayPayload({ variant: 'trojan', transport: 'tcp', security: 'tls', fallbacks: [], fallbackDest: '80' })
+    expect(legacy).toMatchObject({ fallbackDest: '80' })
+    expect(legacy).not.toHaveProperty('fallbacks')
+  })
+
+  it('carries the Shadowsocks network and ivCheck only when set', () => {
+    expect(xrayPayload({ variant: 'shadowsocks', method: '2022-blake3-aes-128-gcm', ssNetwork: 'tcp,udp' })).not.toHaveProperty('ssNetwork')
+    const p = xrayPayload({ variant: 'shadowsocks', method: '2022-blake3-aes-128-gcm', ssNetwork: 'tcp', ivCheck: true })
+    expect(p).toMatchObject({ ssNetwork: 'tcp', ivCheck: true })
+  })
+
   it('sends routing and geo only once a mode is chosen, so an off inbound stays byte-identical', () => {
     expect(xrayPayload({ variant: 'vless', routingMode: '' })).not.toHaveProperty('routingMode')
     expect(xrayPayload({ variant: 'vless', routingMode: '' })).not.toHaveProperty('geo')

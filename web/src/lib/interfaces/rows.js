@@ -239,6 +239,42 @@ function streamPayload(x, transport) {
   return Object.keys(out).length ? out : undefined
 }
 
+// The sniffing policy the form carries, as model.XraySniffing. Emitted only
+// when sniffing is on; destOverride lists the checked protocols.
+function sniffingPayload(x) {
+  if (!x?.sniffing) return undefined
+  const sn = x.sniffOpts || {}
+  const over = []
+  if (sn.overHttp) over.push('http')
+  if (sn.overTls) over.push('tls')
+  if (sn.overQuic) over.push('quic')
+  if (sn.overFakedns) over.push('fakedns')
+  const out = { enabled: true }
+  if (over.length) out.destOverride = over
+  if (sn.metadataOnly) out.metadataOnly = true
+  if (sn.routeOnly) out.routeOnly = true
+  const dom = list(sn.domainsExcluded)
+  const ips = list(sn.ipsExcluded)
+  if (dom.length) out.domainsExcluded = dom
+  if (ips.length) out.ipsExcluded = ips
+  return out
+}
+
+// The fallback list the form carries, as []model.XrayFallback. Each row keeps
+// only its set fields; a row with no destination is dropped.
+function fallbacksPayload(x) {
+  const rows = (x?.fallbacks || []).map((f) => {
+    const out = {}
+    if ((f.name || '').trim()) out.name = f.name.trim()
+    if ((f.alpn || '').trim()) out.alpn = f.alpn.trim()
+    if ((f.path || '').trim()) out.path = f.path.trim()
+    if ((f.dest || '').trim()) out.dest = f.dest.trim()
+    if (num(f.xver) !== undefined) out.xver = num(f.xver)
+    return out
+  }).filter((f) => f.dest)
+  return rows.length ? rows : undefined
+}
+
 // A native xray inbound as the server's model.XrayParams takes it. The panel
 // draws a Reality inbound's keys, so the form sends only the site Reality
 // borrows a handshake from, as the dest and the one server name. A flow is
@@ -249,8 +285,12 @@ export function xrayPayload(x) {
   // security, and a cipher instead. The panel draws the keys.
   if (variant === 'shadowsocks') {
     const ss = { variant, transport: 'tcp', security: 'none', method: x?.method || '2022-blake3-aes-128-gcm' }
+    if (x?.ssNetwork && x.ssNetwork !== 'tcp,udp') ss.ssNetwork = x.ssNetwork
+    if (x?.ivCheck) ss.ivCheck = true
     const stream = streamPayload(x, 'tcp')
     if (stream) ss.stream = stream
+    const sniff = sniffingPayload(x)
+    if (sniff) ss.sniffingOpts = sniff
     return ss
   }
   const transport = x?.transport || 'tcp'
@@ -300,14 +340,20 @@ export function xrayPayload(x) {
     out.host = (x?.host || '').trim()
   }
   if (transport === 'xhttp' && x?.xhttpMode) out.xhttpMode = x.xhttpMode
-  if (x?.sniffing) out.sniffing = true
+  const sniff = sniffingPayload(x)
+  if (sniff) out.sniffingOpts = sniff
   // The panel draws the keys; the form sends only that it is on.
   if (variant === 'vless' && x?.vlessEnc) out.vlessEnc = { on: true }
   if (transport === 'grpc') out.serviceName = (x?.serviceName || '').trim()
-  // A fallback is a raw-TCP handoff: VLESS or Trojan over tcp only.
+  // A fallback is a raw-TCP handoff: VLESS or Trojan over tcp only. The ordered
+  // list wins; an inbound still carrying only the single FallbackDest keeps it.
   if ((variant === 'vless' || variant === 'trojan') && transport === 'tcp') {
-    const dest = (x?.fallbackDest || '').trim()
-    if (dest) out.fallbackDest = dest
+    const fbs = fallbacksPayload(x)
+    if (fbs) out.fallbacks = fbs
+    else {
+      const dest = (x?.fallbackDest || '').trim()
+      if (dest) out.fallbackDest = dest
+    }
   }
   if (transport === 'kcp') {
     out.headerType = x?.headerType || 'none'
