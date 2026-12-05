@@ -252,6 +252,32 @@ func (p XrayParams) ValidateShape() error {
 			return fmt.Errorf("xray: listen address %q is not an IP", p.Listen)
 		}
 	}
+	if err := p.Sub.validate(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// validate checks the subscription presentation: the share-address strategy is
+// one of the known ones, a custom strategy carries a bare host (no scheme, port
+// or path), and the sort order is not negative. A zero XraySub passes.
+func (s XraySub) validate() error {
+	switch s.AddrStrategy {
+	case "", XraySubAddrNode, XraySubAddrListen, XraySubAddrCustom:
+	default:
+		return fmt.Errorf("xray: unknown share address strategy %q", s.AddrStrategy)
+	}
+	if s.AddrStrategy == XraySubAddrCustom && strings.TrimSpace(s.Addr) == "" {
+		return fmt.Errorf("xray: a custom share address needs an address")
+	}
+	if a := strings.TrimSpace(s.Addr); a != "" {
+		if strings.Contains(a, "://") || strings.ContainsAny(a, "/?#@ ") {
+			return fmt.Errorf("xray: a share address is a host only, no scheme, port or path")
+		}
+	}
+	if s.SortIndex < 0 {
+		return fmt.Errorf("xray: subscription sort order cannot be negative")
+	}
 	return nil
 }
 

@@ -66,6 +66,21 @@ describe('the xray form, folded to the wire', () => {
     expect(xrayPayload({ variant: 'vmess', transport: 'tcp', security: 'tls', fallbackDest: '80' })).not.toHaveProperty('fallbackDest')
   })
 
+  it('emits a sub block only for a non-default subscription field', () => {
+    // An untouched inbound carries no sub block.
+    expect(xrayPayload({ variant: 'vless', transport: 'tcp', security: 'reality', site: 'a.com' })).not.toHaveProperty('sub')
+    expect(xrayPayload({ variant: 'vless', transport: 'tcp', security: 'reality', site: 'a.com', shareAddrStrategy: 'node', subSortIndex: 0, excludeFromSub: false })).not.toHaveProperty('sub')
+    // The listen strategy, a sort order, and the exclude flag each show up.
+    expect(xrayPayload({ variant: 'vless', transport: 'tcp', security: 'reality', site: 'a.com', shareAddrStrategy: 'listen' }).sub).toEqual({ addrStrategy: 'listen' })
+    expect(xrayPayload({ variant: 'vless', transport: 'tcp', security: 'reality', site: 'a.com', shareAddrStrategy: 'custom', shareAddr: 'edge.example.com' }).sub).toEqual({ addrStrategy: 'custom', addr: 'edge.example.com' })
+    expect(xrayPayload({ variant: 'vless', transport: 'tcp', security: 'reality', site: 'a.com', subSortIndex: 3 }).sub).toEqual({ sortIndex: 3 })
+    expect(xrayPayload({ variant: 'vless', transport: 'tcp', security: 'reality', site: 'a.com', excludeFromSub: true }).sub).toEqual({ exclude: true })
+    // A custom strategy with no host carries the strategy but no address.
+    expect(xrayPayload({ variant: 'vless', transport: 'tcp', security: 'reality', site: 'a.com', shareAddrStrategy: 'custom' }).sub).toEqual({ addrStrategy: 'custom' })
+    // Shadowsocks carries a sub block too.
+    expect(xrayPayload({ variant: 'shadowsocks', transport: 'tcp', security: 'none', method: '2022-blake3-aes-128-gcm', excludeFromSub: true }).sub).toEqual({ exclude: true })
+  })
+
   it('keeps VLESS encryption only on VLESS', () => {
     expect(xrayPayload({ variant: 'vless', transport: 'tcp', security: 'none', vlessEnc: true })).toMatchObject({ vlessEnc: { on: true } })
     expect(xrayPayload({ variant: 'vmess', transport: 'tcp', security: 'tls', vlessEnc: true })).not.toHaveProperty('vlessEnc')

@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"path"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -730,6 +731,16 @@ func (s *Subscriptions) renderDevices(
 
 // renderDevicesFor renders for one subscription format, so a host left out
 // of that format is left out.
+// subSortKey is an account's place in the subscription: a native xray inbound's
+// own sort order, and 0 for every other protocol, which keeps their account
+// order under a stable sort.
+func subSortKey(byID map[uint]model.Interface, acc model.Account) int {
+	if iface, ok := byID[acc.InterfaceID]; ok && iface.Protocol == model.ProtocolXrayNative {
+		return iface.Xray.V.Sub.SortIndex
+	}
+	return 0
+}
+
 func (s *Subscriptions) renderDevicesFor(
 	ctx context.Context, c *model.Client, byID map[uint]model.Interface, format string,
 ) ([]RenderedDevice, error) {
@@ -742,10 +753,27 @@ func (s *Subscriptions) renderDevicesFor(
 		title = strings.TrimSpace(cfg.Title)
 	}
 
-	for i := range c.Accounts {
+	// Native xray inbounds may set a subscription sort order; everything else
+	// sorts at 0 and keeps its account order. A stable sort by that key leaves
+	// an all-zero customer (every customer today) in exactly the account order
+	// the query already produced.
+	order := make([]int, len(c.Accounts))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(a, b int) bool {
+		return subSortKey(byID, c.Accounts[order[a]]) < subSortKey(byID, c.Accounts[order[b]])
+	})
+
+	for _, i := range order {
 		acc := c.Accounts[i]
 		iface, ok := byID[acc.InterfaceID]
 		if !ok {
+			continue
+		}
+		// A native inbound the operator excluded from subscriptions is skipped,
+		// while it keeps serving the clients that already hold its link.
+		if iface.Protocol == model.ProtocolXrayNative && iface.Xray.V.Sub.Exclude {
 			continue
 		}
 		if iface.Protocol == model.ProtocolXray {

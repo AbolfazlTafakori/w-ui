@@ -88,6 +88,36 @@ func TestXrayParamsValidate(t *testing.T) {
 		}(), false},
 		{"a listen IP is accepted", func() XrayParams { p := validReality(); p.Listen = "10.0.0.5"; return p }(), true},
 		{"a listen host name is rejected", func() XrayParams { p := validReality(); p.Listen = "localhost"; return p }(), false},
+		{"sub custom address is accepted", func() XrayParams {
+			p := validReality()
+			p.Sub = XraySub{AddrStrategy: XraySubAddrCustom, Addr: "edge.example.com"}
+			return p
+		}(), true},
+		{"sub listen strategy is accepted", func() XrayParams {
+			p := validReality()
+			p.Sub = XraySub{AddrStrategy: XraySubAddrListen}
+			return p
+		}(), true},
+		{"sub unknown strategy is rejected", func() XrayParams {
+			p := validReality()
+			p.Sub = XraySub{AddrStrategy: "made-up"}
+			return p
+		}(), false},
+		{"sub custom needs an address", func() XrayParams {
+			p := validReality()
+			p.Sub = XraySub{AddrStrategy: XraySubAddrCustom}
+			return p
+		}(), false},
+		{"sub address rejects a scheme or path", func() XrayParams {
+			p := validReality()
+			p.Sub = XraySub{AddrStrategy: XraySubAddrCustom, Addr: "https://edge.example.com/x"}
+			return p
+		}(), false},
+		{"sub sort order cannot be negative", func() XrayParams {
+			p := validReality()
+			p.Sub = XraySub{SortIndex: -1}
+			return p
+		}(), false},
 	}
 	for _, c := range cases {
 		err := c.p.Validate()

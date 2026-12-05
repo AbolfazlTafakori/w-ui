@@ -618,6 +618,42 @@ type XrayParams struct {
 	// carried here because a server runs one native xray inbound and this rides
 	// the same JSON the agent already reads. Empty is the manual default.
 	Geo XrayGeo `json:"geo,omitzero"`
+
+	// Sub is how this inbound shows in a customer's subscription: the address
+	// its links advertise, where it sorts, and whether it appears at all.
+	// Panel-only metadata, read when a link is rendered; the generated xray
+	// config never carries it, so an untouched inbound is unchanged.
+	Sub XraySub `json:"sub,omitzero"`
+}
+
+// The share-address strategies a native inbound's links may use; empty is read
+// as XraySubAddrNode, the endpoint host the interface already dials.
+const (
+	XraySubAddrNode   = "node"
+	XraySubAddrListen = "listen"
+	XraySubAddrCustom = "custom"
+)
+
+// XraySub is how a native xray inbound appears in a customer's subscription. It
+// is presentation only -- nothing here reaches the generated config. A zero
+// XraySub advertises the interface's endpoint host, keeps the inbound's place
+// in account order, and shows it like any other.
+type XraySub struct {
+	// AddrStrategy picks the address this inbound's share links advertise:
+	//   "" or "node" -- the interface's endpoint host (the default)
+	//   "listen"     -- the inbound's own Listen address
+	//   "custom"     -- Addr below
+	AddrStrategy string `json:"addrStrategy,omitempty"`
+	// Addr is the host the links advertise when AddrStrategy is "custom": a
+	// hostname or IP only, no scheme, port or path.
+	Addr string `json:"addr,omitempty"`
+	// SortIndex orders this inbound among a customer's inbounds in the
+	// subscription, ascending; inbounds that share an index (or leave it 0)
+	// keep their account order. 0 is unset.
+	SortIndex int `json:"sortIndex,omitempty"`
+	// Exclude hides this inbound from every subscription while it keeps serving
+	// the clients that already hold its link.
+	Exclude bool `json:"exclude,omitempty"`
 }
 
 // XrayGeo is the server's geo-data policy. A beginner leaves it on automatic

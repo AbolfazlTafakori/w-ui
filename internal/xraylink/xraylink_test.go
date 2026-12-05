@@ -246,3 +246,40 @@ func TestNoSecurityLink(t *testing.T) {
 		t.Errorf("a plain link carried handshake params: %v", q)
 	}
 }
+
+// TestShareAddressStrategy proves the address a link advertises follows the
+// inbound's subscription strategy, and falls back to the endpoint host when the
+// chosen address is not dialable (a blank listen, a blank custom host).
+func TestShareAddressStrategy(t *testing.T) {
+	base := func() model.XrayParams {
+		return model.XrayParams{Variant: model.XrayVLESS, Transport: model.XrayTCP, Security: model.XraySecurityNone}
+	}
+	cases := []struct {
+		name string
+		mut  func(p *model.XrayParams)
+		want string
+	}{
+		{"default advertises the endpoint host", func(p *model.XrayParams) {}, "vpn.example.com:443"},
+		{"node strategy advertises the endpoint host", func(p *model.XrayParams) {
+			p.Sub = model.XraySub{AddrStrategy: model.XraySubAddrNode}
+		}, "vpn.example.com:443"},
+		{"listen strategy advertises the listen address", func(p *model.XrayParams) {
+			p.Listen = "10.0.0.5"
+			p.Sub = model.XraySub{AddrStrategy: model.XraySubAddrListen}
+		}, "10.0.0.5:443"},
+		{"listen strategy with no listen falls back", func(p *model.XrayParams) {
+			p.Sub = model.XraySub{AddrStrategy: model.XraySubAddrListen}
+		}, "vpn.example.com:443"},
+		{"custom strategy advertises the custom host", func(p *model.XrayParams) {
+			p.Sub = model.XraySub{AddrStrategy: model.XraySubAddrCustom, Addr: "edge.example.com"}
+		}, "edge.example.com:443"},
+	}
+	for _, c := range cases {
+		p := base()
+		c.mut(&p)
+		u, _ := parseLink(t, VLESS(ifaceWith(p), dev(), "x"))
+		if u.Host != c.want {
+			t.Errorf("%s: host = %q, want %q", c.name, u.Host, c.want)
+		}
+	}
+}

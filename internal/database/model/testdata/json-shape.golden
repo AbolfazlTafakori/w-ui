@@ -204,6 +204,7 @@ XrayParams
 	routingMode string omitempty
 	routing model.XrayRouting omitzero
 	geo model.XrayGeo omitzero
+	sub model.XraySub omitzero
 XraySniffing
 	enabled bool omitempty
 	destOverride []string omitempty
@@ -316,6 +317,11 @@ XrayDNS
 XrayGeo
 	mode string omitempty
 	source string omitempty
+XraySub
+	addrStrategy string omitempty
+	addr string omitempty
+	sortIndex int omitempty
+	exclude bool omitempty
 Client
 	id uint
 	name string

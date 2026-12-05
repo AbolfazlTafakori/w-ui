@@ -153,7 +153,7 @@ func vmess(iface *model.Interface, acc *model.Account, name string) string {
 	j := map[string]string{
 		"v":    "2",
 		"ps":   name,
-		"add":  iface.EndpointHost,
+		"add":  shareHost(iface),
 		"port": strconv.Itoa(iface.ListenPort),
 		"id":   acc.Secret,
 		"aid":  "0",
@@ -213,13 +213,34 @@ func tlsSNI(p model.XrayParams) string {
 	return p.Host
 }
 
-// hostport is the inbound's dialable address.
+// hostport is the inbound's dialable address, as the inbound's share-address
+// strategy advertises it.
 func hostport(iface *model.Interface) string {
-	host := iface.EndpointHost
-	if host == "" {
-		host = "127.0.0.1"
+	return shareHost(iface) + ":" + strconv.Itoa(iface.ListenPort)
+}
+
+// shareHost is the host a link advertises, chosen by the inbound's
+// subscription strategy: the interface's endpoint host (the default), the
+// inbound's own listen address, or an operator-set custom host. A "listen"
+// strategy with no listen address -- the inbound binds every address -- and a
+// custom strategy with no host both fall back to the endpoint host, since
+// neither 0.0.0.0 nor a blank is a thing a client can dial.
+func shareHost(iface *model.Interface) string {
+	sub := iface.Xray.V.Sub
+	switch sub.AddrStrategy {
+	case model.XraySubAddrListen:
+		if h := strings.TrimSpace(iface.Xray.V.Listen); h != "" {
+			return h
+		}
+	case model.XraySubAddrCustom:
+		if h := strings.TrimSpace(sub.Addr); h != "" {
+			return h
+		}
 	}
-	return host + ":" + strconv.Itoa(iface.ListenPort)
+	if iface.EndpointHost != "" {
+		return iface.EndpointHost
+	}
+	return "127.0.0.1"
 }
 
 // str is value, or fallback when value is empty.

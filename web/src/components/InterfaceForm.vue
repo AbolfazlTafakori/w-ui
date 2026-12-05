@@ -85,7 +85,7 @@ const xrayFallbackRow = () => ({ name: '', alpn: '', path: '', dest: '', xver: '
 // The operator's raw per-section overrides as the form holds them: three JSON
 // textareas, each empty by default so an untouched inbound carries no raw block.
 const XRAY_RAW_DEFAULTS = () => ({ settings: '', stream: '', sniffing: '' })
-const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', listen: '', disableFlow: false, site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '', headerType: 'none', seed: '', fallbackDest: '', xhttpMode: 'auto', sniffing: false, vlessEnc: false, ech: false, echPublicName: '', routingMode: 'global', routing: null, geoMode: 'manual', geoSource: '', stream: XRAY_STREAM_DEFAULTS(), sockopt: XRAY_SOCKOPT_DEFAULTS(),
+const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', listen: '', disableFlow: false, shareAddrStrategy: 'node', shareAddr: '', subSortIndex: 0, excludeFromSub: false, site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '', headerType: 'none', seed: '', fallbackDest: '', xhttpMode: 'auto', sniffing: false, vlessEnc: false, ech: false, echPublicName: '', routingMode: 'global', routing: null, geoMode: 'manual', geoSource: '', stream: XRAY_STREAM_DEFAULTS(), sockopt: XRAY_SOCKOPT_DEFAULTS(),
   // TLS detail beyond serverName/alpn/ECH: version bounds, cipher suites, the
   // operator certificate (inline PEM or file paths when the panel's own is off),
   // OCSP stapling and chain building. Blank by default.
@@ -197,6 +197,10 @@ const xrayForm = (x) =>
         security: x.security || 'reality',
         listen: x.listen || '',
         disableFlow: !!x.disableFlow,
+        shareAddrStrategy: x.sub?.addrStrategy || 'node',
+        shareAddr: x.sub?.addr || '',
+        subSortIndex: x.sub?.sortIndex || 0,
+        excludeFromSub: !!x.sub?.exclude,
         method: x.method || '2022-blake3-aes-128-gcm',
         site: (x.reality?.serverNames || []).join(', ') || x.tls?.serverName || '',
         path: x.path || '',
@@ -1540,6 +1544,61 @@ defineExpose({ showError })
                   <button type="button" class="abtn icon ghost" :aria-label="t('action.remove')" @click="form.xray.fallbacks.splice(i, 1)"><AntIcon name="DeleteOutlined" /></button>
                 </div>
                 <button type="button" class="abtn sm add-fb" @click="form.xray.fallbacks.push(xrayFallbackRow())"><AntIcon name="PlusOutlined" />{{ t('interface.xrayFbAdd') }}</button>
+              </div>
+
+              <!-- Subscription: how this inbound shows in a customer's links --
+                   the address they advertise, where it sorts, whether it shows. -->
+              <div class="aform-item">
+                <div class="section-head"><span>{{ t('interface.xraySubSection') }}</span><span class="section-rule"></span></div>
+              </div>
+              <div class="arow16">
+                <div class="acol12">
+                  <div class="aform-item">
+                    <label class="aform-label" for="if-xray-share-strategy">{{ t('interface.xrayShareStrategy') }} <HelpTip :text="t('interface.xrayShareStrategyHint')" /></label>
+                    <div class="aselect has-ic">
+                      <span class="in-ic ok"><AntIcon name="ShareAltOutlined" /></span>
+                      <select id="if-xray-share-strategy" v-model="form.xray.shareAddrStrategy">
+                        <option value="node">{{ t('interface.xrayShareNode') }}</option>
+                        <option value="listen">{{ t('interface.xrayShareListen') }}</option>
+                        <option value="custom">{{ t('interface.xrayShareCustom') }}</option>
+                      </select>
+                    </div>
+                    <p class="field-hint">{{ t('interface.xrayShareStrategySub') }}</p>
+                  </div>
+                </div>
+                <div class="acol12">
+                  <div v-if="form.xray.shareAddrStrategy === 'custom'" class="aform-item">
+                    <label class="aform-label" for="if-xray-share-addr">{{ t('interface.xrayShareAddr') }}</label>
+                    <label class="ainput block has-ic">
+                      <span class="in-ic"><AntIcon name="GlobalOutlined" /></span>
+                      <input id="if-xray-share-addr" v-model="form.xray.shareAddr" class="ltr" autocomplete="off" spellcheck="false" placeholder="edge.example.com" />
+                    </label>
+                    <p class="field-hint">{{ t('interface.xrayShareAddrSub') }}</p>
+                  </div>
+                </div>
+              </div>
+              <div class="arow16">
+                <div class="acol12">
+                  <div class="aform-item">
+                    <label class="aform-label" for="if-xray-subsort">{{ t('interface.xraySubSort') }} <HelpTip :text="t('interface.xraySubSortHint')" /></label>
+                    <label class="ainput block has-ic">
+                      <span class="in-ic"><AntIcon name="SortAscendingOutlined" /></span>
+                      <input id="if-xray-subsort" v-model.number="form.xray.subSortIndex" type="number" min="0" class="ltr" />
+                    </label>
+                    <p class="field-hint">{{ t('interface.xraySubSortSub') }}</p>
+                  </div>
+                </div>
+                <div class="acol12">
+                  <div class="aform-item">
+                    <div class="opt-card" :class="{ on: form.xray.excludeFromSub }">
+                      <div class="opt-text">
+                        <div class="opt-title">{{ t('interface.xrayExcludeSub') }}</div>
+                        <div class="opt-desc">{{ t('interface.xrayExcludeSubDesc') }}</div>
+                      </div>
+                      <Toggle v-model="form.xray.excludeFromSub" :label="t('interface.xrayExcludeSub')" />
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 

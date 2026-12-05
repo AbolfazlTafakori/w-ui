@@ -312,6 +312,24 @@ function fallbacksPayload(x) {
 // draws a Reality inbound's keys, so the form sends only the site Reality
 // borrows a handshake from, as the dest and the one server name. A flow is
 // VLESS's alone, and rides TCP where xtls-rprx-vision belongs.
+// subPayload is the inbound's subscription presentation, emitted only for a
+// non-default field so an untouched inbound carries no sub block: the
+// share-address strategy (and its custom host), the sort order, and the
+// exclude flag.
+function subPayload(x) {
+  const sub = {}
+  const strat = x?.shareAddrStrategy || 'node'
+  if (strat !== 'node') sub.addrStrategy = strat
+  if (strat === 'custom') {
+    const a = (x?.shareAddr || '').trim()
+    if (a) sub.addr = a
+  }
+  const sort = num(x?.subSortIndex)
+  if (sort !== undefined && sort !== 0) sub.sortIndex = sort
+  if (x?.excludeFromSub) sub.exclude = true
+  return Object.keys(sub).length ? sub : null
+}
+
 export function xrayPayload(x) {
   const variant = x?.variant || 'vless'
   // Shadowsocks carries its own encryption over plain TCP: no transport
@@ -327,6 +345,8 @@ export function xrayPayload(x) {
     if (sniff) ss.sniffingOpts = sniff
     const raw = rawPayload(x)
     if (raw) ss.raw = raw
+    const sub = subPayload(x)
+    if (sub) ss.sub = sub
     return ss
   }
   const transport = x?.transport || 'tcp'
@@ -422,6 +442,8 @@ export function xrayPayload(x) {
   }
   const raw = rawPayload(x)
   if (raw) out.raw = raw
+  const sub = subPayload(x)
+  if (sub) out.sub = sub
   return out
 }
 
