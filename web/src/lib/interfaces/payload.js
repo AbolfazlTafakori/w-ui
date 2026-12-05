@@ -75,6 +75,44 @@ export function importPayload(raw) {
   return out
 }
 
+const GiB = 1073741824
+
+// The inbound's own allowance and lifetime, as CreateInterfaceInput takes them.
+// Only on the native xray inbound, and only the fields the operator set: an
+// uncapped, never-expiring tunnel sends none of them, so it is created exactly
+// as every tunnel was before these fields existed.
+export function quotaPayload(input) {
+  const out = {}
+  const gb = Number(input.dataLimitGb)
+  if (gb > 0) out.dataLimitBytes = Math.round(gb * GiB)
+  if (input.resetCycle && input.resetCycle !== 'none') out.resetCycle = input.resetCycle
+  if (input.preserveClientTraffic) out.preserveClientTraffic = true
+  if (input.expiresAt) {
+    const ms = Date.parse(input.expiresAt)
+    if (!Number.isNaN(ms)) out.expiresAtMs = ms
+  }
+  return out
+}
+
+// The same allowance and lifetime as UpdateInterfaceInput takes them: each
+// field only when the operator moved it, so an untouched tunnel's PATCH carries
+// none and nothing is reset. The expiry is compared to the minute, the
+// resolution the datetime field offers. xray-native only.
+export function quotaUpdate(input, iface) {
+  const out = {}
+  const wantBytes = Number(input.dataLimitGb) > 0 ? Math.round(Number(input.dataLimitGb) * GiB) : 0
+  if (wantBytes !== (iface.dataLimitBytes || 0)) out.dataLimitBytes = wantBytes
+  const want = input.resetCycle && input.resetCycle !== 'none' ? input.resetCycle : 'none'
+  const had = iface.resetCycle && iface.resetCycle !== 'none' ? iface.resetCycle : 'none'
+  if (want !== had) out.resetCycle = want
+  if (!!input.preserveClientTraffic !== !!iface.preserveClientTraffic) out.preserveClientTraffic = !!input.preserveClientTraffic
+  const minute = (ms) => (Number.isNaN(ms) ? 0 : Math.floor(ms / 60000))
+  const wantMs = input.expiresAt ? Date.parse(input.expiresAt) : 0
+  const hadMs = iface.expiresAt ? Date.parse(iface.expiresAt) : 0
+  if (minute(wantMs) !== minute(hadMs)) out.expiresAtMs = Number.isNaN(wantMs) ? 0 : wantMs
+  return out
+}
+
 // A new interface as the server's CreateInterfaceInput takes it.
 export function createPayload(input) {
   const p = input.protocol
@@ -100,7 +138,7 @@ export function createPayload(input) {
     ...(p === 'l2tp' && input.l2tpPlain ? { l2tpPlain: true } : {}),
     ...(p === 'ikev2' ? { ikev2Modes: input.ikev2Modes } : {}),
     ...(p === 'openconnect' ? { openconnect: ocPayload(input.oc) } : {}),
-    ...(p === 'xray-native' ? { xrayNative: xrayPayload(input.xray) } : {}),
+    ...(p === 'xray-native' ? { xrayNative: xrayPayload(input.xray), ...quotaPayload(input) } : {}),
     ...(p === 'wireguard' && wgTransportOf(input).transport !== 'udp' ? wgTransportOf(input) : {}),
     // The profile the form shows, as drawn for this server and perhaps
     // changed: what is created is what the operator saw.

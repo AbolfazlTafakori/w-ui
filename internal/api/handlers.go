@@ -170,6 +170,11 @@ func redactKeys(iface model.Interface) model.Interface {
 		iface.Stealth = model.JSON(k)
 	}
 
+	// Whether the tunnel has stopped on its own allowance or lifetime, so a page
+	// can tell that apart from one an operator switched off by hand.
+	iface.OverCapacity = iface.OverCap()
+	iface.Expired = iface.InboundExpired(time.Now().UTC())
+
 	// The WireGuard private key is already hidden by its struct tag; cleared
 	// here as well so this function is the one place to look.
 	iface.PrivateKey = ""

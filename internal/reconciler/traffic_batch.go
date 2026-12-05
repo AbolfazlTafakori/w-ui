@@ -87,7 +87,7 @@ func addToRows(tx *gorm.DB, table string, columns []string, ids []uint, rows fun
 
 // writeFlush is a flush's writes, inside its transaction.
 func writeFlush(tx *gorm.DB, usage, devices map[uint]usageDelta, liveness map[uint]trafficUpdate,
-	owners, admins map[uint]uint, bucket time.Time) error {
+	owners, admins, ifaceOf map[uint]uint, bucket time.Time) error {
 	// byOwner charges each customer to their direct owner; byAdmin charges a
 	// reseller's customer to the admin above them as well, so the same bytes
 	// deduct from both the reseller's ceiling and the admin's pool. A
@@ -172,6 +172,22 @@ func writeFlush(tx *gorm.DB, usage, devices map[uint]usageDelta, liveness map[ui
 	for _, ids := range chunks(sortedIDs(devices)) {
 		if err := addToRows(tx, "accounts", []string{"up_bytes", "down_bytes"}, ids,
 			func(id uint) []uint64 { d := devices[id]; return []uint64{d.Up, d.Down} }); err != nil {
+			return err
+		}
+	}
+
+	// Each tunnel's running total, the sum of what its devices carried this
+	// flush, added in SQL so a reset meanwhile is not undone -- the same shape
+	// as a customer's usage onto their operator's pool.
+	byInterface := map[uint]uint64{}
+	for id, d := range devices {
+		if iid := ifaceOf[id]; iid != 0 {
+			byInterface[iid] += d.Up + d.Down
+		}
+	}
+	for _, ids := range chunks(sortedIDs(byInterface)) {
+		if err := addToRows(tx, "interfaces", []string{"used_bytes"}, ids,
+			func(id uint) []uint64 { return []uint64{byInterface[id]} }); err != nil {
 			return err
 		}
 	}

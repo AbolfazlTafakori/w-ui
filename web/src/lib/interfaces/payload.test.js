@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { createPayload, importPayload } from './payload.js'
+import { createPayload, importPayload, quotaPayload, quotaUpdate } from './payload.js'
 import { exportable } from './rows.js'
 
 // The json names of service.CreateInterfaceInput. The server refuses any
 // other, so a form field of the UI's own must never reach it.
 const SERVER = new Set(['xray', 'name', 'protocol', 'listenPort', 'subnet', 'endpointHost', 'mtu', 'dns', 'natInterface', 'mode',
   'nodeId', 'transport', 'enabled', 'psk', 'l2tpPlain', 'ikev2Modes', 'openconnect', 'awg', 'awgLevel', 'wgAdvanced',
-  'transportPort', 'transportWs', 'xrayNative'])
+  'transportPort', 'transportWs', 'xrayNative',
+  'dataLimitBytes', 'resetCycle', 'expiresAtMs', 'preserveClientTraffic'])
 
 // The form as InterfaceForm.vue opens it for a new tunnel, every field set.
 const form = (over) => ({
@@ -46,6 +47,42 @@ describe('a new interface, as sent', () => {
     expect(createPayload(form({ mode: 'amnezia' }))).toMatchObject({ awgLevel: 'modern' })
     expect(createPayload(form({ mode: 'amnezia', awg: { jc: 4 } }))).toMatchObject({ awg: { jc: 4 } })
     expect(createPayload(form({}))).toMatchObject({ listenPort: 51820, mtu: 1420, wgAdvanced: { keepalive: 25 } })
+  })
+})
+
+describe('the inbound allowance and lifetime', () => {
+  const GiB = 1073741824
+
+  it('sends nothing for an uncapped, never-expiring inbound', () => {
+    expect(quotaPayload({ dataLimitGb: '', resetCycle: 'none', expiresAt: '', preserveClientTraffic: false })).toEqual({})
+  })
+
+  it('turns GB into bytes, keeps the cycle, the expiry and the keep-usage flag', () => {
+    const p = quotaPayload({ dataLimitGb: '2', resetCycle: 'monthly', expiresAt: '2027-01-01T00:00', preserveClientTraffic: true })
+    expect(p.dataLimitBytes).toBe(2 * GiB)
+    expect(p.resetCycle).toBe('monthly')
+    expect(p.preserveClientTraffic).toBe(true)
+    expect(p.expiresAtMs).toBe(Date.parse('2027-01-01T00:00'))
+  })
+
+  it('reaches the create payload only for the native xray inbound', () => {
+    const out = createPayload({ ...form({ protocol: 'xray-native' }), xray: { variant: 'vless', transport: 'tcp', security: 'reality' }, dataLimitGb: '5', resetCycle: 'daily' })
+    expect(out.dataLimitBytes).toBe(5 * GiB)
+    expect(out.resetCycle).toBe('daily')
+    expect(createPayload(form({})).dataLimitBytes).toBeUndefined()
+  })
+
+  it('on update, sends only what the operator moved', () => {
+    // expiresAt here stands for what toLocalDT already turned the stored UTC
+    // instant into: both sides parse the same way, as quotaUpdate compares them.
+    const iface = { dataLimitBytes: 2 * GiB, resetCycle: 'monthly', preserveClientTraffic: false, expiresAt: '2027-01-01T00:00' }
+    // Nothing moved: the same values read back send an empty patch.
+    expect(quotaUpdate({ dataLimitGb: 2, resetCycle: 'monthly', preserveClientTraffic: false, expiresAt: '2027-01-01T00:00' }, iface)).toEqual({})
+    // The cap and cycle changed; the expiry held to the minute.
+    expect(quotaUpdate({ dataLimitGb: 3, resetCycle: 'none', preserveClientTraffic: true, expiresAt: '2027-01-01T00:00' }, iface))
+      .toEqual({ dataLimitBytes: 3 * GiB, resetCycle: 'none', preserveClientTraffic: true })
+    // Clearing the expiry sends zero.
+    expect(quotaUpdate({ dataLimitGb: 2, resetCycle: 'monthly', preserveClientTraffic: false, expiresAt: '' }, iface)).toEqual({ expiresAtMs: 0 })
   })
 })
 

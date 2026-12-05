@@ -106,10 +106,20 @@ type ResetCycle string
 
 const (
 	ResetNone    ResetCycle = "none"
+	ResetHourly  ResetCycle = "hourly"
 	ResetDaily   ResetCycle = "daily"
 	ResetWeekly  ResetCycle = "weekly"
 	ResetMonthly ResetCycle = "monthly"
 )
+
+// Valid reports whether c is a known reset cycle; empty is read as none.
+func (c ResetCycle) Valid() bool {
+	switch c {
+	case "", ResetNone, ResetHourly, ResetDaily, ResetWeekly, ResetMonthly:
+		return true
+	}
+	return false
+}
 
 // Granularity tags a traffic sample's bucket width. Samples are rolled up as
 // they age: fine buckets are kept briefly, coarse ones for a year.

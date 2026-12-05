@@ -54,6 +54,14 @@ Interface
 	wgAdvanced model.JSONField[github.com/abolfazl/w-ui/internal/database/model.WGAdvancedParams] omitzero
 	xui model.JSONField[github.com/abolfazl/w-ui/internal/database/model.XUIInbound] omitzero
 	xray model.JSONField[github.com/abolfazl/w-ui/internal/database/model.XrayParams] omitzero
+	dataLimitBytes uint64
+	usedBytes uint64
+	resetCycle model.ResetCycle
+	lastResetAt *time.Time
+	preserveClientTraffic bool
+	expiresAt *time.Time
+	overCapacity bool (not stored)
+	expired bool (not stored)
 	configured bool (not stored)
 	originId uint omitempty
 	managed bool

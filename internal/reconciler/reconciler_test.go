@@ -596,3 +596,36 @@ func TestAnInterfaceSwitchedOffIsTakenDown(t *testing.T) {
 		t.Fatal("a disabled interface only lost its driver; its device was left up")
 	}
 }
+
+// An inbound over its own allowance, or past its expiry, is taken down the same
+// way a disabled one is: the reconciler moves it to the disabled set, so the
+// pool closes its driver and the device comes down. It stays in the database,
+// to come back when the allowance resets or the operator lifts the cap.
+func TestAnInterfaceOverItsAllowanceOrExpiredIsTakenDown(t *testing.T) {
+	for name, set := range map[string]map[string]any{
+		"over its data cap": {"data_limit_bytes": uint64(10 << 30), "used_bytes": uint64(10 << 30)},
+		"past its expiry":   {"expires_at": time.Now().UTC().Add(-time.Hour)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, db, _, drv := newRig(t)
+			r.Tick(context.Background())
+			if _, open := r.pool.Get(1); !open {
+				t.Fatal("the seeded interface had no driver to begin with")
+			}
+			if err := db.Model(&model.Interface{}).Where("id = ?", 1).Updates(set).Error; err != nil {
+				t.Fatal(err)
+			}
+			r.Tick(context.Background())
+			if _, open := r.pool.Get(1); open {
+				t.Fatalf("an interface %s kept its driver open", name)
+			}
+			if !drv.Destroyed() {
+				t.Fatalf("an interface %s only lost its driver; its device was left up", name)
+			}
+			var still model.Interface
+			if err := db.First(&still, 1).Error; err != nil {
+				t.Fatalf("an interface %s was removed from the database: %v", name, err)
+			}
+		})
+	}
+}

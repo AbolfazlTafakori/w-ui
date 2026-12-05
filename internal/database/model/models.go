@@ -352,6 +352,42 @@ type Interface struct {
 	// foreign node's inbound.
 	Xray JSONField[XrayParams] `gorm:"type:text;column:xray" json:"xray,omitzero"`
 
+	// DataLimitBytes is the inbound's own transfer allowance, enforced across
+	// every customer on the tunnel the way a node's allowance is enforced across
+	// the whole server: once UsedBytes reaches it the tunnel is taken down and
+	// carries nobody until the period rolls over or an operator clears it. Zero
+	// is no cap, which is what every interface made before this field has.
+	//
+	// Counted in what the tunnel's devices actually carried; UsedBytes is kept as
+	// a running total written with the per-device usage, not summed on demand, so
+	// the pass that enforces it reads one column rather than aggregating every
+	// device each tick.
+	DataLimitBytes uint64 `gorm:"not null;default:0" json:"dataLimitBytes"`
+	UsedBytes      uint64 `gorm:"not null;default:0" json:"usedBytes"`
+
+	// ResetCycle renews the allowance by the period: "" or "none" never resets,
+	// otherwise hourly/daily/weekly/monthly zeroes UsedBytes at each boundary and
+	// brings a capped tunnel back. Counted from LastResetAt, or CreatedAt before
+	// the first reset, the same way a customer's plan renews.
+	ResetCycle ResetCycle `gorm:"size:16;not null;default:none" json:"resetCycle"`
+	LastResetAt *time.Time `json:"lastResetAt"`
+
+	// PreserveClientTraffic keeps each device's own usage figures when the
+	// allowance resets; by default a reset also zeroes them, so the tunnel's
+	// per-device table starts the period fresh alongside its total.
+	PreserveClientTraffic bool `gorm:"not null;default:false" json:"preserveClientTraffic"`
+
+	// ExpiresAt ends the inbound's life: once it passes the tunnel is taken down
+	// and stays down, the way an expired customer is cut off. Nil never expires,
+	// which is every interface made before this field.
+	ExpiresAt *time.Time `json:"expiresAt"`
+
+	// OverCapacity and Expired are what a page reads to show a tunnel stopped on
+	// its own allowance or lifetime rather than switched off by hand. Not stored:
+	// each is columns compared, set on the way out of the API.
+	OverCapacity bool `gorm:"-" json:"overCapacity"`
+	Expired      bool `gorm:"-" json:"expired"`
+
 	// Configured is set on the way out of the API, not stored. It lets a page
 	// say that certificates exist without being handed them.
 	Configured bool `gorm:"-" json:"configured"`
@@ -394,6 +430,18 @@ type Interface struct {
 
 // IsWireGuard reports whether this interface is served by the WireGuard backend.
 func (i *Interface) IsWireGuard() bool { return i.Protocol == ProtocolWireGuard }
+
+// OverCap reports whether the inbound has carried its whole transfer allowance
+// this period. Zero allowance is no cap.
+func (i *Interface) OverCap() bool {
+	return i.DataLimitBytes > 0 && i.UsedBytes >= i.DataLimitBytes
+}
+
+// InboundExpired reports whether the inbound's lifetime has ended by now. A nil
+// ExpiresAt never expires.
+func (i *Interface) InboundExpired(now time.Time) bool {
+	return i.ExpiresAt != nil && !i.ExpiresAt.After(now)
+}
 
 // StealthTransport is the stealth transport in front of this tunnel and its
 // port, or none. Only a standard WireGuard tunnel has one: AmneziaWG's

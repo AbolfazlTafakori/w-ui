@@ -264,9 +264,35 @@ func (w *trafficWriter) write(ctx context.Context, usage, devices map[uint]usage
 			}
 		}
 	}
+	// Which tunnel each device that moved belongs to, read once for the batch,
+	// so a flush can add what the devices carried onto their inbound's running
+	// total the same way a customer's bytes are added onto their operator's. An
+	// inbound with no cap still gets its total kept, which costs one more column
+	// in a statement already being written and leaves the figure ready the
+	// moment an operator sets a cap.
+	ifaceOf := map[uint]uint{}
+	if len(devices) > 0 {
+		ids := make([]uint, 0, len(devices))
+		for id := range devices {
+			ids = append(ids, id)
+		}
+		for _, part := range idset.Chunks(ids, idset.Batch) {
+			var rows []struct {
+				ID          uint
+				InterfaceID uint
+			}
+			if err := db.Model(&model.Account{}).Select("id, interface_id").
+				Where("id IN ?", part).Scan(&rows).Error; err != nil {
+				w.log.Warn("could not read which tunnel these devices belong to", "error", err)
+			}
+			for _, row := range rows {
+				ifaceOf[row.ID] = row.InterfaceID
+			}
+		}
+	}
 	// Written a few hundred rows to a statement (traffic_batch.go).
 	err := db.Transaction(func(tx *gorm.DB) error {
-		return writeFlush(tx, usage, devices, liveness, owners, admins, bucket)
+		return writeFlush(tx, usage, devices, liveness, owners, admins, ifaceOf, bucket)
 	})
 	if err != nil {
 		// The transaction wrote nothing, so everything it carried goes back

@@ -8,7 +8,7 @@ import { useLive, mergeRows, useDelayed } from '../lib/live.js'
 import { store, t, notify } from '../lib/store.js'
 import { cmpText, generalItems, nextSort, ocPayload, sortRows, totals as totalsOf } from '../lib/interfaces/rows.js'
 import { useInterfaceActions } from '../lib/interfaces/actions.js'
-import { createPayload, wgAdvancedChanged, wgAdvancedForSend, wgTransportChanged, wgTransportOf } from '../lib/interfaces/payload.js'
+import { createPayload, quotaUpdate, wgAdvancedChanged, wgAdvancedForSend, wgTransportChanged, wgTransportOf } from '../lib/interfaces/payload.js'
 import { xrayPayload } from '../lib/interfaces/rows.js'
 import ErrorState from '../components/ErrorState.vue'
 import InterfaceForm from '../components/InterfaceForm.vue'
@@ -216,6 +216,9 @@ async function submitForm(input) {
         // A native xray inbound's whole settings object; the server carries the
         // drawn secrets over, so customers keep connecting.
         ...(input.protocol === 'xray-native' ? { xrayNative: xrayPayload(input.xray) } : {}),
+        // The inbound's allowance and lifetime, each only when the operator
+        // moved it, so an untouched tunnel's counter and expiry stay put.
+        ...(input.protocol === 'xray-native' ? quotaUpdate(input, formFor.value.iface) : {}),
       })
       notify(t('interface.updated'), 'success')
     } else {

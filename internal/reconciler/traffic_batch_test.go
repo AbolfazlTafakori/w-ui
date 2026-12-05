@@ -21,7 +21,7 @@ import (
 // writeRowByRow is how a flush was written before writeFlush: a statement a
 // row, through the model. Kept here as what writeFlush must equal.
 func writeRowByRow(tx *gorm.DB, usage, devices map[uint]usageDelta, liveness map[uint]trafficUpdate,
-	owners, admins map[uint]uint, bucket time.Time) error {
+	owners, admins, ifaceOf map[uint]uint, bucket time.Time) error {
 	byOwner := map[uint]uint64{}
 	byAdmin := map[uint]uint64{}
 	for id, d := range usage {
@@ -57,10 +57,20 @@ func writeRowByRow(tx *gorm.DB, usage, devices map[uint]usageDelta, liveness map
 			return err
 		}
 	}
+	byInterface := map[uint]uint64{}
 	for accountID, d := range devices {
 		if err := tx.Model(&model.Account{}).Where("id = ?", accountID).UpdateColumns(map[string]any{
 			"up_bytes": gorm.Expr("up_bytes + ?", d.Up), "down_bytes": gorm.Expr("down_bytes + ?", d.Down),
 		}).Error; err != nil {
+			return err
+		}
+		if iid := ifaceOf[accountID]; iid != 0 {
+			byInterface[iid] += d.Up + d.Down
+		}
+	}
+	for id, delta := range byInterface {
+		if err := tx.Model(&model.Interface{}).Where("id = ?", id).
+			UpdateColumn("used_bytes", gorm.Expr("used_bytes + ?", delta)).Error; err != nil {
 			return err
 		}
 	}
@@ -136,10 +146,10 @@ func seedFlushDB(t *testing.T, db *gorm.DB, customers int) {
 }
 
 // flushes is the same sequence of flushes, from one seed, for both writers.
-func flushes(seed int64, customers, accounts int) []func(w func(*gorm.DB, map[uint]usageDelta, map[uint]usageDelta, map[uint]trafficUpdate, map[uint]uint, map[uint]uint, time.Time) error, db *gorm.DB) error {
+func flushes(seed int64, customers, accounts int) []func(w func(*gorm.DB, map[uint]usageDelta, map[uint]usageDelta, map[uint]trafficUpdate, map[uint]uint, map[uint]uint, map[uint]uint, time.Time) error, db *gorm.DB) error {
 	rng := rand.New(rand.NewSource(seed))
 	base := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
-	var out []func(w func(*gorm.DB, map[uint]usageDelta, map[uint]usageDelta, map[uint]trafficUpdate, map[uint]uint, map[uint]uint, time.Time) error, db *gorm.DB) error
+	var out []func(w func(*gorm.DB, map[uint]usageDelta, map[uint]usageDelta, map[uint]trafficUpdate, map[uint]uint, map[uint]uint, map[uint]uint, time.Time) error, db *gorm.DB) error
 	for f := 0; f < 6; f++ {
 		usage, devices := map[uint]usageDelta{}, map[uint]usageDelta{}
 		liveness := map[uint]trafficUpdate{}
@@ -178,8 +188,21 @@ func flushes(seed int64, customers, accounts int) []func(w func(*gorm.DB, map[ui
 		}
 		// Two flushes share a bucket, so the second finds the first's samples.
 		bucket := base.Add(time.Duration(f/2) * 5 * time.Minute)
-		out = append(out, func(w func(*gorm.DB, map[uint]usageDelta, map[uint]usageDelta, map[uint]trafficUpdate, map[uint]uint, map[uint]uint, time.Time) error, db *gorm.DB) error {
-			return db.Transaction(func(tx *gorm.DB) error { return w(tx, usage, devices, liveness, owners, admins, bucket) })
+		out = append(out, func(w func(*gorm.DB, map[uint]usageDelta, map[uint]usageDelta, map[uint]trafficUpdate, map[uint]uint, map[uint]uint, map[uint]uint, time.Time) error, db *gorm.DB) error {
+			// Which tunnel each file sits on, the way the live flush learns it
+			// from the accounts it is about to write.
+			ifaceOf := map[uint]uint{}
+			var rows []struct {
+				ID          uint
+				InterfaceID uint
+			}
+			if err := db.Model(&model.Account{}).Select("id, interface_id").Scan(&rows).Error; err != nil {
+				return err
+			}
+			for _, r := range rows {
+				ifaceOf[r.ID] = r.InterfaceID
+			}
+			return db.Transaction(func(tx *gorm.DB) error { return w(tx, usage, devices, liveness, owners, admins, ifaceOf, bucket) })
 		})
 	}
 	return out
@@ -220,6 +243,11 @@ func dumpFlushDB(t *testing.T, db *gorm.DB) string {
 	})
 	for _, s := range samples {
 		fmt.Fprintf(&b, "sample client=%d bucket=%s %s rx=%d tx=%d\n", s.ClientID, s.BucketTS.UTC().Format(time.RFC3339), s.Granularity, s.RX, s.TX)
+	}
+	var ifaces []model.Interface
+	db.Order("id").Find(&ifaces)
+	for _, i := range ifaces {
+		fmt.Fprintf(&b, "interface %d used=%d\n", i.ID, i.UsedBytes)
 	}
 	var admins []model.Admin
 	db.Order("id").Find(&admins)

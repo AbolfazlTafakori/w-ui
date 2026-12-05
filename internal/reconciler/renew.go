@@ -36,6 +36,8 @@ const renewEvery = time.Minute
 // does not renew.
 func period(cycle model.ResetCycle, t time.Time) (time.Time, bool) {
 	switch cycle {
+	case model.ResetHourly:
+		return t.Add(time.Hour), true
 	case model.ResetDaily:
 		return t.AddDate(0, 0, 1), true
 	case model.ResetWeekly:
@@ -77,6 +79,70 @@ func (r *Reconciler) maybeRenew(ctx context.Context, now time.Time) {
 	if _, err := r.renew(ctx, now); err != nil {
 		r.log.Warn("could not renew plans", "error", err)
 	}
+	if err := r.renewInterfaces(ctx, now); err != nil {
+		r.log.Warn("could not reset inbound allowances", "error", err)
+	}
+}
+
+// renewInterfaces zeroes the allowance of every inbound due a reset, the way
+// renew does for customers' plans: on each period boundary the tunnel's running
+// total goes to zero and a tunnel cut off for running over is served again.
+// Unless it keeps per-device usage, each device's own figures reset with it.
+//
+// Counted from the last reset, or the tunnel's creation before the first, and
+// written as the boundary it fell on, so a panel down for a while does not
+// drift the reset day. Conditional on that boundary, so a counter cleared by
+// hand in between is not undone by one made on its old date.
+func (r *Reconciler) renewInterfaces(ctx context.Context, now time.Time) error {
+	db := r.db.WithContext(ctx)
+	var tunnels []struct {
+		ID                    uint
+		Name                  string
+		ResetCycle            model.ResetCycle
+		LastResetAt           *time.Time
+		PreserveClientTraffic bool
+		CreatedAt             time.Time
+	}
+	err := db.Model(&model.Interface{}).
+		Select("id, name, reset_cycle, last_reset_at, preserve_client_traffic, created_at").
+		Where("reset_cycle IN ?", []model.ResetCycle{model.ResetHourly, model.ResetDaily, model.ResetWeekly, model.ResetMonthly}).
+		Scan(&tunnels).Error
+	if err != nil {
+		return fmt.Errorf("read the tunnels that reset: %w", err)
+	}
+
+	var reset []string
+	for _, t := range tunnels {
+		anchor := t.CreatedAt
+		if t.LastResetAt != nil {
+			anchor = *t.LastResetAt
+		}
+		at, ok := dueRenewal(t.ResetCycle, anchor.UTC(), now)
+		if !ok {
+			continue
+		}
+		res := db.Model(&model.Interface{}).
+			Where("id = ? AND (last_reset_at IS NULL OR last_reset_at < ?)", t.ID, at).
+			Updates(map[string]any{"used_bytes": 0, "last_reset_at": at})
+		if res.Error != nil {
+			return fmt.Errorf("reset tunnel %s: %w", t.Name, res.Error)
+		}
+		if res.RowsAffected == 0 {
+			continue
+		}
+		if !t.PreserveClientTraffic {
+			if err := db.Model(&model.Account{}).Where("interface_id = ?", t.ID).
+				UpdateColumns(map[string]any{"up_bytes": 0, "down_bytes": 0}).Error; err != nil {
+				return fmt.Errorf("reset tunnel %s files: %w", t.Name, err)
+			}
+		}
+		reset = append(reset, t.Name)
+	}
+	if len(reset) > 0 {
+		r.log.Info("inbound allowances reset: traffic back to zero",
+			"count", len(reset), "tunnels", strings.Join(reset, ", "))
+	}
+	return nil
 }
 
 // renew gives every plan that is due a renewal its traffic back, and returns

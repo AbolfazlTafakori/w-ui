@@ -1256,6 +1256,31 @@ func (r *Reconciler) loadPassRows(ctx context.Context) (passRows, error) {
 		}
 	}
 
+	// A tunnel that has used its whole allowance this period, or whose lifetime
+	// has ended, is taken down the way a switched-off one is: moved out of the
+	// serving set into the disabled set, so apply's pool.Down tears it down and
+	// a reset, a raised cap or a later expiry brings it back on the next pass.
+	// Only a tunnel that set a cap or an expiry is ever looked at, so one that
+	// set neither carries on exactly as before.
+	now := time.Now().UTC()
+	kept := rows.interfaces[:0]
+	for _, iface := range rows.interfaces {
+		switch {
+		case iface.OverCap():
+			r.log.Warn("tunnel has used its whole allowance; it is off until the allowance resets",
+				"tunnel", iface.Name, "used", iface.UsedBytes, "allowance", iface.DataLimitBytes,
+				"fix", "raise the allowance or clear the counter on the Interfaces page")
+			rows.disabled = append(rows.disabled, iface)
+		case iface.InboundExpired(now):
+			r.log.Warn("tunnel has reached its expiry; it is off",
+				"tunnel", iface.Name, "expiry", iface.ExpiresAt)
+			rows.disabled = append(rows.disabled, iface)
+		default:
+			kept = append(kept, iface)
+		}
+	}
+	rows.interfaces = kept
+
 	// A machine past the transfer allowance its host gives it carries nobody,
 	// the same as any node. The interfaces stay up and configured; what stops
 	// is the peers on them, so the month rolling over puts everyone back

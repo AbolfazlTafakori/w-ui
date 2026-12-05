@@ -112,6 +112,17 @@ type CreateInterfaceInput struct {
 	// filling in this form almost always wants.
 	Enabled *bool `json:"enabled"`
 
+	// DataLimitBytes caps the inbound's own total transfer; ResetCycle renews
+	// that cap by the period; ExpiresAtMs ends the inbound's life (a Unix
+	// millisecond stamp, 0 for never); and PreserveClientTraffic keeps each
+	// device's figures across a reset. All zero/empty leave the tunnel uncapped
+	// and unexpiring, as every tunnel was before these existed. Interface-level,
+	// but surfaced in the form only for the native xray inbound for now.
+	DataLimitBytes        uint64           `json:"dataLimitBytes"`
+	ResetCycle            model.ResetCycle `json:"resetCycle"`
+	ExpiresAtMs           int64            `json:"expiresAtMs"`
+	PreserveClientTraffic bool             `json:"preserveClientTraffic"`
+
 	// PSK is an L2TP tunnel's IPsec pre-shared key. Left empty, one is
 	// generated.
 	PSK string `json:"psk"`
@@ -230,6 +241,20 @@ func (s *Interfaces) Create(ctx context.Context, in CreateInterfaceInput) (*mode
 		Mode:         in.Mode,
 		Enabled:      in.Enabled == nil || *in.Enabled,
 		Stealth:      model.JSON(stealthParams),
+
+		DataLimitBytes:        in.DataLimitBytes,
+		ResetCycle:            in.ResetCycle,
+		PreserveClientTraffic: in.PreserveClientTraffic,
+	}
+	if iface.ResetCycle == "" {
+		iface.ResetCycle = model.ResetNone
+	}
+	if !iface.ResetCycle.Valid() {
+		return nil, invalidField("resetCycle", "unknown traffic reset cycle %q", iface.ResetCycle)
+	}
+	if in.ExpiresAtMs > 0 {
+		t := time.UnixMilli(in.ExpiresAtMs).UTC()
+		iface.ExpiresAt = &t
 	}
 
 	if in.Protocol == model.ProtocolWireGuard {
@@ -920,6 +945,14 @@ type UpdateInterfaceInput struct {
 	// keep connecting, and only a changed shape (a new method, a new ECH cover
 	// name, a newly chosen security) draws a fresh one.
 	XrayNative *model.XrayParams `json:"xrayNative"`
+
+	// The inbound's allowance and lifetime, each a pointer so only what is sent
+	// changes. ExpiresAtMs is a Unix millisecond stamp: nil leaves the expiry,
+	// 0 clears it, a positive value sets it.
+	DataLimitBytes        *uint64           `json:"dataLimitBytes"`
+	ResetCycle            *model.ResetCycle `json:"resetCycle"`
+	ExpiresAtMs           *int64            `json:"expiresAtMs"`
+	PreserveClientTraffic *bool             `json:"preserveClientTraffic"`
 }
 
 // Update applies changes to an interface.
@@ -972,6 +1005,9 @@ func (s *Interfaces) Update(ctx context.Context, id uint, in UpdateInterfaceInpu
 		return nil, err
 	}
 	if err := s.updateXrayNative(iface, in, fields); err != nil {
+		return nil, err
+	}
+	if err := s.updateAllowance(in, fields); err != nil {
 		return nil, err
 	}
 
@@ -1112,6 +1148,45 @@ func (s *Interfaces) updateXrayNative(iface *model.Interface, in UpdateInterface
 		return invalidField("xrayNative", "%s", err)
 	}
 	fields["xray"] = model.JSON(p)
+	return nil
+}
+
+// updateAllowance applies the inbound's data cap, reset cycle, expiry and
+// preserve-client-traffic flag, each only when sent. A reset cycle changing
+// restarts the period from now, so a tunnel switched to monthly does not reset
+// on an old daily boundary; clearing the cycle stops resets and leaves the
+// counter where it is. ExpiresAtMs of 0 clears the expiry.
+func (s *Interfaces) updateAllowance(in UpdateInterfaceInput, fields map[string]any) error {
+	if in.DataLimitBytes != nil {
+		fields["data_limit_bytes"] = *in.DataLimitBytes
+	}
+	if in.ResetCycle != nil {
+		cycle := *in.ResetCycle
+		if cycle == "" {
+			cycle = model.ResetNone
+		}
+		if !cycle.Valid() {
+			return invalidField("resetCycle", "unknown traffic reset cycle %q", cycle)
+		}
+		fields["reset_cycle"] = cycle
+		// A fresh cycle counts from now, written as the last reset so the first
+		// boundary is one whole period away rather than an old one already past.
+		if cycle == model.ResetNone {
+			fields["last_reset_at"] = nil
+		} else {
+			fields["last_reset_at"] = time.Now().UTC()
+		}
+	}
+	if in.PreserveClientTraffic != nil {
+		fields["preserve_client_traffic"] = *in.PreserveClientTraffic
+	}
+	if in.ExpiresAtMs != nil {
+		if *in.ExpiresAtMs > 0 {
+			fields["expires_at"] = time.UnixMilli(*in.ExpiresAtMs).UTC()
+		} else {
+			fields["expires_at"] = nil
+		}
+	}
 	return nil
 }
 

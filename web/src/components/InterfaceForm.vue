@@ -101,6 +101,18 @@ const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality',
 // A map of request headers reads back as "Key: Value" lines, and is parsed the
 // same way on the way out. One per line; the first colon splits each.
 const headersToText = (m) => Object.entries(m || {}).map(([k, v]) => `${k}: ${v}`).join('\n')
+// An RFC3339 instant as a <input type="datetime-local"> value in local time,
+// or '' for none. Minute resolution, which is all the field offers.
+const toLocalDT = (iso) => {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+}
+// The inbound's stored allowance as the form holds it: bytes read back as GB
+// (blank for uncapped), so the field shows the figure the operator typed.
+const gbFromBytes = (b) => (b ? b / 1073741824 : '')
 // The listener's sockopt reads back from the stored stream.sockopt; "on" is
 // true when the stored inbound carried any socket option at all.
 const sockoptForm = (so) => {
@@ -310,6 +322,13 @@ const form = ref(
           postDown: props.iface.wgAdvanced?.postDown || '',
         },
         enabled: props.iface.enabled,
+        // The native inbound's own allowance and lifetime (zero/blank on every
+        // other protocol): the cap read back as GB, the reset cycle, the expiry
+        // as a local datetime, and whether a reset keeps each device's figures.
+        dataLimitGb: gbFromBytes(props.iface.dataLimitBytes),
+        resetCycle: props.iface.resetCycle && props.iface.resetCycle !== 'none' ? props.iface.resetCycle : 'none',
+        expiresAt: toLocalDT(props.iface.expiresAt),
+        preserveClientTraffic: !!props.iface.preserveClientTraffic,
       }
     : {
         ...freeDefaults('wireguard', defaults.wireguard, props.existing),
@@ -339,6 +358,11 @@ const form = ref(
         awgMode: 'auto',
         wgAdvanced: { keepalive: '', allowedIps: '', mtu: '', postUp: '', postDown: '' },
         enabled: true,
+        // A new inbound is uncapped and never expires, as every tunnel was.
+        dataLimitGb: '',
+        resetCycle: 'none',
+        expiresAt: '',
+        preserveClientTraffic: false,
       },
 )
 const busy = ref(false)
@@ -380,6 +404,7 @@ const xrayTab = ref('basics')
 // rather than leaving the operator on a panel that looks fine.
 const XRAY_FIELD_TAB = {
   name: 'basics', endpointHost: 'basics', subnet: 'basics', listenPort: 'basics', mtu: 'basics',
+  dataLimitBytes: 'basics', resetCycle: 'basics', expiresAtMs: 'basics',
   xrayNative: 'security',
 }
 // None of this panel's own tunnel sections belongs to an xray node's
@@ -1596,6 +1621,63 @@ defineExpose({ showError })
                         <div class="opt-desc">{{ t('interface.xrayExcludeSubDesc') }}</div>
                       </div>
                       <Toggle v-model="form.xray.excludeFromSub" :label="t('interface.xrayExcludeSub')" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Allowance & lifetime: the inbound's own transfer cap, how it
+                   renews, when the inbound stops, and whether a reset keeps each
+                   device's figures. All off by default -- the tunnel is uncapped
+                   and never expires, as every tunnel was. -->
+              <div class="section-head"><span>{{ t('interface.xrayLimitsSection') }}</span><span class="section-rule"></span></div>
+              <div class="arow16">
+                <div class="acol12">
+                  <div class="aform-item">
+                    <label class="aform-label" for="if-xray-limit">{{ t('interface.xrayDataLimit') }} (GB) <HelpTip :text="t('interface.xrayDataLimitHint')" /></label>
+                    <label class="ainput block has-ic">
+                      <span class="in-ic"><AntIcon name="DashboardOutlined" /></span>
+                      <input id="if-xray-limit" v-model="form.dataLimitGb" data-field="dataLimitBytes" type="number" min="0" step="0.1" class="ltr" :placeholder="t('interface.xrayDataLimitNone')" @input="clearError('dataLimitBytes')" />
+                    </label>
+                    <p class="field-hint">{{ t('interface.xrayDataLimitSub') }}</p>
+                  </div>
+                </div>
+                <div class="acol12">
+                  <div class="aform-item">
+                    <label class="aform-label" for="if-xray-reset">{{ t('interface.xrayResetCycle') }} <HelpTip :text="t('interface.xrayResetCycleHint')" /></label>
+                    <div class="aselect has-ic">
+                      <span class="in-ic"><AntIcon name="SyncOutlined" /></span>
+                      <select id="if-xray-reset" v-model="form.resetCycle" data-field="resetCycle" @change="clearError('resetCycle')">
+                        <option value="none">{{ t('interface.xrayResetNone') }}</option>
+                        <option value="hourly">{{ t('interface.xrayResetHourly') }}</option>
+                        <option value="daily">{{ t('interface.xrayResetDaily') }}</option>
+                        <option value="weekly">{{ t('interface.xrayResetWeekly') }}</option>
+                        <option value="monthly">{{ t('interface.xrayResetMonthly') }}</option>
+                      </select>
+                    </div>
+                    <p class="field-hint">{{ t('interface.xrayResetCycleSub') }}</p>
+                  </div>
+                </div>
+              </div>
+              <div class="arow16">
+                <div class="acol12">
+                  <div class="aform-item">
+                    <label class="aform-label" for="if-xray-expires">{{ t('interface.xrayExpires') }} <HelpTip :text="t('interface.xrayExpiresHint')" /></label>
+                    <label class="ainput block has-ic">
+                      <span class="in-ic"><AntIcon name="ClockCircleOutlined" /></span>
+                      <input id="if-xray-expires" v-model="form.expiresAt" data-field="expiresAtMs" type="datetime-local" class="ltr" @input="clearError('expiresAtMs')" />
+                    </label>
+                    <p class="field-hint">{{ t('interface.xrayExpiresSub') }}</p>
+                  </div>
+                </div>
+                <div class="acol12">
+                  <div class="aform-item">
+                    <div class="opt-card" :class="{ on: form.preserveClientTraffic }">
+                      <div class="opt-text">
+                        <div class="opt-title">{{ t('interface.xrayPreserveTraffic') }}</div>
+                        <div class="opt-desc">{{ t('interface.xrayPreserveTrafficDesc') }}</div>
+                      </div>
+                      <Toggle v-model="form.preserveClientTraffic" :label="t('interface.xrayPreserveTraffic')" />
                     </div>
                   </div>
                 </div>
