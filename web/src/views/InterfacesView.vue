@@ -188,12 +188,14 @@ async function submitForm(input) {
         enabled: input.enabled,
         name: input.name,
         listenPort: Number(input.listenPort),
-        subnet: input.subnet,
         ...(input.protocol === 'wireguard' && input.mode ? { mode: input.mode } : {}),
         endpointHost: input.endpointHost,
-        mtu: Number(input.mtu),
-        dns: input.dns,
-        natInterface: input.natInterface,
+        // A native xray inbound's overlay (subnet, MTU, DNS, NAT device) is the
+        // panel's own bookkeeping and the form does not show it, so it is not
+        // sent back; every other protocol keeps carrying it.
+        ...(input.protocol === 'xray-native'
+          ? {}
+          : { subnet: input.subnet, mtu: Number(input.mtu), dns: input.dns, natInterface: input.natInterface }),
         // Only sent for OpenVPN, and only when it actually moved: the server
         // refuses the field on a WireGuard interface rather than ignoring it.
         ...(input.protocol === 'openvpn' && input.transport ? { transport: input.transport } : {}),

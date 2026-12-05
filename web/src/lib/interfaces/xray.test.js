@@ -33,6 +33,12 @@ describe('a native xray inbound, as sent', () => {
     expect(p).toHaveProperty('xrayNative')
     expect(p).not.toHaveProperty('xray') // the node-inbound key; never both
   })
+
+  it('omits the overlay fields the panel fills itself (subnet, MTU, DNS, NAT)', () => {
+    const p = createPayload(xform({}))
+    for (const k of ['subnet', 'mtu', 'dns', 'natInterface']) expect(p).not.toHaveProperty(k)
+    expect(p).toMatchObject({ endpointHost: 'vpn.example.com', listenPort: 443 })
+  })
 })
 
 describe('the xray form, folded to the wire', () => {

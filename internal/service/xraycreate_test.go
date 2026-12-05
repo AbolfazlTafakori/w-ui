@@ -44,6 +44,43 @@ func TestCreateNativeXrayRealityGeneratesKeys(t *testing.T) {
 	}
 }
 
+// A native xray inbound needs no subnet from the operator: the panel assigns a
+// hidden /24 from the internal CGNAT block, and defaults the MTU, DNS and NAT
+// device, so the form never has to show those tunnel fields.
+func TestCreateNativeXrayAssignsHiddenSubnet(t *testing.T) {
+	svc := newInterfaces(t, testDB(t))
+	iface, err := svc.Create(context.Background(), CreateInterfaceInput{
+		Name: "xrauto", Protocol: model.ProtocolXrayNative,
+		EndpointHost: "vpn.example.com", ListenPort: freeTCPPort(t),
+		XrayNative: &model.XrayParams{Variant: model.XrayShadowsocks, Method: "2022-blake3-aes-128-gcm"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pfx, err := netip.ParsePrefix(iface.Subnet)
+	if err != nil {
+		t.Fatalf("no subnet was assigned: %q (%v)", iface.Subnet, err)
+	}
+	if !xrayInternalBlock.Overlaps(pfx) || pfx.Bits() != 24 {
+		t.Fatalf("subnet %s is not a /24 in %s", iface.Subnet, xrayInternalBlock)
+	}
+	if iface.MTU != 1420 || iface.DNS == "" || iface.NATInterface == "" {
+		t.Fatalf("tunnel defaults not filled: mtu=%d dns=%q nat=%q", iface.MTU, iface.DNS, iface.NATInterface)
+	}
+	// A second inbound gets a different range, since the first now holds one.
+	other, err := svc.Create(context.Background(), CreateInterfaceInput{
+		Name: "xrauto2", Protocol: model.ProtocolXrayNative,
+		EndpointHost: "vpn.example.com", ListenPort: freeTCPPort(t),
+		XrayNative: &model.XrayParams{Variant: model.XrayShadowsocks, Method: "2022-blake3-aes-128-gcm"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other.Subnet == iface.Subnet {
+		t.Fatalf("two inbounds share the subnet %s", iface.Subnet)
+	}
+}
+
 // Creating a Shadowsocks inbound draws the server key every device's key is
 // joined to; the inbound comes out whole.
 func TestCreateNativeXrayShadowsocksGeneratesServerKey(t *testing.T) {

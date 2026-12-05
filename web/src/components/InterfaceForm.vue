@@ -1309,19 +1309,12 @@ defineExpose({ showError })
                   </div>
                 </div>
               </div>
+              <!-- A native xray inbound has no overlay: it just listens on a
+                   port. The subnet, NAT device, DNS and MTU a WireGuard-style
+                   tunnel carries are internal bookkeeping the panel fills on its
+                   own, so they are not shown here. -->
               <div class="arow16">
                 <div class="acol12">
-                  <div class="aform-item">
-                    <label class="aform-label required" for="if-xray-subnet">{{ t('interface.subnet') }} <HelpTip :text="t('interface.subnetHint')" /></label>
-                    <label class="ainput block has-ic" :class="{ invalid: fieldName === 'subnet' }">
-                      <span class="in-ic"><AntIcon name="DeploymentUnitOutlined" /></span>
-                      <input id="if-xray-subnet" v-model="form.subnet" data-field="subnet" class="ltr" @input="clearError('subnet')" />
-                    </label>
-                    <p v-if="fieldName === 'subnet'" class="field-error" role="alert">{{ fieldError }}</p>
-                    <p v-else class="field-hint">{{ t('interface.subnetSub') }}</p>
-                  </div>
-                </div>
-                <div class="acol6">
                   <div class="aform-item">
                     <label class="aform-label required" for="if-xray-port">{{ t('interface.port') }}</label>
                     <label class="ainput number" :class="{ invalid: fieldName === 'listenPort' }">
@@ -1329,35 +1322,6 @@ defineExpose({ showError })
                     </label>
                     <p v-if="fieldName === 'listenPort'" class="field-error" role="alert">{{ fieldError }}</p>
                     <p v-else class="field-hint">{{ t('interface.portSub') }}</p>
-                  </div>
-                </div>
-                <div class="acol6">
-                  <div class="aform-item">
-                    <label class="aform-label" for="if-xray-nat">{{ t('interface.natInterface') }}</label>
-                    <label class="ainput block"><input id="if-xray-nat" v-model="form.natInterface" class="ltr" placeholder="eth0" /></label>
-                    <p class="field-hint">{{ t('interface.egressSub') }}</p>
-                  </div>
-                </div>
-              </div>
-              <div class="arow16">
-                <div class="acol12">
-                  <div class="aform-item">
-                    <label class="aform-label" for="if-xray-dns">DNS</label>
-                    <label class="ainput block has-ic">
-                      <span class="in-ic"><AntIcon name="GlobalOutlined" /></span>
-                      <input id="if-xray-dns" v-model="form.dns" class="ltr" placeholder="1.1.1.1" />
-                    </label>
-                    <p class="field-hint">{{ t('interface.dnsSub') }}</p>
-                  </div>
-                </div>
-                <div class="acol12">
-                  <div class="aform-item">
-                    <label class="aform-label" for="if-xray-mtu">MTU</label>
-                    <label class="ainput number" :class="{ invalid: fieldName === 'mtu' }">
-                      <input id="if-xray-mtu" v-model="form.mtu" data-field="mtu" type="number" min="576" max="9000" class="ltr" @input="clearError('mtu'); mtuTouched = true" />
-                    </label>
-                    <p v-if="fieldName === 'mtu'" class="field-error" role="alert">{{ fieldError }}</p>
-                    <p v-else class="field-hint">{{ t('interface.mtuSub') }}</p>
                   </div>
                 </div>
               </div>

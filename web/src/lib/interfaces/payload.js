@@ -78,15 +78,18 @@ export function importPayload(raw) {
 // A new interface as the server's CreateInterfaceInput takes it.
 export function createPayload(input) {
   const p = input.protocol
+  // A native xray inbound just listens on a port; its subnet, MTU, DNS and NAT
+  // device are overlay bookkeeping the server fills itself, so the form does not
+  // send them. Every other protocol carries the overlay the operator set.
+  const overlay = p === 'xray-native'
+    ? {}
+    : { subnet: input.subnet, mtu: Number(input.mtu), dns: input.dns, natInterface: input.natInterface }
   return {
     name: input.name,
     protocol: p,
     listenPort: Number(input.listenPort),
-    subnet: input.subnet,
     endpointHost: input.endpointHost,
-    mtu: Number(input.mtu),
-    dns: input.dns,
-    natInterface: input.natInterface,
+    ...overlay,
     mode: input.mode,
     nodeId: input.nodeId,
     enabled: input.enabled,

@@ -166,6 +166,13 @@ func (s *Interfaces) Create(ctx context.Context, in CreateInterfaceInput) (*mode
 	// A port check asks this machine what is listening on it. That answer says
 	// nothing about another server, so on a remote node it is skipped rather
 	// than being a check that looks like one and is not.
+	// A native xray inbound has no overlay the operator cares about: xray meters
+	// each device by its email, not an address, so the subnet, MTU, DNS and NAT
+	// device are internal bookkeeping. The panel fills them itself and the form
+	// never shows them, unlike a WireGuard or OpenVPN tunnel where they matter.
+	if err := s.assignXrayAddressing(ctx, node.ID, &in); err != nil {
+		return nil, err
+	}
 	if err := s.validate(&in, node.Kind == model.KindLocal); err != nil {
 		return nil, err
 	}
@@ -1482,6 +1489,45 @@ func (s *Interfaces) isLocal(ctx context.Context, nodeID uint) (bool, error) {
 // bridge, another VPN's interface, the server's own network. The panel is a
 // guest there: a tunnel on such a range takes that program's traffic, or the
 // server's own, into the tunnel.
+// xrayInternalBlock is the shared CGNAT space a native xray inbound draws its
+// hidden /24 from. The range is never routed -- xray meters devices by email,
+// not address -- so it only has to be unique among the node's tunnels, and
+// CGNAT space is chosen to stay clear of ordinary LAN and overlay ranges.
+var xrayInternalBlock = netip.MustParsePrefix("100.64.0.0/10")
+
+// assignXrayAddressing fills the overlay fields a native xray inbound carries
+// only as internal bookkeeping, so the form never has to ask for them. The
+// subnet is the first free /24 in the CGNAT block; MTU, DNS and the NAT device
+// take the same defaults every tunnel would. A caller-set value is left alone,
+// so an import or an existing row keeps what it had.
+func (s *Interfaces) assignXrayAddressing(ctx context.Context, nodeID uint, in *CreateInterfaceInput) error {
+	if in.Protocol != model.ProtocolXrayNative {
+		return nil
+	}
+	if in.MTU == 0 {
+		in.MTU = 1420
+	}
+	if in.DNS == "" {
+		in.DNS = "1.1.1.1"
+	}
+	if in.NATInterface == "" {
+		in.NATInterface = "eth0"
+	}
+	if strings.TrimSpace(in.Subnet) != "" {
+		return nil
+	}
+	for second := 64; second <= 127; second++ {
+		for third := 0; third <= 255; third++ {
+			cand := netip.PrefixFrom(netip.AddrFrom4([4]byte{100, byte(second), byte(third), 0}), 24)
+			if err := s.checkSubnetFree(ctx, nodeID, 0, cand.String()); err == nil {
+				in.Subnet = cand.String()
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("service: no free internal subnet for the xray inbound")
+}
+
 func (s *Interfaces) checkSubnetFree(ctx context.Context, nodeID, selfID uint, subnet string) error {
 	want, err := netip.ParsePrefix(subnet)
 	if err != nil {
