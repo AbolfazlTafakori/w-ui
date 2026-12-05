@@ -39,7 +39,51 @@ const (
 	// a device's identity (a UUID or password) is on its account's Secret.
 	//
 	ProtocolXrayNative Protocol = "xray-native"
+
+	// The protocols below are served by the panel's own sing-box engine: one
+	// sing-box the panel supervises, carrying every sing-box inbound on the
+	// server at once (unlike the xray engine, which carries a single inbound).
+	// Each is metered by its driver from sing-box's own stats, the same way the
+	// native xray inbound is, so billing, quota and expiry treat their devices
+	// like any other. A device's identity is on its account's Secret.
+
+	// ProtocolHysteria2 is Hysteria 2 over QUIC: a UDP transport built to push
+	// throughput on lossy links, with an optional Salamander obfuscation layer
+	// and an HTTP masquerade for its TLS face. A device signs in by password.
+	ProtocolHysteria2 Protocol = "hysteria2"
+
+	// ProtocolTUIC is TUIC v5 over QUIC: a lean UDP-relaying proxy with pluggable
+	// congestion control. A device is a UUID and password pair.
+	ProtocolTUIC Protocol = "tuic"
+
+	// ProtocolMASQUE is MASQUE: proxying over HTTP/3 (CONNECT-UDP), which rides
+	// inside ordinary QUIC web traffic. A device signs in by its own secret.
+	ProtocolMASQUE Protocol = "masque"
+
+	// ProtocolAnyTLS is AnyTLS: a proxy whose framing is shaped to sit flush
+	// inside a real TLS stream, with optional padding. A device is a password.
+	ProtocolAnyTLS Protocol = "anytls"
+
+	// ProtocolShadowTLS is ShadowTLS v3: a cover layer that presents the TLS
+	// handshake of a real site and carries an inner Shadowsocks-2022 inbound
+	// beneath it, which is the proxy that actually moves and meters traffic. A
+	// device holds the ShadowTLS password and the inner Shadowsocks key.
+	ProtocolShadowTLS Protocol = "shadowtls"
 )
+
+// singbox is the set of protocols the panel's own sing-box engine serves.
+func (p Protocol) singbox() bool {
+	switch p {
+	case ProtocolHysteria2, ProtocolTUIC, ProtocolMASQUE, ProtocolAnyTLS, ProtocolShadowTLS:
+		return true
+	}
+	return false
+}
+
+// BySingbox reports whether a protocol is carried by the panel's sing-box
+// engine: the driver describes it in the sing-box state file and the sing-box
+// agent serves it. One sing-box carries every such inbound on the server.
+func (p Protocol) BySingbox() bool { return p.singbox() }
 
 // Valid reports whether p is a protocol the panel knows how to serve.
 func (p Protocol) Valid() bool {
@@ -66,7 +110,7 @@ func (p Protocol) IsPPP() bool { return p == ProtocolL2TP || p == ProtocolPPTP }
 // tunnel subnet, so package enforce -- which keys a counter on that address --
 // cannot meter it; the driver reports the bytes instead (backend.SelfMetered).
 // This is the model-level truth the driver's capability mirrors.
-func (p Protocol) SelfMetered() bool { return p == ProtocolXrayNative }
+func (p Protocol) SelfMetered() bool { return p == ProtocolXrayNative || p.singbox() }
 
 // ByAgent reports whether a protocol's tunnel is carried by the root agent
 // rather than by the panel itself: L2TP and PPTP (pppd), IKEv2 (strongSwan)
