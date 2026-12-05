@@ -181,6 +181,35 @@ const num = (s) => {
   return Number.isFinite(n) && String(s).trim() !== '' ? n : undefined
 }
 
+// A raw-JSON textarea folded to the json.RawMessage the server field expects.
+// Empty sends nothing. Valid JSON goes as the parsed value so it travels as
+// JSON, not a quoted string; invalid text goes verbatim so the server rejects it
+// with a message rather than the form swallowing it silently.
+function rawJson(text) {
+  const s = (text || '').trim()
+  if (!s) return undefined
+  try {
+    return JSON.parse(s)
+  } catch {
+    return s
+  }
+}
+
+// The operator's raw per-section overrides, as model.XrayRaw. Each section is
+// sent only when filled; an all-empty raw block is omitted entirely, so an
+// untouched inbound stays byte-identical.
+function rawPayload(x) {
+  const r = x?.raw || {}
+  const out = {}
+  const settings = rawJson(r.settings)
+  const stream = rawJson(r.stream)
+  const sniffing = rawJson(r.sniffing)
+  if (settings !== undefined) out.settings = settings
+  if (stream !== undefined) out.stream = stream
+  if (sniffing !== undefined) out.sniffing = sniffing
+  return Object.keys(out).length ? out : undefined
+}
+
 // The socket options the form carries, emitted only when the operator turned
 // sockopt on and set something; a zero sockopt writes nothing, so an inbound
 // that never touched it is byte-identical.
@@ -233,6 +262,10 @@ function streamPayload(x, transport) {
     if (num(st.kcpUp) !== undefined) out.kcpUp = num(st.kcpUp)
     if (num(st.kcpDown) !== undefined) out.kcpDown = num(st.kcpDown)
     if (st.kcpCongestion) out.kcpCongestion = true
+  }
+  if (transport === 'xhttp') {
+    const extra = rawJson(st.xhttpExtra)
+    if (extra !== undefined) out.xhttpExtra = extra
   }
   const sock = sockoptPayload(x?.sockopt)
   if (sock) out.sockopt = sock
@@ -291,6 +324,8 @@ export function xrayPayload(x) {
     if (stream) ss.stream = stream
     const sniff = sniffingPayload(x)
     if (sniff) ss.sniffingOpts = sniff
+    const raw = rawPayload(x)
+    if (raw) ss.raw = raw
     return ss
   }
   const transport = x?.transport || 'tcp'
@@ -377,6 +412,8 @@ export function xrayPayload(x) {
     if (geoMode === 'auto' && src) out.geo.source = src
     if (mode === 'custom' && x?.routing) out.routing = x.routing
   }
+  const raw = rawPayload(x)
+  if (raw) out.raw = raw
   return out
 }
 

@@ -71,6 +71,21 @@ func TestXrayParamsValidate(t *testing.T) {
 			p.TLS.ECH = XrayECH{On: true, PublicName: "c", ConfigList: "x", ServerKeys: "y"}
 			return p
 		}(), false},
+		{"raw sections as objects", func() XrayParams {
+			p := validReality()
+			p.Raw = XrayRaw{Settings: []byte(`{"a":1}`), Stream: []byte(`{"b":2}`), Sniffing: []byte(`{"enabled":true}`)}
+			return p
+		}(), true},
+		{"raw settings must be an object", func() XrayParams {
+			p := validReality()
+			p.Raw = XrayRaw{Settings: []byte(`[1,2]`)}
+			return p
+		}(), false},
+		{"raw stream rejects a bare value", func() XrayParams {
+			p := validReality()
+			p.Raw = XrayRaw{Stream: []byte(`"nope"`)}
+			return p
+		}(), false},
 	}
 	for _, c := range cases {
 		err := c.p.Validate()

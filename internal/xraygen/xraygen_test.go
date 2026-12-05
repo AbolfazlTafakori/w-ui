@@ -688,3 +688,64 @@ func TestGeoPolicy(t *testing.T) {
 		t.Errorf("geo policy wrong: %q %q", mode, source)
 	}
 }
+
+// A zero Raw merges nothing: the served inbound is identical to one generated
+// without any raw block. This is the safe-upgrade guarantee for the escape hatch.
+func TestRawEmptyChangesNothing(t *testing.T) {
+	in := `{"variant":"vless","transport":"tcp","security":"reality","reality":{"dest":"d:443","serverNames":["d"],"privateKey":"priv"}}`
+	plain, err := Config(stateWith(in), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An explicit but empty raw object also merges nothing.
+	body, err := Config(stateWith(`{"variant":"vless","transport":"tcp","security":"reality","reality":{"dest":"d:443","serverNames":["d"],"privateKey":"priv"},"raw":{}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != string(plain) {
+		t.Error("an empty raw object changed the config")
+	}
+}
+
+// A non-zero Raw deep-merges onto the generated sections: a new key is added, a
+// generated key the overlay also sets is overridden, and sibling generated keys
+// survive.
+func TestRawDeepMerges(t *testing.T) {
+	in := `{"variant":"vless","transport":"ws","security":"none","path":"/gen","host":"h",` +
+		`"raw":{` +
+		`"settings":{"decryption":"none","extra":"x"},` +
+		`"stream":{"wsSettings":{"path":"/raw"},"custom":1},` +
+		`"sniffing":{"enabled":true,"destOverride":["fakedns"]}` +
+		`}}`
+	_, served := parse(t, mustConfig(t, in))
+
+	settings, _ := served["settings"].(map[string]any)
+	if settings["extra"] != "x" {
+		t.Errorf("raw settings key not added: %v", settings)
+	}
+	stream, _ := served["streamSettings"].(map[string]any)
+	if stream["custom"] != float64(1) {
+		t.Errorf("raw stream key not added: %v", stream)
+	}
+	ws, _ := stream["wsSettings"].(map[string]any)
+	if ws["path"] != "/raw" {
+		t.Errorf("raw overlay did not override ws path: %v", ws)
+	}
+	if ws["host"] == nil {
+		t.Errorf("generated sibling ws key lost on merge: %v", ws)
+	}
+	sn, _ := served["sniffing"].(map[string]any)
+	dest, _ := sn["destOverride"].([]any)
+	if len(dest) != 1 || dest[0] != "fakedns" {
+		t.Errorf("raw sniffing not applied: %v", sn)
+	}
+}
+
+func mustConfig(t *testing.T, inbound string) []byte {
+	t.Helper()
+	body, err := Config(stateWith(inbound), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body
+}

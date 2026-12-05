@@ -65,6 +65,7 @@ const XRAY_STREAM_DEFAULTS = () => ({
   wsHeaders: '', heartbeat: '',
   grpcMultiMode: false, grpcAuthority: '',
   kcpMtu: '', kcpTti: '', kcpUp: '', kcpDown: '', kcpCongestion: false,
+  xhttpExtra: '',
 })
 const XRAY_SOCKOPT_DEFAULTS = () => ({
   on: false,
@@ -81,6 +82,9 @@ const XRAY_SNIFF_DEFAULTS = () => ({
 })
 // One fallback row as the form holds it.
 const xrayFallbackRow = () => ({ name: '', alpn: '', path: '', dest: '', xver: '' })
+// The operator's raw per-section overrides as the form holds them: three JSON
+// textareas, each empty by default so an untouched inbound carries no raw block.
+const XRAY_RAW_DEFAULTS = () => ({ settings: '', stream: '', sniffing: '' })
 const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '', headerType: 'none', seed: '', fallbackDest: '', xhttpMode: 'auto', sniffing: false, vlessEnc: false, ech: false, echPublicName: '', routingMode: 'global', routing: null, geoMode: 'manual', geoSource: '', stream: XRAY_STREAM_DEFAULTS(), sockopt: XRAY_SOCKOPT_DEFAULTS(),
   // TLS detail beyond serverName/alpn/ECH: version bounds, cipher suites, the
   // operator certificate (inline PEM or file paths when the panel's own is off),
@@ -92,7 +96,7 @@ const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality',
   realityShow: false, realityXver: '', minClientVer: '', maxClientVer: '', maxTimeDiff: '',
   // Shadowsocks network and replay check, and the full sniffing policy and
   // multi-fallback list.
-  ssNetwork: 'tcp,udp', ivCheck: false, sniffOpts: XRAY_SNIFF_DEFAULTS(), fallbacks: [] }
+  ssNetwork: 'tcp,udp', ivCheck: false, sniffOpts: XRAY_SNIFF_DEFAULTS(), fallbacks: [], raw: XRAY_RAW_DEFAULTS() }
 
 // A map of request headers reads back as "Key: Value" lines, and is parsed the
 // same way on the way out. One per line; the first colon splits each.
@@ -123,7 +127,7 @@ const sockoptForm = (so) => {
 }
 // A fresh copy of the defaults, with its own stream/sockopt objects so two
 // forms never share a nested object.
-const freshXray = () => ({ ...XRAY_DEFAULTS, stream: XRAY_STREAM_DEFAULTS(), sockopt: XRAY_SOCKOPT_DEFAULTS(), sniffOpts: XRAY_SNIFF_DEFAULTS(), fallbacks: [] })
+const freshXray = () => ({ ...XRAY_DEFAULTS, stream: XRAY_STREAM_DEFAULTS(), sockopt: XRAY_SOCKOPT_DEFAULTS(), sniffOpts: XRAY_SNIFF_DEFAULTS(), fallbacks: [], raw: XRAY_RAW_DEFAULTS() })
 // The sniffing policy as the form holds it. An inbound saved with only the bare
 // Sniffing bool reads back with the default http/tls/quic protocols checked, so
 // re-saving it generates the same config.
@@ -156,7 +160,24 @@ const streamForm = (st) => {
     kcpMtu: num(st.kcpMtu), kcpTti: num(st.kcpTti),
     kcpUp: num(st.kcpUp), kcpDown: num(st.kcpDown),
     kcpCongestion: !!st.kcpCongestion,
+    xhttpExtra: rawJsonText(st.xhttpExtra),
   }
+}
+// A stored raw-JSON field (json.RawMessage) reads back as pretty text for an
+// editable textarea, and empty when unset. Invalid bytes fall through verbatim.
+const rawJsonText = (v) => {
+  if (v === undefined || v === null || v === '') return ''
+  const s = typeof v === 'string' ? v : JSON.stringify(v)
+  try {
+    return JSON.stringify(JSON.parse(s), null, 2)
+  } catch {
+    return s
+  }
+}
+const rawForm = (r) => {
+  const base = XRAY_RAW_DEFAULTS()
+  if (!r) return base
+  return { settings: rawJsonText(r.settings), stream: rawJsonText(r.stream), sniffing: rawJsonText(r.sniffing) }
 }
 // The transports a Reality handshake can wrap: it reads a TLS ClientHello, which
 // the UDP and WebSocket streams do not carry.
@@ -220,6 +241,7 @@ const xrayForm = (x) =>
         ivCheck: !!x.ivCheck,
         sniffOpts: sniffForm(x),
         fallbacks: (x.fallbacks || []).map((f) => ({ name: f.name || '', alpn: f.alpn || '', path: f.path || '', dest: f.dest || '', xver: f.xver ? String(f.xver) : '' })),
+        raw: rawForm(x.raw),
       }
     : freshXray()
 
@@ -345,6 +367,7 @@ const XRAY_TABS = [
   { key: 'security', icon: 'SafetyCertificateOutlined' },
   { key: 'sniffing', icon: 'EyeOutlined' },
   { key: 'routing', icon: 'ShareAltOutlined' },
+  { key: 'advanced', icon: 'CodeOutlined' },
 ]
 const xrayTab = ref('basics')
 // Which tab owns a field, so a server refusal opens the tab the bad field is on
@@ -1837,6 +1860,30 @@ defineExpose({ showError })
                   <p class="field-hint">{{ t('interface.xrayGeoSourceHint') }}</p>
                 </div>
               </template>
+            </div>
+
+            <div v-show="xrayTab === 'advanced'" class="xray-panel" role="tabpanel">
+              <p class="field-hint">{{ t('interface.xrayRawIntro') }}</p>
+              <div class="aform-item">
+                <label class="aform-label" for="if-xray-raw-settings">{{ t('interface.xrayRawSettings') }}</label>
+                <label class="ainput block area"><textarea id="if-xray-raw-settings" v-model="form.xray.raw.settings" class="ltr" rows="4" spellcheck="false" placeholder='{ "clients": [] }'></textarea></label>
+                <p class="field-hint">{{ t('interface.xrayRawSettingsHint') }}</p>
+              </div>
+              <div class="aform-item">
+                <label class="aform-label" for="if-xray-raw-stream">{{ t('interface.xrayRawStream') }}</label>
+                <label class="ainput block area"><textarea id="if-xray-raw-stream" v-model="form.xray.raw.stream" class="ltr" rows="4" spellcheck="false" placeholder='{ "sockopt": {} }'></textarea></label>
+                <p class="field-hint">{{ t('interface.xrayRawStreamHint') }}</p>
+              </div>
+              <div class="aform-item">
+                <label class="aform-label" for="if-xray-raw-sniffing">{{ t('interface.xrayRawSniffing') }}</label>
+                <label class="ainput block area"><textarea id="if-xray-raw-sniffing" v-model="form.xray.raw.sniffing" class="ltr" rows="3" spellcheck="false" placeholder='{ "enabled": true }'></textarea></label>
+                <p class="field-hint">{{ t('interface.xrayRawSniffingHint') }}</p>
+              </div>
+              <div v-if="form.xray.transport === 'xhttp'" class="aform-item">
+                <label class="aform-label" for="if-xray-xhttp-extra">{{ t('interface.xrayXhttpExtra') }}</label>
+                <label class="ainput block area"><textarea id="if-xray-xhttp-extra" v-model="form.xray.stream.xhttpExtra" class="ltr" rows="4" spellcheck="false" placeholder='{ "xmux": {} }'></textarea></label>
+                <p class="field-hint">{{ t('interface.xrayXhttpExtraHint') }}</p>
+              </div>
             </div>
           </section>
 

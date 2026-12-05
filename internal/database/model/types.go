@@ -578,6 +578,11 @@ type XrayParams struct {
 	// exactly as before.
 	Stream XrayStream `json:"stream,omitzero"`
 
+	// Raw is the operator's escape hatch: per-section JSON that is deep-merged
+	// onto the generated inbound, for an xray option the form does not surface.
+	// Empty merges nothing, so an untouched inbound is unchanged.
+	Raw XrayRaw `json:"raw,omitzero"`
+
 	// RoutingMode is where this inbound's traffic policy comes from:
 	//   - "" (the default, and every inbound made before this field): the
 	//     inbound's own Routing below, which is empty unless set -- so an
@@ -813,6 +818,17 @@ type XraySniffing struct {
 	RouteOnly       bool     `json:"routeOnly,omitempty"`
 	DomainsExcluded []string `json:"domainsExcluded,omitempty"`
 	IPsExcluded     []string `json:"ipsExcluded,omitempty"`
+}
+
+// XrayRaw holds per-section JSON overrides deep-merged onto the generated
+// inbound: Settings onto the protocol settings, Stream onto streamSettings, and
+// Sniffing onto the sniffing block. Each must be a JSON object; an object key
+// the override carries replaces the generated one, and a nested object is merged
+// in turn. Empty sections merge nothing.
+type XrayRaw struct {
+	Settings json.RawMessage `json:"settings,omitempty"`
+	Stream   json.RawMessage `json:"stream,omitempty"`
+	Sniffing json.RawMessage `json:"sniffing,omitempty"`
 }
 
 // XrayStream is the extra stream tuning a native inbound may carry beyond the

@@ -56,6 +56,16 @@ type inbound struct {
 	Stream       inboundStream `json:"stream"`
 	Routing      inboundRoute  `json:"routing"`
 	Geo          inboundGeo    `json:"geo"`
+	Raw          inboundRaw    `json:"raw"`
+}
+
+// inboundRaw mirrors model.XrayRaw: the operator's per-section JSON overrides,
+// deep-merged onto the generated inbound. Each section is empty or a JSON
+// object; empty merges nothing.
+type inboundRaw struct {
+	Settings json.RawMessage `json:"settings"`
+	Stream   json.RawMessage `json:"stream"`
+	Sniffing json.RawMessage `json:"sniffing"`
 }
 
 // inboundFB mirrors model.XrayFallback.
@@ -237,6 +247,18 @@ func Config(state *xrayconf.State, apiPort int) ([]byte, error) {
 			"enabled":      true,
 			"destOverride": []string{"http", "tls", "quic"},
 		}
+	}
+	// The operator's raw escape hatch, deep-merged onto the generated sections
+	// last, so a surfaced option it overlaps is overridden deliberately. An empty
+	// section merges nothing, leaving the generated inbound untouched.
+	if err := mergeRaw(served, "settings", in.Raw.Settings); err != nil {
+		return nil, err
+	}
+	if err := mergeRaw(served, "streamSettings", in.Raw.Stream); err != nil {
+		return nil, err
+	}
+	if err := mergeRaw(served, "sniffing", in.Raw.Sniffing); err != nil {
+		return nil, err
 	}
 
 	cfg := map[string]any{
@@ -859,6 +881,49 @@ func sniffingBlock(sn inboundSniff) map[string]any {
 		b["ipsExcluded"] = sn.IPsExcluded
 	}
 	return b
+}
+
+// mergeRaw deep-merges an operator's raw JSON object onto one section of the
+// served inbound. Empty raw is a no-op. If the section does not exist yet, the
+// raw object becomes it; otherwise the two are merged key by key, with raw
+// winning on a conflict. The raw bytes are already validated as a JSON object.
+func mergeRaw(served map[string]any, key string, raw json.RawMessage) error {
+	if len(raw) == 0 {
+		return nil
+	}
+	var overlay map[string]any
+	if err := json.Unmarshal(raw, &overlay); err != nil {
+		return fmt.Errorf("xraygen: raw %s is not an object: %w", key, err)
+	}
+	base, ok := served[key].(map[string]any)
+	if !ok {
+		served[key] = overlay
+		return nil
+	}
+	served[key] = deepMerge(base, overlay)
+	return nil
+}
+
+// deepMerge returns base with overlay laid over it: a value present in both and
+// an object in both is merged recursively; otherwise overlay's value replaces
+// base's. Neither input is mutated.
+func deepMerge(base, overlay map[string]any) map[string]any {
+	out := make(map[string]any, len(base)+len(overlay))
+	for k, v := range base {
+		out[k] = v
+	}
+	for k, ov := range overlay {
+		if bv, ok := out[k]; ok {
+			if bm, ok1 := bv.(map[string]any); ok1 {
+				if om, ok2 := ov.(map[string]any); ok2 {
+					out[k] = deepMerge(bm, om)
+					continue
+				}
+			}
+		}
+		out[k] = ov
+	}
+	return out
 }
 
 // pemLines splits a PEM block into the line array xray's inline certificate

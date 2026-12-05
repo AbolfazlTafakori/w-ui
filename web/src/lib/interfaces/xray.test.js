@@ -148,4 +148,27 @@ describe('the xray form, folded to the wire', () => {
     expect(custom).toMatchObject({ routingMode: 'custom', geo: { mode: 'manual' }, routing: { domainStrategy: 'AsIs' } })
     expect(custom.geo).not.toHaveProperty('source')
   })
+
+  it('omits raw entirely when every override box is empty, so an inbound stays byte-identical', () => {
+    expect(xrayPayload({ variant: 'vless', raw: { settings: '', stream: '  ', sniffing: '' } })).not.toHaveProperty('raw')
+    expect(xrayPayload({ variant: 'vless' })).not.toHaveProperty('raw')
+  })
+
+  it('sends only the filled raw sections, as parsed JSON objects', () => {
+    const p = xrayPayload({ variant: 'vless', raw: { settings: '{"decryption":"none"}', stream: '', sniffing: '{"enabled":true}' } })
+    expect(p.raw).toEqual({ settings: { decryption: 'none' }, sniffing: { enabled: true } })
+    expect(p.raw).not.toHaveProperty('stream')
+  })
+
+  it('passes invalid raw JSON through verbatim so the server rejects it with a message', () => {
+    const p = xrayPayload({ variant: 'vless', raw: { settings: '{not json' } })
+    expect(p.raw.settings).toBe('{not json')
+  })
+
+  it('folds the XHTTP extra object into the stream only on xhttp', () => {
+    const on = xrayPayload({ variant: 'vless', transport: 'xhttp', path: '/x', stream: { xhttpExtra: '{"xmux":{}}' } })
+    expect(on.stream.xhttpExtra).toEqual({ xmux: {} })
+    const off = xrayPayload({ variant: 'vless', transport: 'ws', stream: { xhttpExtra: '{"xmux":{}}' } })
+    expect(off.stream || {}).not.toHaveProperty('xhttpExtra')
+  })
 })

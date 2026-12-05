@@ -198,6 +198,7 @@ XrayParams
 	reality model.XrayReality omitzero
 	vlessEnc model.XrayVlessEnc omitzero
 	stream model.XrayStream omitzero
+	raw model.XrayRaw omitzero
 	routingMode string omitempty
 	routing model.XrayRouting omitzero
 	geo model.XrayGeo omitzero
@@ -281,6 +282,10 @@ XraySockopt
 	v6only bool omitempty
 	interface string omitempty
 	tcpMaxSeg int omitempty
+XrayRaw
+	settings jsontext.Value omitempty
+	stream jsontext.Value omitempty
+	sniffing jsontext.Value omitempty
 XrayRouting
 	domainStrategy string omitempty
 	outbounds []model.XrayOutbound omitempty

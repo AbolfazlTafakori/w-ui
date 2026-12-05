@@ -241,6 +241,26 @@ func (p XrayParams) ValidateShape() error {
 	if err := p.Geo.validate(); err != nil {
 		return err
 	}
+	if err := p.Raw.validate(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// validate checks the operator's raw escape hatch: each section it carries must
+// be a JSON object (or empty), so a deep-merge onto the generated inbound can
+// only add or replace keys, never turn a block into an array or a bare value. A
+// zero XrayRaw merges nothing and passes.
+func (r XrayRaw) validate() error {
+	if err := jsonObjectOrEmpty(r.Settings); err != nil {
+		return fmt.Errorf("xray: raw settings: %w", err)
+	}
+	if err := jsonObjectOrEmpty(r.Stream); err != nil {
+		return fmt.Errorf("xray: raw streamSettings: %w", err)
+	}
+	if err := jsonObjectOrEmpty(r.Sniffing); err != nil {
+		return fmt.Errorf("xray: raw sniffing: %w", err)
+	}
 	return nil
 }
 
