@@ -711,15 +711,19 @@ defineExpose({ showError })
         <form id="iface-form" class="if-form" @submit.prevent="submit">
           <div v-if="fieldError && !fieldName" class="aalert error" role="alert"><AntIcon name="CloseCircleFilled" /><span>{{ fieldError }}</span></div>
 
-          <div v-if="editing" class="aform-item enabled-line">
+          <!-- For a native xray inbound the tabs are the form's own navigation,
+               so the base choices (enabled, server, protocol) move inside the
+               Basics tab and this top block is hidden; every other protocol
+               keeps it. -->
+          <div v-if="editing && !isXrayNative" class="aform-item enabled-line">
             <Toggle v-model="form.enabled" :label="t('table.enabled')" />
             <span class="enabled-text">{{ t('table.enabled') }}</span>
             <HelpTip :text="t('interface.enabledHint')" />
           </div>
 
-          <div class="section-head"><span>{{ t('interface.sectionBase') }}</span><span class="section-rule"></span></div>
+          <div v-if="!isXrayNative" class="section-head"><span>{{ t('interface.sectionBase') }}</span><span class="section-rule"></span></div>
 
-          <div class="arow16">
+          <div v-if="!isXrayNative" class="arow16">
             <!-- The server that terminates this tunnel. Fixed after creation,
                  because moving a live tunnel between machines would strand
                  every customer on it. -->
@@ -1283,8 +1287,43 @@ defineExpose({ showError })
               </button>
             </div>
 
-            <!-- Basics: what it is and where it listens. -->
+            <!-- Basics: what it is and where it listens. The base choices
+                 (enabled, server, protocol) lead the tab, since the tabs are
+                 the form's navigation and this is the first one. -->
             <div v-show="xrayTab === 'basics'" class="xray-panel" role="tabpanel">
+              <div v-if="editing" class="aform-item enabled-line">
+                <Toggle v-model="form.enabled" :label="t('table.enabled')" />
+                <span class="enabled-text">{{ t('table.enabled') }}</span>
+                <HelpTip :text="t('interface.enabledHint')" />
+              </div>
+              <div class="arow16">
+                <div class="acol12">
+                  <div class="aform-item">
+                    <label class="aform-label" for="if-xray-node">{{ t('interface.node') }} <HelpTip v-if="editing" :text="t('interface.nodeLocked')" /></label>
+                    <div class="aselect has-ic" :class="{ disabled: editing || !canChooseNode, invalid: fieldName === 'nodeId' }">
+                      <span class="in-ic"><AntIcon name="CloudServerOutlined" /></span>
+                      <select id="if-xray-node" v-model="form.nodeId" data-field="nodeId" :disabled="editing || !canChooseNode" @change="clearError('nodeId')">
+                        <option v-for="n in nodes" :key="n.id" :value="n.id">{{ n.name }}{{ n.kind === 'local' ? ` — ${t('interface.thisServer')}` : '' }}</option>
+                      </select>
+                    </div>
+                    <p v-if="fieldName === 'nodeId'" class="field-error" role="alert">{{ fieldError }}</p>
+                    <p v-else class="field-hint">{{ t('interface.serverHint') }}</p>
+                  </div>
+                </div>
+                <div class="acol12">
+                  <div class="aform-item">
+                    <label class="aform-label required" for="if-xray-proto">{{ t('client.protocol') }}</label>
+                    <div class="aselect has-ic" :class="{ disabled: editing, invalid: fieldName === 'protocol' }">
+                      <span class="in-ic ok"><AntIcon name="SafetyCertificateOutlined" /></span>
+                      <select id="if-xray-proto" :value="form.protocol" data-field="protocol" :disabled="editing" @change="chooseProtocol($event.target.value)">
+                        <option v-for="p in protocols" :key="p" :value="p">{{ t(`protocol.${p}`) }}</option>
+                      </select>
+                    </div>
+                    <p v-if="fieldName === 'protocol'" class="field-error" role="alert">{{ fieldError }}</p>
+                    <p v-else class="field-hint">{{ protoHint }}</p>
+                  </div>
+                </div>
+              </div>
               <div class="arow16">
                 <div class="acol12">
                   <div class="aform-item">
