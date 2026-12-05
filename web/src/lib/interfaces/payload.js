@@ -77,6 +77,22 @@ export function importPayload(raw) {
 
 const GiB = 1073741824
 
+// A picked day (YYYY-MM-DD) as the instant it ends, local time, the way the
+// reseller term does; '' for no expiry. And the local day a stored instant
+// falls on, to tell a changed expiry from an untouched one.
+function endOfDayMs(day) {
+  if (!day) return 0
+  const ms = new Date(`${day}T23:59:59`).getTime()
+  return Number.isNaN(ms) ? 0 : ms
+}
+function dayOf(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
 // The inbound's own allowance and lifetime, as CreateInterfaceInput takes them.
 // Only on the native xray inbound, and only the fields the operator set: an
 // uncapped, never-expiring tunnel sends none of them, so it is created exactly
@@ -87,10 +103,8 @@ export function quotaPayload(input) {
   if (gb > 0) out.dataLimitBytes = Math.round(gb * GiB)
   if (input.resetCycle && input.resetCycle !== 'none') out.resetCycle = input.resetCycle
   if (input.preserveClientTraffic) out.preserveClientTraffic = true
-  if (input.expiresAt) {
-    const ms = Date.parse(input.expiresAt)
-    if (!Number.isNaN(ms)) out.expiresAtMs = ms
-  }
+  const ms = endOfDayMs(input.expiresAt)
+  if (ms) out.expiresAtMs = ms
   return out
 }
 
@@ -106,10 +120,9 @@ export function quotaUpdate(input, iface) {
   const had = iface.resetCycle && iface.resetCycle !== 'none' ? iface.resetCycle : 'none'
   if (want !== had) out.resetCycle = want
   if (!!input.preserveClientTraffic !== !!iface.preserveClientTraffic) out.preserveClientTraffic = !!input.preserveClientTraffic
-  const minute = (ms) => (Number.isNaN(ms) ? 0 : Math.floor(ms / 60000))
-  const wantMs = input.expiresAt ? Date.parse(input.expiresAt) : 0
-  const hadMs = iface.expiresAt ? Date.parse(iface.expiresAt) : 0
-  if (minute(wantMs) !== minute(hadMs)) out.expiresAtMs = Number.isNaN(wantMs) ? 0 : wantMs
+  // The expiry is a day, compared as one: an untouched date sends nothing,
+  // a cleared one sends zero.
+  if ((input.expiresAt || '') !== dayOf(iface.expiresAt)) out.expiresAtMs = endOfDayMs(input.expiresAt)
   return out
 }
 

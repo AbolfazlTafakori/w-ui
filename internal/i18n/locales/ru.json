@@ -1301,6 +1301,7 @@
   "interface.xrayExpires": "Истечение",
   "interface.xrayExpiresHint": "Когда этот вход перестаёт работать и отключается. Оставьте пустым, чтобы не истекал.",
   "interface.xrayExpiresSub": "Пусто — не истекает",
+  "interface.xrayExpiresNone": "Без срока",
   "interface.xrayPreserveTraffic": "Сохранять расход устройств при сбросе",
   "interface.xrayPreserveTrafficDesc": "При сбросе оставлять собственные показатели каждого устройства на месте, не обнуляя их вместе с итогом входа.",
   "interface.xraySecuritySsNote": "Shadowsocks несёт собственное шифрование и не использует транспортную безопасность.",

@@ -1301,6 +1301,7 @@
   "interface.xrayExpires": "Bitiş",
   "interface.xrayExpiresHint": "Bu girişin çalışmayı bırakıp kapatılacağı an. Hiç bitmemesi için boş bırakın.",
   "interface.xrayExpiresSub": "Boş bırakmak bitmez",
+  "interface.xrayExpiresNone": "Süresiz",
   "interface.xrayPreserveTraffic": "Sıfırlamada cihaz kullanımını koru",
   "interface.xrayPreserveTrafficDesc": "Sıfırlamada her cihazın kendi rakamlarını girişin toplamıyla birlikte sıfırlamak yerine olduğu yerde bırak.",
   "interface.xraySecuritySsNote": "Shadowsocks kendi şifrelemesini taşır, bu yüzden taşıma güvenliği almaz.",

@@ -1301,6 +1301,7 @@
   "interface.xrayExpires": "到期",
   "interface.xrayExpiresHint": "此入站停止工作并被停用的时间。留空表示永不到期。",
   "interface.xrayExpiresSub": "留空表示永不到期",
+  "interface.xrayExpiresNone": "永不到期",
   "interface.xrayPreserveTraffic": "重置时保留设备用量",
   "interface.xrayPreserveTrafficDesc": "重置时，让每个设备自身的数字保持原样，而不随入站总量一起归零。",
   "interface.xraySecuritySsNote": "Shadowsocks 自带加密，因此不使用传输层安全。",

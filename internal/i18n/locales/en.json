@@ -1301,6 +1301,7 @@
   "interface.xrayExpires": "Expiry",
   "interface.xrayExpiresHint": "When this inbound stops working and is taken down. Leave empty to never expire.",
   "interface.xrayExpiresSub": "Empty never expires",
+  "interface.xrayExpiresNone": "Never expires",
   "interface.xrayPreserveTraffic": "Keep device usage on reset",
   "interface.xrayPreserveTrafficDesc": "On a reset, leave each device's own figures where they are instead of zeroing them with the inbound's total.",
   "interface.xraySecuritySsNote": "Shadowsocks carries its own encryption, so it takes no transport security.",

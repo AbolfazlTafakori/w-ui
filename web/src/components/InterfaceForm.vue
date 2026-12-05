@@ -11,6 +11,7 @@ import { store, t, notify } from '../lib/store.js'
 import AntIcon from './AntIcon.vue'
 import HelpTip from './HelpTip.vue'
 import Toggle from './Toggle.vue'
+import DateField from './DateField.vue'
 import AwgEditor from './AwgEditor.vue'
 import { fronted, proven, wsOf } from '../lib/interfaces/rows.js'
 import { freeDefaults } from '../lib/interfaces/defaults.js'
@@ -101,15 +102,16 @@ const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality',
 // A map of request headers reads back as "Key: Value" lines, and is parsed the
 // same way on the way out. One per line; the first colon splits each.
 const headersToText = (m) => Object.entries(m || {}).map(([k, v]) => `${k}: ${v}`).join('\n')
-// An RFC3339 instant as a <input type="datetime-local"> value in local time,
-// or '' for none. Minute resolution, which is all the field offers.
-const toLocalDT = (iso) => {
+// An instant as the local day it falls on (YYYY-MM-DD), for the date picker,
+// and today the same way, the earliest an inbound may be set to expire.
+const localDay = (iso) => {
   if (!iso) return ''
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
   const p = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
+const todayLocal = () => localDay(new Date().toISOString())
 // The inbound's stored allowance as the form holds it: bytes read back as GB
 // (blank for uncapped), so the field shows the figure the operator typed.
 const gbFromBytes = (b) => (b ? b / 1073741824 : '')
@@ -327,7 +329,7 @@ const form = ref(
         // as a local datetime, and whether a reset keeps each device's figures.
         dataLimitGb: gbFromBytes(props.iface.dataLimitBytes),
         resetCycle: props.iface.resetCycle && props.iface.resetCycle !== 'none' ? props.iface.resetCycle : 'none',
-        expiresAt: toLocalDT(props.iface.expiresAt),
+        expiresAt: localDay(props.iface.expiresAt),
         preserveClientTraffic: !!props.iface.preserveClientTraffic,
       }
     : {
@@ -1659,12 +1661,9 @@ defineExpose({ showError })
                   </div>
                 </div>
                 <div class="acol8">
-                  <div class="aform-item">
+                  <div class="aform-item" data-field="expiresAtMs">
                     <label class="aform-label" for="if-xray-expires">{{ t('interface.xrayExpires') }} <HelpTip :text="t('interface.xrayExpiresHint')" /></label>
-                    <label class="ainput block has-ic">
-                      <span class="in-ic"><AntIcon name="ClockCircleOutlined" /></span>
-                      <input id="if-xray-expires" v-model="form.expiresAt" data-field="expiresAtMs" type="datetime-local" class="ltr" @input="clearError('expiresAtMs')" />
-                    </label>
+                    <DateField id="if-xray-expires" v-model="form.expiresAt" :min="todayLocal()" :placeholder="t('interface.xrayExpiresNone')" @update:model-value="clearError('expiresAtMs')" />
                     <p class="field-hint">{{ t('interface.xrayExpiresSub') }}</p>
                   </div>
                 </div>

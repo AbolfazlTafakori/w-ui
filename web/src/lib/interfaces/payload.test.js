@@ -58,11 +58,11 @@ describe('the inbound allowance and lifetime', () => {
   })
 
   it('turns GB into bytes, keeps the cycle, the expiry and the keep-usage flag', () => {
-    const p = quotaPayload({ dataLimitGb: '2', resetCycle: 'monthly', expiresAt: '2027-01-01T00:00', preserveClientTraffic: true })
+    const p = quotaPayload({ dataLimitGb: '2', resetCycle: 'monthly', expiresAt: '2027-01-01', preserveClientTraffic: true })
     expect(p.dataLimitBytes).toBe(2 * GiB)
     expect(p.resetCycle).toBe('monthly')
     expect(p.preserveClientTraffic).toBe(true)
-    expect(p.expiresAtMs).toBe(Date.parse('2027-01-01T00:00'))
+    expect(p.expiresAtMs).toBe(new Date('2027-01-01T23:59:59').getTime())
   })
 
   it('reaches the create payload only for the native xray inbound', () => {
@@ -73,15 +73,17 @@ describe('the inbound allowance and lifetime', () => {
   })
 
   it('on update, sends only what the operator moved', () => {
-    // expiresAt here stands for what toLocalDT already turned the stored UTC
-    // instant into: both sides parse the same way, as quotaUpdate compares them.
-    const iface = { dataLimitBytes: 2 * GiB, resetCycle: 'monthly', preserveClientTraffic: false, expiresAt: '2027-01-01T00:00' }
+    // iface.expiresAt is the stored end-of-day instant; the form holds the day
+    // the picker read back from it, and quotaUpdate compares the two as days.
+    const iface = { dataLimitBytes: 2 * GiB, resetCycle: 'monthly', preserveClientTraffic: false, expiresAt: '2027-01-01T23:59:59' }
     // Nothing moved: the same values read back send an empty patch.
-    expect(quotaUpdate({ dataLimitGb: 2, resetCycle: 'monthly', preserveClientTraffic: false, expiresAt: '2027-01-01T00:00' }, iface)).toEqual({})
-    // The cap and cycle changed; the expiry held to the minute.
-    expect(quotaUpdate({ dataLimitGb: 3, resetCycle: 'none', preserveClientTraffic: true, expiresAt: '2027-01-01T00:00' }, iface))
+    expect(quotaUpdate({ dataLimitGb: 2, resetCycle: 'monthly', preserveClientTraffic: false, expiresAt: '2027-01-01' }, iface)).toEqual({})
+    // The cap and cycle changed; the expiry day held.
+    expect(quotaUpdate({ dataLimitGb: 3, resetCycle: 'none', preserveClientTraffic: true, expiresAt: '2027-01-01' }, iface))
       .toEqual({ dataLimitBytes: 3 * GiB, resetCycle: 'none', preserveClientTraffic: true })
-    // Clearing the expiry sends zero.
+    // A new day sends that day's end; clearing the expiry sends zero.
+    expect(quotaUpdate({ dataLimitGb: 2, resetCycle: 'monthly', preserveClientTraffic: false, expiresAt: '2027-02-01' }, iface))
+      .toEqual({ expiresAtMs: new Date('2027-02-01T23:59:59').getTime() })
     expect(quotaUpdate({ dataLimitGb: 2, resetCycle: 'monthly', preserveClientTraffic: false, expiresAt: '' }, iface)).toEqual({ expiresAtMs: 0 })
   })
 })
