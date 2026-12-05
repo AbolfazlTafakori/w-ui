@@ -1,0 +1,140 @@
+package singboxdriver
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"sort"
+	"sync"
+
+	"github.com/abolfazl/w-ui/internal/backend"
+	"github.com/abolfazl/w-ui/internal/backend/agentkit"
+	"github.com/abolfazl/w-ui/internal/sbconf"
+)
+
+// One sing-box carries every sing-box inbound on the server, so the drivers --
+// one per interface -- share a single state file. The coordinator owns that
+// file: each driver registers its own interface, and the coordinator writes the
+// merged state the agent reads. Without it, each driver writing its own
+// interface would drop the others.
+//
+// It is a package singleton because there is one state file per server, keyed by
+// the panel's data directory, which every driver shares.
+var coord = &coordinator{ifaces: map[uint]sbconf.Iface{}}
+
+type coordinator struct {
+	mu     sync.Mutex
+	once   sync.Once
+	ifaces map[uint]sbconf.Iface
+}
+
+func (c *coordinator) paths() sbconf.Paths { return sbconf.NewPaths(backend.DataDir) }
+
+// load seeds the in-memory set from the state file on disk, once, so a panel
+// restart does not drop the inbounds whose drivers have not opened yet: their
+// entries are kept until their driver refreshes or removes them.
+func (c *coordinator) load() {
+	c.once.Do(func() {
+		raw, err := os.ReadFile(c.paths().State())
+		if err != nil {
+			return
+		}
+		st, err := sbconf.DecodeState(raw)
+		if err != nil {
+			return
+		}
+		for _, i := range st.Interfaces {
+			c.ifaces[i.ID] = i
+		}
+	})
+}
+
+// open upserts an interface's settings, keeping whatever accounts it already
+// carried (or none, when new) so opening never cuts anyone off before the first
+// Sync. It returns whether this is the first state ever written (which starts
+// the agent).
+func (c *coordinator) open(meta sbconf.Iface) (started bool, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.load()
+	if prev, ok := c.ifaces[meta.ID]; ok {
+		meta.Accounts = prev.Accounts
+	}
+	c.ifaces[meta.ID] = meta
+	return c.flush()
+}
+
+// sync sets an interface's account set and returns what it carried before, for
+// the caller's diff. The interface's settings are taken from its last open.
+func (c *coordinator) sync(id uint, accounts []sbconf.Account) (before []sbconf.Account, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.load()
+	iface, ok := c.ifaces[id]
+	if !ok {
+		return nil, backend.ErrNotOpen
+	}
+	before = iface.Accounts
+	iface.Accounts = accounts
+	c.ifaces[id] = iface
+	_, err = c.flush()
+	return before, err
+}
+
+// accountsOf is the accounts an interface already carries in the shared state,
+// for a driver to seed what it bills before its first Sync.
+func (c *coordinator) accountsOf(id uint) []sbconf.Account {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.load()
+	return c.ifaces[id].Accounts
+}
+
+// remove takes an interface out of the shared state. When it was the last, the
+// state file is removed, so the agent sees none and stops sing-box.
+func (c *coordinator) remove(id uint) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.load()
+	delete(c.ifaces, id)
+	if len(c.ifaces) == 0 {
+		if err := os.Remove(c.paths().State()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("singboxdriver: %w", err)
+		}
+		return nil
+	}
+	_, err := c.flush()
+	return err
+}
+
+// flush writes the merged state to disk if it changed, and reports whether this
+// was the first write (no state file was there). The caller holds c.mu.
+func (c *coordinator) flush() (started bool, err error) {
+	paths := c.paths()
+	if err := os.MkdirAll(paths.Dir, 0o750); err != nil {
+		return false, fmt.Errorf("singboxdriver: %w", err)
+	}
+	ids := make([]uint, 0, len(c.ifaces))
+	for id := range c.ifaces {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	st := &sbconf.State{Version: sbconf.SchemaVersion}
+	for _, id := range ids {
+		st.Interfaces = append(st.Interfaces, c.ifaces[id])
+	}
+	body, err := sbconf.EncodeState(st)
+	if err != nil {
+		return false, err
+	}
+	existing, readErr := os.ReadFile(paths.State())
+	started = errors.Is(readErr, fs.ErrNotExist)
+	if readErr == nil && string(existing) == string(body) {
+		return false, nil
+	}
+	if err := agentkit.WriteAtomic(paths.State(), body, 0o640); err != nil {
+		return false, err
+	}
+	return started, nil
+}

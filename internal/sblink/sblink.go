@@ -1,0 +1,71 @@
+// Package sblink renders a sing-box inbound and a device as the share link the
+// proxy apps import -- hysteria2://, tuic://, anytls:// for NekoBox, Hiddify,
+// v2rayN, Streisand. It is the client side of what singboxgen writes the server
+// side, the same inbound seen from the other end, so the two cannot disagree.
+package sblink
+
+import (
+	"net"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/abolfazl/w-ui/internal/database/model"
+)
+
+// Link is the device's link in the form its interface's protocol takes, or ""
+// for a protocol with no link form yet.
+func Link(iface *model.Interface, acc *model.Account, name string) string {
+	switch iface.Protocol {
+	case model.ProtocolHysteria2:
+		return hysteria2(iface, acc, name)
+	default:
+		return ""
+	}
+}
+
+// hostport is the inbound's dialable address: the interface's endpoint host and
+// its listen port.
+func hostport(iface *model.Interface) string {
+	host := strings.TrimSpace(iface.EndpointHost)
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	return net.JoinHostPort(host, strconv.Itoa(iface.ListenPort))
+}
+
+// hysteria2 is the device's hysteria2:// link. The password is the device's
+// secret; the query carries the SNI, whether to skip certificate verification
+// (a self-drawn certificate is not trusted), and the salamander obfuscation
+// when it is on.
+func hysteria2(iface *model.Interface, acc *model.Account, name string) string {
+	p := iface.Hysteria2.V
+	q := url.Values{}
+	sni := strings.TrimSpace(p.TLS.ServerName)
+	if sni == "" {
+		sni = strings.TrimSpace(iface.EndpointHost)
+	}
+	if sni != "" {
+		q.Set("sni", sni)
+	}
+	// A self-signed or inline certificate the panel drew is not in any trust
+	// store, so the client is told to accept it; a real certificate from files
+	// is verified.
+	if p.TLS.CertMode != model.SingboxCertFile {
+		q.Set("insecure", "1")
+	}
+	if p.Obfs.Type == model.Hysteria2ObfsSalamander {
+		q.Set("obfs", "salamander")
+		if p.Obfs.Password != "" {
+			q.Set("obfs-password", p.Obfs.Password)
+		}
+	}
+	u := url.URL{
+		Scheme:   "hysteria2",
+		User:     url.User(acc.Secret),
+		Host:     hostport(iface),
+		RawQuery: q.Encode(),
+		Fragment: name,
+	}
+	return u.String()
+}
