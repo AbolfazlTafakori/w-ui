@@ -334,6 +334,7 @@ do_uninstall() {
   # With the panel stopped, and before the binary goes: the agent is part of
   # it, and is what takes an L2TP tunnel down.
   remove_l2tp_agent
+  remove_singbox_agent
   # What the firewall helper opened is closed, while the binary that knows
   # which rules are its own is still here; the operator's rules stay.
   if have_systemd && [[ -f /etc/systemd/system/wui-firewall.service ]]; then
@@ -1316,6 +1317,61 @@ HELPER
   # the new one, its sessions staying up.
   systemctl try-restart wui-l2tp.service >/dev/null 2>&1 || true
   ok "wui-l2tp.path (L2TP/IPsec; idle until a tunnel uses it)"
+}
+
+# write_singbox_agent installs the systemd units that run the sing-box engine:
+# the agent that serves the Hysteria2, TUIC, AnyTLS and ShadowTLS inbounds the
+# panel describes. Like the PPP agent, it is started by a path unit the moment
+# the panel writes the engine's state file, so nothing runs on a server with no
+# sing-box inbound. sing-box itself is put on the server by install_proxy_cores.
+write_singbox_agent() {
+  have_systemd || return 0
+  cat >/etc/systemd/system/wui-singbox.service <<HELPER
+[Unit]
+Description=W-UI — sing-box agent: runs the Hysteria2/TUIC/AnyTLS/ShadowTLS inbounds the panel describes
+After=network-online.target
+Wants=network-online.target
+# Started by wui-singbox.path while the panel describes an inbound. An agent
+# that fails is tried again for as long as it fails.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=$BIN_PATH singbox-agent $DATA_DIR
+# Only the agent is stopped, never the sing-box it supervises under its own
+# unit: a restart, an update's included, must not disconnect anyone. The next
+# run adopts it.
+KillMode=process
+Restart=on-failure
+RestartSec=5
+HELPER
+  cat >/etc/systemd/system/wui-singbox.path <<HELPER
+[Unit]
+Description=W-UI — start the sing-box agent while the panel describes a sing-box inbound
+
+[Path]
+PathExists=$DATA_DIR/singbox/state.json
+Unit=wui-singbox.service
+
+[Install]
+WantedBy=multi-user.target
+HELPER
+  systemctl daemon-reload
+  systemctl enable --now wui-singbox.path >/dev/null 2>&1 || { warn "could not enable wui-singbox.path; sing-box inbounds will not start"; return 0; }
+  # An agent already running is on the binary just replaced: restarted onto the
+  # new one, its inbounds staying up.
+  systemctl try-restart wui-singbox.service >/dev/null 2>&1 || true
+  ok "wui-singbox.path (Hysteria2/TUIC/AnyTLS/ShadowTLS; idle until an inbound uses it)"
+}
+
+# remove_singbox_agent tears down the sing-box engine's units. The sing-box it
+# supervised is left for its own unit; this only stops the agent and its path.
+remove_singbox_agent() {
+  have_systemd || return 0
+  systemctl disable --now wui-singbox.path >/dev/null 2>&1 || true
+  systemctl stop wui-singbox.service >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/wui-singbox.path /etc/systemd/system/wui-singbox.service
+  systemctl daemon-reload >/dev/null 2>&1 || true
 }
 
 # Takes an L2TP tunnel down and removes its agent: for an uninstall, and for
@@ -3428,6 +3484,7 @@ if binary_before_3; then
   warn "this binary is from before 3.0: L2TP/IPsec, IKEv2, PPTP, OpenConnect and the firewall helper stay off"
 else
   write_l2tp_agent
+  write_singbox_agent
 fi
 apply_admin
 apply_sub_settings

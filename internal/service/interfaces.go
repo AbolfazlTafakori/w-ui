@@ -30,6 +30,7 @@ import (
 	"github.com/abolfazl/w-ui/internal/l2tpconf"
 	"github.com/abolfazl/w-ui/internal/occonf"
 	"github.com/abolfazl/w-ui/internal/ovpnconf"
+	"github.com/abolfazl/w-ui/internal/sbcert"
 	"github.com/abolfazl/w-ui/internal/scope"
 	"github.com/abolfazl/w-ui/internal/wgconf"
 	"github.com/abolfazl/w-ui/internal/wgkey"
@@ -78,6 +79,10 @@ type CreateInterfaceInput struct {
 	// ProtocolXrayNative tunnel. Distinct from Xray above, which is a foreign
 	// node's inbound.
 	XrayNative *model.XrayParams `json:"xrayNative,omitempty"`
+
+	// Hysteria2 is a Hysteria2 inbound this panel serves through its own
+	// sing-box engine, for a ProtocolHysteria2 tunnel.
+	Hysteria2 *model.Hysteria2Params `json:"hysteria2,omitempty"`
 
 	Name         string              `json:"name"`
 	Protocol     model.Protocol      `json:"protocol"`
@@ -323,6 +328,15 @@ func (s *Interfaces) Create(ctx context.Context, in CreateInterfaceInput) (*mode
 			return nil, invalidField("xrayNative", "%s", err)
 		}
 		iface.Xray = model.JSON(p)
+	} else if in.Protocol == model.ProtocolHysteria2 {
+		// The inbound was shaped and checked in validate; here the panel fills
+		// what only it can: a self-signed certificate for the TLS face, and the
+		// salamander obfs password when that layer is on.
+		p := *in.Hysteria2
+		if err := drawSingboxSecrets(&p, iface.EndpointHost); err != nil {
+			return nil, err
+		}
+		iface.Hysteria2 = model.JSON(p)
 	} else {
 		// Every interface gets its own certificate authority, generated here
 		// rather than by easy-rsa so that the interface row is the only place
@@ -511,6 +525,25 @@ func checkProtocolSettings(in *CreateInterfaceInput) (shared bool, err error) {
 		}
 	} else if in.XrayNative != nil {
 		return false, invalidField("xrayNative", "native xray settings apply to an xray tunnel only")
+	}
+
+	if in.Protocol == model.ProtocolHysteria2 {
+		// Hysteria2 rides QUIC on UDP; 443 by default, where it looks like
+		// ordinary HTTP/3 web traffic.
+		if in.ListenPort == 0 {
+			in.ListenPort = 443
+		}
+		if in.Hysteria2 == nil {
+			in.Hysteria2 = &model.Hysteria2Params{}
+		}
+		in.Hysteria2.Normalize()
+		// The shape only: the certificate and obfs password are the panel's to
+		// draw in Create.
+		if err := in.Hysteria2.ValidateShape(); err != nil {
+			return false, invalidField("hysteria2", "%s", err)
+		}
+	} else if in.Hysteria2 != nil {
+		return false, invalidField("hysteria2", "Hysteria2 settings apply to a Hysteria2 tunnel only")
 	}
 	return shared, nil
 }
@@ -946,6 +979,12 @@ type UpdateInterfaceInput struct {
 	// name, a newly chosen security) draws a fresh one.
 	XrayNative *model.XrayParams `json:"xrayNative"`
 
+	// Hysteria2 replaces a Hysteria2 inbound's settings. The form sends the
+	// operator-chosen fields, not the certificate or obfs password the panel
+	// mints; those are carried over from the inbound as it stands so its
+	// customers keep connecting, and drawn fresh only when newly needed.
+	Hysteria2 *model.Hysteria2Params `json:"hysteria2"`
+
 	// The inbound's allowance and lifetime, each a pointer so only what is sent
 	// changes. ExpiresAtMs is a Unix millisecond stamp: nil leaves the expiry,
 	// 0 clears it, a positive value sets it.
@@ -1005,6 +1044,9 @@ func (s *Interfaces) Update(ctx context.Context, id uint, in UpdateInterfaceInpu
 		return nil, err
 	}
 	if err := s.updateXrayNative(iface, in, fields); err != nil {
+		return nil, err
+	}
+	if err := s.updateHysteria2(iface, in, fields); err != nil {
 		return nil, err
 	}
 	if err := s.updateAllowance(in, fields); err != nil {
@@ -1086,6 +1128,33 @@ func drawXrayKeys(p *model.XrayParams) error {
 	return nil
 }
 
+// drawSingboxSecrets fills a Hysteria2 inbound's panel-drawn material: a
+// self-signed certificate for the TLS face when the operator supplied none, and
+// the salamander obfs password when that layer is on. A certificate or password
+// already there -- an edit that carried it over -- is kept.
+func drawSingboxSecrets(p *model.Hysteria2Params, endpointHost string) error {
+	if p.TLS.NeedsDrawnCert() {
+		sni := strings.TrimSpace(p.TLS.ServerName)
+		if sni == "" {
+			sni = strings.TrimSpace(endpointHost)
+		}
+		cert, key, err := sbcert.SelfSigned(sni)
+		if err != nil {
+			return err
+		}
+		p.TLS.CertMode = model.SingboxCertSelf
+		p.TLS.Cert, p.TLS.Key = cert, key
+	}
+	if p.Obfs.Type == model.Hysteria2ObfsSalamander && p.Obfs.Password == "" {
+		pw, err := ovpnconf.NewSecret(16)
+		if err != nil {
+			return err
+		}
+		p.Obfs.Password = pw
+	}
+	return nil
+}
+
 // carryXraySecrets copies into p the drawn secrets the form does not resend,
 // from the inbound as it stands, so an edit keeps the Reality keys, Shadowsocks
 // server key, VLESS Encryption keys and ECH keys its customers already use. A
@@ -1148,6 +1217,38 @@ func (s *Interfaces) updateXrayNative(iface *model.Interface, in UpdateInterface
 		return invalidField("xrayNative", "%s", err)
 	}
 	fields["xray"] = model.JSON(p)
+	return nil
+}
+
+// updateHysteria2 replaces a Hysteria2 inbound's settings, carrying over the
+// certificate and obfs password the panel minted so its customers keep
+// connecting. It is for a Hysteria2 inbound only; the field is refused on any
+// other tunnel rather than ignored.
+func (s *Interfaces) updateHysteria2(iface *model.Interface, in UpdateInterfaceInput, fields map[string]any) error {
+	if in.Hysteria2 == nil {
+		return nil
+	}
+	if iface.Protocol != model.ProtocolHysteria2 {
+		return invalidField("hysteria2", "only a Hysteria2 inbound carries Hysteria2 settings")
+	}
+	p := *in.Hysteria2
+	p.Normalize()
+	// Carry the panel-minted secrets from the inbound as it stands.
+	old := iface.Hysteria2.V
+	if p.TLS.Cert == "" && p.TLS.Key == "" {
+		p.TLS.Cert, p.TLS.Key = old.TLS.Cert, old.TLS.Key
+	}
+	if p.Obfs.Type == model.Hysteria2ObfsSalamander && p.Obfs.Password == "" {
+		p.Obfs.Password = old.Obfs.Password
+	}
+	if err := p.ValidateShape(); err != nil {
+		return invalidField("hysteria2", "%s", err)
+	}
+	// Draw anything still missing (a newly enabled obfs, a first certificate).
+	if err := drawSingboxSecrets(&p, iface.EndpointHost); err != nil {
+		return err
+	}
+	fields["hysteria2"] = model.JSON(p)
 	return nil
 }
 

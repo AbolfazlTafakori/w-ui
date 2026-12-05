@@ -511,6 +511,17 @@ func (s *Clients) buildAccount(client *model.Client, iface *model.Interface, nam
 			}
 			acc.Secret = id
 		}
+
+	case model.ProtocolHysteria2:
+		// The device's Hysteria2 password. Like an xray device it carries no
+		// tunnel traffic by its address -- sing-box meters it by its user name --
+		// but it still gets one from the pool so it is unique on the inbound and
+		// flows through the same desired set and sync.
+		secret, err := ovpnconf.NewSecret(16)
+		if err != nil {
+			return nil, err
+		}
+		acc.Secret = secret
 	}
 	return acc, nil
 }
