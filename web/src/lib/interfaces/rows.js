@@ -263,14 +263,36 @@ export function xrayPayload(x) {
     out.reality = { dest: sites[0] ? `${sites[0]}:443` : '', serverNames: sites }
     const spx = (x?.spiderX || '').trim()
     if (spx) out.reality.spiderX = spx
+    if (x?.realityShow) out.reality.show = true
+    if (num(x?.realityXver) !== undefined) out.reality.xver = num(x.realityXver)
+    if ((x?.minClientVer || '').trim()) out.reality.minClientVer = x.minClientVer.trim()
+    if ((x?.maxClientVer || '').trim()) out.reality.maxClientVer = x.maxClientVer.trim()
+    if (num(x?.maxTimeDiff) !== undefined) out.reality.maxTimeDiff = num(x.maxTimeDiff)
   } else if (security === 'tls') {
     out.fingerprint = x?.fingerprint || 'chrome'
-    out.tls = { usePanelCert: x?.usePanelCert !== false, serverName: sites[0] || '' }
+    const usePanelCert = x?.usePanelCert !== false
+    out.tls = { usePanelCert, serverName: sites[0] || '' }
     const alpn = (x?.alpn || '').split(/[,\s]+/).map((s) => s.trim()).filter(Boolean)
     if (alpn.length) out.tls.alpn = alpn
     // The panel draws the ECH key pair; the form sends only that it is on and
     // the cover name a client shows in the clear.
     if (x?.ech) out.tls.ech = { on: true, publicName: (x?.echPublicName || '').trim() }
+    // An operator certificate: inline PEM, or paths xray reads from the server.
+    if (!usePanelCert) {
+      if (x?.certMode === 'file') {
+        if ((x?.certFile || '').trim()) out.tls.certFile = x.certFile.trim()
+        if ((x?.keyFile || '').trim()) out.tls.keyFile = x.keyFile.trim()
+      } else {
+        if ((x?.cert || '').trim()) out.tls.cert = x.cert.trim()
+        if ((x?.key || '').trim()) out.tls.key = x.key.trim()
+      }
+    }
+    if ((x?.tlsMinVersion || '').trim()) out.tls.minVersion = x.tlsMinVersion
+    if ((x?.tlsMaxVersion || '').trim()) out.tls.maxVersion = x.tlsMaxVersion
+    if ((x?.tlsCipherSuites || '').trim()) out.tls.cipherSuites = x.tlsCipherSuites.trim()
+    if (x?.tlsRejectUnknownSni) out.tls.rejectUnknownSni = true
+    if (num(x?.ocspStapling) !== undefined) out.tls.ocspStapling = num(x.ocspStapling)
+    if (x?.buildChain) out.tls.buildChain = true
   }
   if (variant === 'vless' && security !== 'none' && transport === 'tcp') out.flow = 'xtls-rprx-vision'
   if (['ws', 'httpupgrade', 'xhttp'].includes(transport)) {

@@ -73,7 +73,15 @@ const XRAY_SOCKOPT_DEFAULTS = () => ({
   tcpKeepAliveIdle: '', tcpKeepAliveInterval: '', tcpUserTimeout: '',
   tcpcongestion: '', v6only: false, interface: '', tcpMaxSeg: '',
 })
-const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '', headerType: 'none', seed: '', fallbackDest: '', xhttpMode: 'auto', sniffing: false, vlessEnc: false, ech: false, echPublicName: '', routingMode: 'global', routing: null, geoMode: 'manual', geoSource: '', stream: XRAY_STREAM_DEFAULTS(), sockopt: XRAY_SOCKOPT_DEFAULTS() }
+const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '', headerType: 'none', seed: '', fallbackDest: '', xhttpMode: 'auto', sniffing: false, vlessEnc: false, ech: false, echPublicName: '', routingMode: 'global', routing: null, geoMode: 'manual', geoSource: '', stream: XRAY_STREAM_DEFAULTS(), sockopt: XRAY_SOCKOPT_DEFAULTS(),
+  // TLS detail beyond serverName/alpn/ECH: version bounds, cipher suites, the
+  // operator certificate (inline PEM or file paths when the panel's own is off),
+  // OCSP stapling and chain building. Blank by default.
+  tlsMinVersion: '', tlsMaxVersion: '', tlsCipherSuites: '', tlsRejectUnknownSni: false,
+  certMode: 'inline', cert: '', key: '', certFile: '', keyFile: '', ocspStapling: '', buildChain: false,
+  // Reality detail beyond the SNI and spiderX: the handshake log, the PROXY
+  // version in front of the target, the client-version bounds and clock skew.
+  realityShow: false, realityXver: '', minClientVer: '', maxClientVer: '', maxTimeDiff: '' }
 
 // A map of request headers reads back as "Key: Value" lines, and is parsed the
 // same way on the way out. One per line; the first colon splits each.
@@ -131,6 +139,8 @@ const XRAY_REALITY_NETWORKS = ['tcp', 'grpc', 'xhttp']
 const XRAY_SOCKOPT_TPROXY = ['off', 'redirect', 'tproxy']
 const XRAY_SOCKOPT_CONGESTION = ['bbr', 'cubic', 'reno']
 const XRAY_SOCKOPT_DOMAINSTRAT = ['AsIs', 'UseIP', 'UseIPv4', 'UseIPv6', 'UseIPv6v4', 'UseIPv4v6', 'ForceIP', 'ForceIPv4', 'ForceIPv6', 'ForceIPv6v4', 'ForceIPv4v6']
+// The TLS versions an inbound may pin its floor or ceiling to.
+const XRAY_TLS_VERSIONS = ['1.0', '1.1', '1.2', '1.3']
 const xrayForm = (x) =>
   x
     ? {
@@ -163,6 +173,22 @@ const xrayForm = (x) =>
         geoSource: x.geo?.source || '',
         stream: streamForm(x.stream),
         sockopt: sockoptForm(x.stream?.sockopt),
+        tlsMinVersion: x.tls?.minVersion || '',
+        tlsMaxVersion: x.tls?.maxVersion || '',
+        tlsCipherSuites: x.tls?.cipherSuites || '',
+        tlsRejectUnknownSni: !!x.tls?.rejectUnknownSni,
+        certMode: x.tls?.certFile || x.tls?.keyFile ? 'file' : 'inline',
+        cert: x.tls?.cert || '',
+        key: x.tls?.key || '',
+        certFile: x.tls?.certFile || '',
+        keyFile: x.tls?.keyFile || '',
+        ocspStapling: x.tls?.ocspStapling ? String(x.tls.ocspStapling) : '',
+        buildChain: !!x.tls?.buildChain,
+        realityShow: !!x.reality?.show,
+        realityXver: x.reality?.xver ? String(x.reality.xver) : '',
+        minClientVer: x.reality?.minClientVer || '',
+        maxClientVer: x.reality?.maxClientVer || '',
+        maxTimeDiff: x.reality?.maxTimeDiff ? String(x.reality.maxTimeDiff) : '',
       }
     : freshXray()
 
@@ -1590,6 +1616,15 @@ defineExpose({ showError })
                     <label class="aform-label" for="if-xray-spx">{{ t('interface.xraySpiderX') }}</label>
                     <label class="ainput block"><input id="if-xray-spx" v-model="form.xray.spiderX" class="ltr" autocomplete="off" spellcheck="false" placeholder="/" /></label>
                   </div>
+                  <div class="arow16">
+                    <div class="acol8"><div class="aform-item"><label class="aform-label" for="if-xray-rxver">{{ t('interface.xrayRealityXver') }}</label><div class="aselect"><select id="if-xray-rxver" v-model="form.xray.realityXver"><option value="">{{ t('interface.xraySockoptAuto') }}</option><option value="1">1</option><option value="2">2</option></select></div></div></div>
+                    <div class="acol8"><div class="aform-item"><label class="aform-label" for="if-xray-rmincv">{{ t('interface.xrayMinClientVer') }}</label><label class="ainput block"><input id="if-xray-rmincv" v-model="form.xray.minClientVer" class="ltr" autocomplete="off" spellcheck="false" placeholder="1.8.0" /></label></div></div>
+                    <div class="acol8"><div class="aform-item"><label class="aform-label" for="if-xray-rmaxcv">{{ t('interface.xrayMaxClientVer') }}</label><label class="ainput block"><input id="if-xray-rmaxcv" v-model="form.xray.maxClientVer" class="ltr" autocomplete="off" spellcheck="false" /></label></div></div>
+                  </div>
+                  <div class="arow16">
+                    <div class="acol12"><div class="aform-item"><label class="aform-label" for="if-xray-rtd">{{ t('interface.xrayMaxTimeDiff') }}</label><label class="ainput number"><input id="if-xray-rtd" v-model="form.xray.maxTimeDiff" type="number" min="0" class="ltr" placeholder="0" /></label><p class="field-hint">{{ t('interface.xrayMaxTimeDiffHint') }}</p></div></div>
+                    <div class="acol12"><div class="aform-item"><div class="opt-card" :class="{ on: form.xray.realityShow }"><div class="opt-text"><div class="opt-title">{{ t('interface.xrayRealityShow') }}</div><div class="opt-desc">{{ t('interface.xrayRealityShowDesc') }}</div></div><Toggle v-model="form.xray.realityShow" :label="t('interface.xrayRealityShow')" /></div></div></div>
+                  </div>
                   <div class="aalert info slim"><AntIcon name="InfoCircleOutlined" /><span>{{ t('interface.xrayKeysNote') }}</span></div>
                 </template>
 
@@ -1603,9 +1638,43 @@ defineExpose({ showError })
                       <Toggle v-model="form.xray.usePanelCert" :label="t('interface.ocPanelCert')" />
                     </div>
                   </div>
+
+                  <!-- The operator's own certificate, when the panel's is off:
+                       inline PEM or file paths xray reads on the server. -->
+                  <template v-if="!form.xray.usePanelCert">
+                    <div class="aform-item">
+                      <label class="aform-label" for="if-xray-certmode">{{ t('interface.xrayCertMode') }}</label>
+                      <div class="aselect"><select id="if-xray-certmode" v-model="form.xray.certMode"><option value="inline">{{ t('interface.xrayCertInline') }}</option><option value="file">{{ t('interface.xrayCertFile') }}</option></select></div>
+                    </div>
+                    <template v-if="form.xray.certMode === 'file'">
+                      <div class="arow16">
+                        <div class="acol12"><div class="aform-item"><label class="aform-label" for="if-xray-certfile">{{ t('interface.xrayCertFilePath') }}</label><label class="ainput block"><input id="if-xray-certfile" v-model="form.xray.certFile" class="ltr" autocomplete="off" spellcheck="false" placeholder="/etc/ssl/cert.pem" /></label></div></div>
+                        <div class="acol12"><div class="aform-item"><label class="aform-label" for="if-xray-keyfile">{{ t('interface.xrayKeyFilePath') }}</label><label class="ainput block"><input id="if-xray-keyfile" v-model="form.xray.keyFile" class="ltr" autocomplete="off" spellcheck="false" placeholder="/etc/ssl/key.pem" /></label></div></div>
+                      </div>
+                    </template>
+                    <template v-else>
+                      <div class="aform-item"><label class="aform-label" for="if-xray-cert">{{ t('interface.xrayCertPem') }}</label><label class="ainput block area"><textarea id="if-xray-cert" v-model="form.xray.cert" class="ltr" rows="3" autocomplete="off" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label></div>
+                      <div class="aform-item"><label class="aform-label" for="if-xray-key">{{ t('interface.xrayKeyPem') }}</label><label class="ainput block area"><textarea id="if-xray-key" v-model="form.xray.key" class="ltr" rows="3" autocomplete="off" spellcheck="false" placeholder="-----BEGIN PRIVATE KEY-----"></textarea></label></div>
+                    </template>
+                    <div class="arow16">
+                      <div class="acol12"><div class="aform-item"><label class="aform-label" for="if-xray-ocsp">{{ t('interface.xrayOcsp') }}</label><label class="ainput number"><input id="if-xray-ocsp" v-model="form.xray.ocspStapling" type="number" min="0" class="ltr" placeholder="0" /></label><p class="field-hint">{{ t('interface.xrayOcspHint') }}</p></div></div>
+                      <div class="acol12"><div class="aform-item"><div class="opt-card" :class="{ on: form.xray.buildChain }"><div class="opt-text"><div class="opt-title">{{ t('interface.xrayBuildChain') }}</div><div class="opt-desc">{{ t('interface.xrayBuildChainDesc') }}</div></div><Toggle v-model="form.xray.buildChain" :label="t('interface.xrayBuildChain')" /></div></div></div>
+                    </div>
+                  </template>
+
                   <div class="aform-item">
                     <label class="aform-label" for="if-xray-alpn">{{ t('interface.xrayAlpn') }}</label>
                     <label class="ainput block"><input id="if-xray-alpn" v-model="form.xray.alpn" class="ltr" autocomplete="off" spellcheck="false" placeholder="h2, http/1.1" /></label>
+                  </div>
+                  <div class="arow16">
+                    <div class="acol8"><div class="aform-item"><label class="aform-label" for="if-xray-minver">{{ t('interface.xrayTlsMinVersion') }}</label><div class="aselect"><select id="if-xray-minver" v-model="form.xray.tlsMinVersion"><option value="">{{ t('interface.xraySockoptAuto') }}</option><option v-for="v in XRAY_TLS_VERSIONS" :key="v" :value="v">{{ v }}</option></select></div></div></div>
+                    <div class="acol8"><div class="aform-item"><label class="aform-label" for="if-xray-maxver">{{ t('interface.xrayTlsMaxVersion') }}</label><div class="aselect"><select id="if-xray-maxver" v-model="form.xray.tlsMaxVersion"><option value="">{{ t('interface.xraySockoptAuto') }}</option><option v-for="v in XRAY_TLS_VERSIONS" :key="v" :value="v">{{ v }}</option></select></div></div></div>
+                    <div class="acol8"><div class="aform-item"><label class="aform-label">&nbsp;</label><div class="opt-card sm" :class="{ on: form.xray.tlsRejectUnknownSni }"><span class="opt-title">{{ t('interface.xrayRejectUnknownSni') }}</span><Toggle v-model="form.xray.tlsRejectUnknownSni" :label="t('interface.xrayRejectUnknownSni')" /></div></div></div>
+                  </div>
+                  <div class="aform-item">
+                    <label class="aform-label" for="if-xray-cipher">{{ t('interface.xrayCipherSuites') }}</label>
+                    <label class="ainput block"><input id="if-xray-cipher" v-model="form.xray.tlsCipherSuites" class="ltr" autocomplete="off" spellcheck="false" placeholder="TLS_AES_128_GCM_SHA256" /></label>
+                    <p class="field-hint">{{ t('interface.xrayCipherSuitesHint') }}</p>
                   </div>
                   <div class="aform-item">
                     <div class="opt-card" :class="{ on: form.xray.ech }">

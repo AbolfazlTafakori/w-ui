@@ -91,6 +91,31 @@ describe('the xray form, folded to the wire', () => {
     expect(ss.stream.sockopt).toEqual({ tcpFastOpen: true })
   })
 
+  it('folds the deeper TLS knobs, and the operator cert by mode', () => {
+    const base = { variant: 'vless', transport: 'tcp', security: 'tls', site: 'e.com' }
+    const t = xrayPayload({ ...base, tlsMinVersion: '1.2', tlsMaxVersion: '1.3', tlsCipherSuites: 'TLS_AES_128_GCM_SHA256', tlsRejectUnknownSni: true, ocspStapling: '3600', buildChain: true })
+    expect(t.tls).toMatchObject({ minVersion: '1.2', maxVersion: '1.3', cipherSuites: 'TLS_AES_128_GCM_SHA256', rejectUnknownSni: true, ocspStapling: 3600, buildChain: true })
+    // Panel cert on: no operator cert goes out, whatever the fields hold.
+    const panel = xrayPayload({ ...base, usePanelCert: true, certMode: 'file', certFile: '/c.pem', keyFile: '/k.pem' })
+    expect(panel.tls).not.toHaveProperty('certFile')
+    expect(panel.tls).not.toHaveProperty('cert')
+    // Panel cert off, file mode: paths, not inline.
+    const file = xrayPayload({ ...base, usePanelCert: false, certMode: 'file', certFile: '/c.pem', keyFile: '/k.pem', cert: 'x', key: 'y' })
+    expect(file.tls).toMatchObject({ usePanelCert: false, certFile: '/c.pem', keyFile: '/k.pem' })
+    expect(file.tls).not.toHaveProperty('cert')
+    // Panel cert off, inline mode: PEM, not paths.
+    const inl = xrayPayload({ ...base, usePanelCert: false, certMode: 'inline', cert: 'PEMCERT', key: 'PEMKEY', certFile: '/c.pem' })
+    expect(inl.tls).toMatchObject({ cert: 'PEMCERT', key: 'PEMKEY' })
+    expect(inl.tls).not.toHaveProperty('certFile')
+  })
+
+  it('folds the deeper Reality knobs, emitted only when set', () => {
+    const base = { variant: 'vless', transport: 'tcp', security: 'reality', site: 'd.com' }
+    expect(xrayPayload(base).reality).toEqual({ dest: 'd.com:443', serverNames: ['d.com'] })
+    const r = xrayPayload({ ...base, realityShow: true, realityXver: '1', minClientVer: '1.8.0', maxTimeDiff: '70000' })
+    expect(r.reality).toMatchObject({ show: true, xver: 1, minClientVer: '1.8.0', maxTimeDiff: 70000 })
+  })
+
   it('sends routing and geo only once a mode is chosen, so an off inbound stays byte-identical', () => {
     expect(xrayPayload({ variant: 'vless', routingMode: '' })).not.toHaveProperty('routingMode')
     expect(xrayPayload({ variant: 'vless', routingMode: '' })).not.toHaveProperty('geo')
