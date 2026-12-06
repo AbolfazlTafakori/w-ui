@@ -242,6 +242,61 @@ func TestTUICOptionalFields(t *testing.T) {
 	}
 }
 
+// anytlsState builds a state with one AnyTLS inbound carrying the given params
+// JSON and two devices, each a password (Secret).
+func anytlsState(inboundJSON string) *sbconf.State {
+	return &sbconf.State{Interfaces: []sbconf.Iface{{
+		ID: 7, Name: "a0", Protocol: "anytls", Port: 8443,
+		Inbound: json.RawMessage(inboundJSON),
+		Accounts: []sbconf.Account{
+			{ID: 1, Name: "acct-1", Secret: "pw1"},
+			{ID: 2, Name: "acct-2", Secret: "pw2"},
+		},
+	}}}
+}
+
+// Every AnyTLS device is a named user with a password; the padding scheme is
+// emitted only when the operator set one (empty leaves sing-box's default).
+func TestAnyTLSUsersAndPadding(t *testing.T) {
+	// No padding scheme set.
+	body, _, err := Config(anytlsState(`{"tls":{"certMode":"inline","cert":"C","key":"K"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, inbounds := parse(t, body)
+	in, _ := inbounds[0].(map[string]any)
+	if in["type"] != "anytls" || in["tag"] != "in-7" {
+		t.Errorf("inbound type/tag wrong: %v / %v", in["type"], in["tag"])
+	}
+	users, _ := in["users"].([]any)
+	if len(users) != 2 {
+		t.Fatalf("want two users, got %d", len(users))
+	}
+	u0, _ := users[0].(map[string]any)
+	if u0["name"] != "acct-1" || u0["password"] != "pw1" {
+		t.Errorf("first user wrong: %v", u0)
+	}
+	if _, ok := in["padding_scheme"]; ok {
+		t.Error("padding_scheme should not be emitted when unset")
+	}
+	st := statsBlock(t, cfg)
+	if names, _ := st["users"].([]any); len(names) != 2 {
+		t.Errorf("stats users = %v, want 2", names)
+	}
+
+	// A padding scheme set is emitted as an array.
+	body, _, err = Config(anytlsState(`{"tls":{"certMode":"inline","cert":"C","key":"K"},"paddingScheme":["stop=8","0=30-30"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, inbounds = parse(t, body)
+	in, _ = inbounds[0].(map[string]any)
+	pad, _ := in["padding_scheme"].([]any)
+	if len(pad) != 2 || pad[0] != "stop=8" {
+		t.Errorf("padding_scheme wrong: %v", pad)
+	}
+}
+
 // An inbound of a protocol this sing-box build does not serve is skipped with a
 // note, not emitted half-formed, and does not stop the rest.
 func TestUnservedProtocolIsNoted(t *testing.T) {

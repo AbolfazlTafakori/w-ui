@@ -532,6 +532,15 @@ func (s *Clients) buildAccount(client *model.Client, iface *model.Interface, nam
 			return nil, err
 		}
 		acc.Secret = id
+
+	case model.ProtocolAnyTLS:
+		// The device's AnyTLS password, metered by sing-box by its user name;
+		// like the others it gets a pool address to flow through the desired set.
+		secret, err := ovpnconf.NewSecret(16)
+		if err != nil {
+			return nil, err
+		}
+		acc.Secret = secret
 	}
 	return acc, nil
 }

@@ -363,6 +363,11 @@ type Interface struct {
 	// empty, like Hysteria2.
 	TUIC JSONField[TUICParams] `gorm:"type:text;column:tuic" json:"tuic,omitzero"`
 
+	// AnyTLS is an AnyTLS inbound this panel serves through its own sing-box
+	// engine, one of the protocols sing-box carries. Left out of the stored row
+	// when empty, like Hysteria2 and TUIC.
+	AnyTLS JSONField[AnyTLSParams] `gorm:"type:text;column:anytls" json:"anytls,omitzero"`
+
 	// DataLimitBytes is the inbound's own transfer allowance, enforced across
 	// every customer on the tunnel the way a node's allowance is enforced across
 	// the whole server: once UsedBytes reaches it the tunnel is taken down and

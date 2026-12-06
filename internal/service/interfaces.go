@@ -88,6 +88,10 @@ type CreateInterfaceInput struct {
 	// for a ProtocolTUIC tunnel.
 	TUIC *model.TUICParams `json:"tuic,omitempty"`
 
+	// AnyTLS is an AnyTLS inbound this panel serves through its own sing-box
+	// engine, for a ProtocolAnyTLS tunnel.
+	AnyTLS *model.AnyTLSParams `json:"anytls,omitempty"`
+
 	Name         string              `json:"name"`
 	Protocol     model.Protocol      `json:"protocol"`
 	ListenPort   int                 `json:"listenPort"`
@@ -350,6 +354,15 @@ func (s *Interfaces) Create(ctx context.Context, in CreateInterfaceInput) (*mode
 			return nil, err
 		}
 		iface.TUIC = model.JSON(p)
+	} else if in.Protocol == model.ProtocolAnyTLS {
+		// The inbound was shaped and checked in validate; here the panel draws
+		// the self-signed certificate for the TLS face. A device's password is
+		// per-account, drawn when the device is made.
+		p := *in.AnyTLS
+		if err := drawSingboxCert(&p.TLS, iface.EndpointHost); err != nil {
+			return nil, err
+		}
+		iface.AnyTLS = model.JSON(p)
 	} else {
 		// Every interface gets its own certificate authority, generated here
 		// rather than by easy-rsa so that the interface row is the only place
@@ -575,6 +588,24 @@ func checkProtocolSettings(in *CreateInterfaceInput) (shared bool, err error) {
 		}
 	} else if in.TUIC != nil {
 		return false, invalidField("tuic", "TUIC settings apply to a TUIC tunnel only")
+	}
+
+	if in.Protocol == model.ProtocolAnyTLS {
+		// AnyTLS is a TLS stream on TCP; 443 by default, where it looks like an
+		// ordinary HTTPS server.
+		if in.ListenPort == 0 {
+			in.ListenPort = 443
+		}
+		if in.AnyTLS == nil {
+			in.AnyTLS = &model.AnyTLSParams{}
+		}
+		in.AnyTLS.Normalize()
+		// The shape only: the certificate is the panel's to draw in Create.
+		if err := in.AnyTLS.ValidateShape(); err != nil {
+			return false, invalidField("anytls", "%s", err)
+		}
+	} else if in.AnyTLS != nil {
+		return false, invalidField("anytls", "AnyTLS settings apply to an AnyTLS tunnel only")
 	}
 	return shared, nil
 }
@@ -1021,6 +1052,10 @@ type UpdateInterfaceInput struct {
 	// customers keep connecting, and drawn fresh only when newly needed.
 	TUIC *model.TUICParams `json:"tuic"`
 
+	// AnyTLS replaces an AnyTLS inbound's settings, carrying over the minted
+	// certificate the same way.
+	AnyTLS *model.AnyTLSParams `json:"anytls"`
+
 	// The inbound's allowance and lifetime, each a pointer so only what is sent
 	// changes. ExpiresAtMs is a Unix millisecond stamp: nil leaves the expiry,
 	// 0 clears it, a positive value sets it.
@@ -1086,6 +1121,9 @@ func (s *Interfaces) Update(ctx context.Context, id uint, in UpdateInterfaceInpu
 		return nil, err
 	}
 	if err := s.updateTUIC(iface, in, fields); err != nil {
+		return nil, err
+	}
+	if err := s.updateAnyTLS(iface, in, fields); err != nil {
 		return nil, err
 	}
 	if err := s.updateAllowance(in, fields); err != nil {
@@ -1328,6 +1366,35 @@ func (s *Interfaces) updateTUIC(iface *model.Interface, in UpdateInterfaceInput,
 		return err
 	}
 	fields["tuic"] = model.JSON(p)
+	return nil
+}
+
+// updateAnyTLS replaces an AnyTLS inbound's settings, carrying over the
+// certificate the panel minted so its customers keep connecting. It is for an
+// AnyTLS inbound only; the field is refused on any other tunnel. A device's
+// password is untouched: it is per-account.
+func (s *Interfaces) updateAnyTLS(iface *model.Interface, in UpdateInterfaceInput, fields map[string]any) error {
+	if in.AnyTLS == nil {
+		return nil
+	}
+	if iface.Protocol != model.ProtocolAnyTLS {
+		return invalidField("anytls", "only an AnyTLS inbound carries AnyTLS settings")
+	}
+	p := *in.AnyTLS
+	p.Normalize()
+	// Carry the panel-minted certificate from the inbound as it stands.
+	old := iface.AnyTLS.V
+	if p.TLS.Cert == "" && p.TLS.Key == "" {
+		p.TLS.Cert, p.TLS.Key = old.TLS.Cert, old.TLS.Key
+	}
+	if err := p.ValidateShape(); err != nil {
+		return invalidField("anytls", "%s", err)
+	}
+	// Draw a certificate still missing (a first one, or a switched cert mode).
+	if err := drawSingboxCert(&p.TLS, iface.EndpointHost); err != nil {
+		return err
+	}
+	fields["anytls"] = model.JSON(p)
 	return nil
 }
 

@@ -277,6 +277,45 @@ func (p TUICParams) ValidateShape() error {
 	return nil
 }
 
+// --- AnyTLS ------------------------------------------------------------------
+
+// AnyTLSParams is an AnyTLS inbound: a proxy whose framing is shaped to sit
+// flush inside a real TLS stream, with an optional padding scheme. A device is
+// a password, its account's Secret, drawn by the panel on create. Every field
+// is omitempty so an untouched inbound carries none of it.
+type AnyTLSParams struct {
+	TLS SingboxTLS `json:"tls,omitzero"`
+	// PaddingScheme is the packet-padding ruleset, one rule per line, that
+	// shapes the stream's packet sizes; empty leaves sing-box's built-in
+	// default scheme, which both ends already agree on.
+	PaddingScheme []string `json:"paddingScheme,omitempty"`
+}
+
+// Normalize settles defaults and drops blank padding lines so an untouched
+// inbound is served the plain way.
+func (p *AnyTLSParams) Normalize() {
+	// AnyTLS presents an ordinary TLS face, so no fixed ALPN is forced; the
+	// operator may still set one.
+	p.TLS.normalize(nil)
+	var lines []string
+	for _, l := range p.PaddingScheme {
+		if s := strings.TrimSpace(l); s != "" {
+			lines = append(lines, s)
+		}
+	}
+	p.PaddingScheme = lines
+}
+
+// ValidateShape checks everything except the self-signed certificate the panel
+// draws on create. The padding scheme is free-form rules sing-box parses, so
+// its content is left to sing-box; only the TLS shape is checked here.
+func (p AnyTLSParams) ValidateShape() error {
+	if err := p.TLS.validateShape(); err != nil {
+		return fmt.Errorf("anytls: %w", err)
+	}
+	return nil
+}
+
 // TUICPassword derives a device's TUIC password from its UUID (its account's
 // Secret). A TUIC device authenticates by UUID and password both, but the two
 // ride together in the same share link, so storing a second secret would guard

@@ -107,6 +107,8 @@ func inboundFor(iface sbconf.Iface) (built []any, statsInbounds, statsUsers []st
 		return hysteria2Inbound(iface)
 	case "tuic":
 		return tuicInbound(iface)
+	case "anytls":
+		return anytlsInbound(iface)
 	default:
 		return nil, nil, nil, fmt.Sprintf("the %q inbound %q is not served by this sing-box build", iface.Protocol, iface.Name), nil
 	}
@@ -255,6 +257,44 @@ func tuicInbound(iface sbconf.Iface) ([]any, []string, []string, string, error) 
 	}
 	if p.HeartbeatSeconds > 0 {
 		in["heartbeat"] = fmt.Sprintf("%ds", p.HeartbeatSeconds)
+	}
+	return []any{in}, []string{tag}, userNames, "", nil
+}
+
+// --- AnyTLS ------------------------------------------------------------------
+
+// anytlsParams mirrors model.AnyTLSParams' JSON shape.
+type anytlsParams struct {
+	TLS           sbTLS    `json:"tls"`
+	PaddingScheme []string `json:"paddingScheme"`
+}
+
+func anytlsInbound(iface sbconf.Iface) ([]any, []string, []string, string, error) {
+	var p anytlsParams
+	if err := json.Unmarshal(iface.Inbound, &p); err != nil {
+		return nil, nil, nil, "", fmt.Errorf("decode anytls params: %w", err)
+	}
+	tag := InboundTag(iface.ID)
+
+	users := make([]any, 0, len(iface.Accounts))
+	var userNames []string
+	for _, a := range iface.Accounts {
+		users = append(users, map[string]any{"name": a.Name, "password": a.Secret})
+		userNames = append(userNames, a.Name)
+	}
+
+	in := map[string]any{
+		"type":        "anytls",
+		"tag":         tag,
+		"listen":      "::",
+		"listen_port": iface.Port,
+		"users":       users,
+		"tls":         tlsBlock(p.TLS),
+	}
+	// Empty leaves sing-box's built-in default padding scheme, which both ends
+	// agree on, so nothing is emitted unless the operator set one.
+	if len(p.PaddingScheme) > 0 {
+		in["padding_scheme"] = p.PaddingScheme
 	}
 	return []any{in}, []string{tag}, userNames, "", nil
 }

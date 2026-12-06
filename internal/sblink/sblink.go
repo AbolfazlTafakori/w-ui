@@ -21,6 +21,8 @@ func Link(iface *model.Interface, acc *model.Account, name string) string {
 		return hysteria2(iface, acc, name)
 	case model.ProtocolTUIC:
 		return tuic(iface, acc, name)
+	case model.ProtocolAnyTLS:
+		return anytls(iface, acc, name)
 	default:
 		return ""
 	}
@@ -104,6 +106,38 @@ func tuic(iface *model.Interface, acc *model.Account, name string) string {
 	u := url.URL{
 		Scheme:   "tuic",
 		User:     url.UserPassword(acc.Secret, model.TUICPassword(acc.Secret)),
+		Host:     hostport(iface),
+		RawQuery: q.Encode(),
+		Fragment: name,
+	}
+	return u.String()
+}
+
+// anytls is the device's anytls:// link. The user info is the device's
+// password; the query carries the SNI and ALPN (when the operator set one) and
+// whether to accept a self-drawn certificate.
+func anytls(iface *model.Interface, acc *model.Account, name string) string {
+	p := iface.AnyTLS.V
+	q := url.Values{}
+	sni := strings.TrimSpace(p.TLS.ServerName)
+	if sni == "" {
+		sni = strings.TrimSpace(iface.EndpointHost)
+	}
+	if sni != "" {
+		q.Set("sni", sni)
+	}
+	if len(p.TLS.ALPN) > 0 {
+		q.Set("alpn", strings.Join(p.TLS.ALPN, ","))
+	}
+	// A self-signed or inline certificate the panel drew is not in any trust
+	// store, so the client is told to accept it; a real certificate from files
+	// is verified.
+	if p.TLS.CertMode != model.SingboxCertFile {
+		q.Set("insecure", "1")
+	}
+	u := url.URL{
+		Scheme:   "anytls",
+		User:     url.User(acc.Secret),
 		Host:     hostport(iface),
 		RawQuery: q.Encode(),
 		Fragment: name,
