@@ -9,7 +9,7 @@ import { store, t, notify } from '../lib/store.js'
 import { cmpText, generalItems, nextSort, ocPayload, sortRows, totals as totalsOf } from '../lib/interfaces/rows.js'
 import { useInterfaceActions } from '../lib/interfaces/actions.js'
 import { createPayload, quotaUpdate, wgAdvancedChanged, wgAdvancedForSend, wgTransportChanged, wgTransportOf } from '../lib/interfaces/payload.js'
-import { xrayPayload } from '../lib/interfaces/rows.js'
+import { anytlsPayload, hysteria2Payload, isSingboxProtocol, shadowtlsPayload, tuicPayload, xrayPayload } from '../lib/interfaces/rows.js'
 import ErrorState from '../components/ErrorState.vue'
 import InterfaceForm from '../components/InterfaceForm.vue'
 import InterfaceDetail from '../components/InterfaceDetail.vue'
@@ -193,7 +193,7 @@ async function submitForm(input) {
         // A native xray inbound's overlay (subnet, MTU, DNS, NAT device) is the
         // panel's own bookkeeping and the form does not show it, so it is not
         // sent back; every other protocol keeps carrying it.
-        ...(input.protocol === 'xray-native'
+        ...(input.protocol === 'xray-native' || isSingboxProtocol(input.protocol)
           ? {}
           : { subnet: input.subnet, mtu: Number(input.mtu), dns: input.dns, natInterface: input.natInterface }),
         // Only sent for OpenVPN, and only when it actually moved: the server
@@ -216,9 +216,17 @@ async function submitForm(input) {
         // A native xray inbound's whole settings object; the server carries the
         // drawn secrets over, so customers keep connecting.
         ...(input.protocol === 'xray-native' ? { xrayNative: xrayPayload(input.xray) } : {}),
+        // Each sing-box inbound's whole params object; the server carries the
+        // drawn secrets (certificate, obfs/cover passwords, inner key) over, so
+        // customers keep connecting.
+        ...(input.protocol === 'hysteria2' ? { hysteria2: hysteria2Payload(input.hysteria2) } : {}),
+        ...(input.protocol === 'tuic' ? { tuic: tuicPayload(input.tuic) } : {}),
+        ...(input.protocol === 'anytls' ? { anytls: anytlsPayload(input.anytls) } : {}),
+        ...(input.protocol === 'shadowtls' ? { shadowtls: shadowtlsPayload(input.shadowtls) } : {}),
         // The inbound's allowance and lifetime, each only when the operator
-        // moved it, so an untouched tunnel's counter and expiry stay put.
-        ...(input.protocol === 'xray-native' ? quotaUpdate(input, formFor.value.iface) : {}),
+        // moved it, so an untouched tunnel's counter and expiry stay put. The
+        // native xray inbound and the sing-box inbounds all meter this way.
+        ...(input.protocol === 'xray-native' || isSingboxProtocol(input.protocol) ? quotaUpdate(input, formFor.value.iface) : {}),
       })
       notify(t('interface.updated'), 'success')
     } else {

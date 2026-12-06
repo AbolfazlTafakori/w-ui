@@ -676,7 +676,9 @@ func checkListenPort(in *CreateInterfaceInput, checkPort, local bool) error {
 	// asking about because a web server is so often already on it.
 	proto := "udp"
 	if in.Transport == "tcp" || in.Protocol == model.ProtocolPPTP || in.Protocol == model.ProtocolOpenConnect ||
-		in.Protocol == model.ProtocolXrayNative {
+		in.Protocol == model.ProtocolXrayNative ||
+		// AnyTLS and ShadowTLS listen on TCP; Hysteria2 and TUIC are QUIC/UDP.
+		in.Protocol == model.ProtocolAnyTLS || in.Protocol == model.ProtocolShadowTLS {
 		proto = "tcp"
 	}
 	if checkPort && in.Protocol == model.ProtocolOpenConnect && (in.OpenConnect == nil || in.OpenConnect.DTLS == nil || *in.OpenConnect.DTLS) {
@@ -1912,13 +1914,17 @@ func (s *Interfaces) isLocal(ctx context.Context, nodeID uint) (bool, error) {
 // CGNAT space is chosen to stay clear of ordinary LAN and overlay ranges.
 var xrayInternalBlock = netip.MustParsePrefix("100.64.0.0/10")
 
-// assignXrayAddressing fills the overlay fields a native xray inbound carries
+// assignXrayAddressing fills the overlay fields a lone-listener inbound carries
 // only as internal bookkeeping, so the form never has to ask for them. The
-// subnet is the first free /24 in the CGNAT block; MTU, DNS and the NAT device
-// take the same defaults every tunnel would. A caller-set value is left alone,
-// so an import or an existing row keeps what it had.
+// native xray inbound and every sing-box inbound (Hysteria2, TUIC, AnyTLS,
+// ShadowTLS) are the same here: they listen on a port and meter each device by
+// its own identity, not by an overlay address, so the subnet, MTU, DNS and NAT
+// device are the panel's to fill. The subnet is the first free /24 in the CGNAT
+// block; MTU, DNS and the NAT device take the same defaults every tunnel would.
+// A caller-set value is left alone, so an import or an existing row keeps what
+// it had.
 func (s *Interfaces) assignXrayAddressing(ctx context.Context, nodeID uint, in *CreateInterfaceInput) error {
-	if in.Protocol != model.ProtocolXrayNative {
+	if in.Protocol != model.ProtocolXrayNative && !in.Protocol.BySingbox() {
 		return nil
 	}
 	if in.MTU == 0 {

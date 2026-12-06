@@ -3,7 +3,7 @@
 // settings while it is plain UDP, the protocols not chosen), and the server
 // refuses a field it does not know, so a request is built from the fields the
 // server takes, named one by one, never from the form with a few taken out.
-import { ocPayload, proven, wsOf, wsPayload, xrayPayload } from './rows.js'
+import { anytlsPayload, hysteria2Payload, isSingboxProtocol, ocPayload, proven, shadowtlsPayload, tuicPayload, wsOf, wsPayload, xrayPayload } from './rows.js'
 
 // A WireGuard tunnel's transport as the form asks for it: plain UDP, or a
 // stealth one and its port, and anchor's, drift's, relay's or bare's name, path and
@@ -94,9 +94,10 @@ function dayOf(iso) {
 }
 
 // The inbound's own allowance and lifetime, as CreateInterfaceInput takes them.
-// Only on the native xray inbound, and only the fields the operator set: an
-// uncapped, never-expiring tunnel sends none of them, so it is created exactly
-// as every tunnel was before these fields existed.
+// On the self-metered inbounds (native xray and the sing-box protocols), and
+// only the fields the operator set: an uncapped, never-expiring tunnel sends
+// none of them, so it is created exactly as every tunnel was before these
+// fields existed.
 export function quotaPayload(input) {
   const out = {}
   const gb = Number(input.dataLimitGb)
@@ -129,10 +130,11 @@ export function quotaUpdate(input, iface) {
 // A new interface as the server's CreateInterfaceInput takes it.
 export function createPayload(input) {
   const p = input.protocol
-  // A native xray inbound just listens on a port; its subnet, MTU, DNS and NAT
-  // device are overlay bookkeeping the server fills itself, so the form does not
-  // send them. Every other protocol carries the overlay the operator set.
-  const overlay = p === 'xray-native'
+  // A native xray inbound -- and every sing-box inbound -- just listens on a
+  // port; its subnet, MTU, DNS and NAT device are overlay bookkeeping the server
+  // fills itself, so the form does not send them. Every overlay protocol carries
+  // the overlay the operator set.
+  const overlay = p === 'xray-native' || isSingboxProtocol(p)
     ? {}
     : { subnet: input.subnet, mtu: Number(input.mtu), dns: input.dns, natInterface: input.natInterface }
   return {
@@ -152,6 +154,13 @@ export function createPayload(input) {
     ...(p === 'ikev2' ? { ikev2Modes: input.ikev2Modes } : {}),
     ...(p === 'openconnect' ? { openconnect: ocPayload(input.oc) } : {}),
     ...(p === 'xray-native' ? { xrayNative: xrayPayload(input.xray), ...quotaPayload(input) } : {}),
+    // The sing-box engine's own protocols, each on its own field, with the same
+    // allowance and lifetime the native xray inbound carries -- they meter the
+    // same way, through the generic self-metered path.
+    ...(p === 'hysteria2' ? { hysteria2: hysteria2Payload(input.hysteria2), ...quotaPayload(input) } : {}),
+    ...(p === 'tuic' ? { tuic: tuicPayload(input.tuic), ...quotaPayload(input) } : {}),
+    ...(p === 'anytls' ? { anytls: anytlsPayload(input.anytls), ...quotaPayload(input) } : {}),
+    ...(p === 'shadowtls' ? { shadowtls: shadowtlsPayload(input.shadowtls), ...quotaPayload(input) } : {}),
     ...(p === 'wireguard' && wgTransportOf(input).transport !== 'udp' ? wgTransportOf(input) : {}),
     // The profile the form shows, as drawn for this server and perhaps
     // changed: what is created is what the operator saw.

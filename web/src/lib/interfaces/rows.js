@@ -161,6 +161,90 @@ export function ocPayload(oc) {
   return out
 }
 
+// The protocols the panel's own sing-box engine serves. They listen on a port
+// like the native xray inbound and carry no overlay subnet, so the form treats
+// them the same way: no subnet, MTU, DNS or NAT device.
+export const SINGBOX_PROTOCOLS = ['hysteria2', 'tuic', 'anytls', 'shadowtls']
+export const isSingboxProtocol = (p) => SINGBOX_PROTOCOLS.includes(p)
+
+// A sing-box inbound's TLS face as the form sends it (model.SingboxTLS). The
+// certificate and key are the panel's to draw in the self mode, so only the
+// server name and the cert mode -- and, in the file or inline modes, the
+// material the operator supplies -- travel. ShadowTLS has no TLS block of its
+// own (it relays a real site's handshake), so this is for Hysteria2, TUIC and
+// AnyTLS.
+export function singboxTlsPayload(t) {
+  const out = {}
+  const sni = (t?.serverName || '').trim()
+  if (sni) out.serverName = sni
+  const mode = t?.certMode || 'self'
+  if (mode !== 'self') out.certMode = mode
+  if (mode === 'file') {
+    out.certPath = (t?.certPath || '').trim()
+    out.keyPath = (t?.keyPath || '').trim()
+  } else if (mode === 'inline') {
+    out.cert = (t?.cert || '').trim()
+    out.key = (t?.key || '').trim()
+  }
+  return out
+}
+
+// A Hysteria2 inbound as the form sends it (model.Hysteria2Params). The TLS
+// certificate and the salamander obfs password are the panel's to draw, so they
+// are not sent; everything the operator chose is.
+export function hysteria2Payload(h) {
+  const out = { tls: singboxTlsPayload(h?.tls) }
+  if (h?.obfs?.type === 'salamander') {
+    out.obfs = { type: 'salamander' }
+    if ((h.obfs.password || '').trim()) out.obfs.password = h.obfs.password.trim()
+  }
+  const mt = h?.masquerade?.type
+  if (mt === 'proxy') out.masquerade = { type: 'proxy', url: (h.masquerade.url || '').trim() }
+  else if (mt === 'file') out.masquerade = { type: 'file', directory: (h.masquerade.directory || '').trim() }
+  else if (mt === 'string') {
+    out.masquerade = { type: 'string' }
+    if (num(h.masquerade.status) !== undefined) out.masquerade.status = num(h.masquerade.status)
+    if ((h.masquerade.content || '').trim()) out.masquerade.content = h.masquerade.content.trim()
+  }
+  if (h?.ignoreClientBandwidth) out.ignoreClientBandwidth = true
+  else {
+    if (num(h?.upMbps) !== undefined) out.upMbps = num(h.upMbps)
+    if (num(h?.downMbps) !== undefined) out.downMbps = num(h.downMbps)
+  }
+  return out
+}
+
+// A TUIC inbound as the form sends it (model.TUICParams). The device's UUID and
+// password are per-account; the inbound carries the cover TLS and the tuning.
+export function tuicPayload(t) {
+  const out = { tls: singboxTlsPayload(t?.tls) }
+  if (t?.congestionControl) out.congestionControl = t.congestionControl
+  if (t?.udpRelayMode) out.udpRelayMode = t.udpRelayMode
+  if (t?.zeroRttHandshake) out.zeroRttHandshake = true
+  if (num(t?.heartbeatSeconds) !== undefined) out.heartbeatSeconds = num(t.heartbeatSeconds)
+  return out
+}
+
+// An AnyTLS inbound as the form sends it (model.AnyTLSParams). The padding
+// scheme is one rule per line; empty leaves sing-box's built-in default.
+export function anytlsPayload(a) {
+  const out = { tls: singboxTlsPayload(a?.tls) }
+  const lines = (a?.paddingScheme || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+  if (lines.length) out.paddingScheme = lines
+  return out
+}
+
+// A ShadowTLS inbound as the form sends it (model.ShadowTLSParams). The cover
+// password and the inner Shadowsocks server key are the panel's to draw, so the
+// operator sets only the handshake target and the inner cipher.
+export function shadowtlsPayload(s) {
+  const out = { handshake: {} }
+  if ((s?.handshake?.server || '').trim()) out.handshake.server = s.handshake.server.trim()
+  if (num(s?.handshake?.port) !== undefined) out.handshake.port = num(s.handshake.port)
+  if (s?.method) out.method = s.method
+  return out
+}
+
 // A comma/space/newline separated list, trimmed and emptied of blanks.
 const list = (s) => (s || '').split(/[,\s]+/).map((v) => v.trim()).filter(Boolean)
 // "Key: Value" lines to a header map; the first colon splits each line.

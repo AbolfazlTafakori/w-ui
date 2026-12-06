@@ -50,6 +50,50 @@ describe('a new interface, as sent', () => {
   })
 })
 
+describe('a sing-box inbound, as sent', () => {
+  // The sing-box sub-objects as InterfaceForm.vue holds them, pared to what a
+  // test sets; the builders fill the rest. The panel draws the secrets, so none
+  // are set here.
+  const sb = (protocol, over) => createPayload({
+    ...form({ protocol, listenPort: '443' }),
+    hysteria2: { tls: { serverName: 'cdn.example.com', certMode: 'self' }, obfs: { type: 'salamander', password: '' }, masquerade: { type: 'proxy', url: 'https://a.example.com' }, upMbps: '50', downMbps: '', ignoreClientBandwidth: false },
+    tuic: { tls: { serverName: '', certMode: 'self' }, congestionControl: 'bbr', udpRelayMode: 'quic', zeroRttHandshake: true, heartbeatSeconds: '10' },
+    anytls: { tls: { serverName: '', certMode: 'self' }, paddingScheme: 'stop=8\n0=30-30\n' },
+    shadowtls: { handshake: { server: 'www.microsoft.com', port: '443' }, method: '2022-blake3-aes-256-gcm' },
+    dataLimitGb: '5', resetCycle: 'monthly',
+    ...over,
+  })
+
+  it('carries no overlay subnet and only fields the server knows', () => {
+    for (const p of ['hysteria2', 'tuic', 'anytls', 'shadowtls']) {
+      const out = sb(p)
+      expect(out).not.toHaveProperty('subnet')
+      expect(out).not.toHaveProperty('mtu')
+      expect(Object.keys(out).filter((k) => !SERVER.has(k))).toEqual([])
+    }
+  })
+
+  it('puts each protocol’s params on its own field, with the allowance', () => {
+    const hy = sb('hysteria2')
+    expect(hy.hysteria2).toMatchObject({ tls: { serverName: 'cdn.example.com' }, obfs: { type: 'salamander' }, masquerade: { type: 'proxy', url: 'https://a.example.com' }, upMbps: 50 })
+    expect(hy.hysteria2.tls).not.toHaveProperty('certMode') // self is the default, so it is not sent
+    expect(hy).toMatchObject({ dataLimitBytes: 5 * 1073741824, resetCycle: 'monthly' })
+    expect(hy).not.toHaveProperty('tuic')
+
+    expect(sb('tuic').tuic).toMatchObject({ congestionControl: 'bbr', udpRelayMode: 'quic', zeroRttHandshake: true, heartbeatSeconds: 10 })
+    expect(sb('anytls').anytls).toEqual({ tls: {}, paddingScheme: ['stop=8', '0=30-30'] })
+    expect(sb('shadowtls').shadowtls).toEqual({ handshake: { server: 'www.microsoft.com', port: 443 }, method: '2022-blake3-aes-256-gcm' })
+  })
+
+  it('omits the salamander password and bandwidth when left for the panel', () => {
+    const hy = sb('hysteria2', { hysteria2: { tls: {}, obfs: { type: 'salamander', password: '' }, masquerade: { type: '' }, upMbps: '', downMbps: '', ignoreClientBandwidth: true } })
+    expect(hy.hysteria2.obfs).toEqual({ type: 'salamander' })
+    expect(hy.hysteria2).not.toHaveProperty('masquerade')
+    expect(hy.hysteria2).toMatchObject({ ignoreClientBandwidth: true })
+    expect(hy.hysteria2).not.toHaveProperty('upMbps')
+  })
+})
+
 describe('the inbound allowance and lifetime', () => {
   const GiB = 1073741824
 
