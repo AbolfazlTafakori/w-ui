@@ -5,6 +5,7 @@
 package sblink
 
 import (
+	"encoding/json"
 	"net"
 	"net/url"
 	"strconv"
@@ -143,4 +144,50 @@ func anytls(iface *model.Interface, acc *model.Account, name string) string {
 		Fragment: name,
 	}
 	return u.String()
+}
+
+// ShadowTLSOutbounds renders a device's ShadowTLS profile as a sing-box outbound
+// pair: a shadowsocks outbound carrying the proxy, detoured through a shadowtls
+// outbound that dials the server under the cover of the handshake site. No
+// single-line URI carries the pair, so this is what sing-box-based clients
+// import. ok is false when the inbound has not been fully drawn yet.
+func ShadowTLSOutbounds(iface *model.Interface, acc *model.Account, name string) ([]byte, bool) {
+	p := iface.ShadowTLS.V
+	if p.CoverPassword == "" || p.ServerKey == "" || acc.Secret == "" {
+		return nil, false
+	}
+	host := strings.TrimSpace(iface.EndpointHost)
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	const stlsTag = "shadowtls-out"
+	outbounds := []any{
+		// The proxy the client selects: Shadowsocks 2022, its password the
+		// server key joined to this device's key, detoured through ShadowTLS.
+		map[string]any{
+			"type":     "shadowsocks",
+			"tag":      name,
+			"method":   p.Method,
+			"password": p.ServerKey + ":" + acc.Secret,
+			"detour":   stlsTag,
+		},
+		// The cover dialer: ShadowTLS v3 presenting the handshake site's name.
+		map[string]any{
+			"type":        "shadowtls",
+			"tag":         stlsTag,
+			"server":      host,
+			"server_port": iface.ListenPort,
+			"version":     3,
+			"password":    p.CoverPassword,
+			"tls": map[string]any{
+				"enabled":     true,
+				"server_name": p.Handshake.Server,
+			},
+		},
+	}
+	body, err := json.MarshalIndent(map[string]any{"outbounds": outbounds}, "", "  ")
+	if err != nil {
+		return nil, false
+	}
+	return body, true
 }

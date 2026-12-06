@@ -57,6 +57,7 @@ Interface
 	hysteria2 model.JSONField[github.com/abolfazl/w-ui/internal/database/model.Hysteria2Params] omitzero
 	tuic model.JSONField[github.com/abolfazl/w-ui/internal/database/model.TUICParams] omitzero
 	anytls model.JSONField[github.com/abolfazl/w-ui/internal/database/model.AnyTLSParams] omitzero
+	shadowtls model.JSONField[github.com/abolfazl/w-ui/internal/database/model.ShadowTLSParams] omitzero
 	dataLimitBytes uint64
 	usedBytes uint64
 	resetCycle model.ResetCycle
@@ -375,6 +376,16 @@ JSONField[github.com/abolfazl/w-ui/internal/database/model.AnyTLSParams]
 AnyTLSParams
 	tls model.SingboxTLS omitzero
 	paddingScheme []string omitempty
+JSONField[github.com/abolfazl/w-ui/internal/database/model.ShadowTLSParams]
+	V model.ShadowTLSParams
+ShadowTLSParams
+	handshake model.ShadowTLSHandshake omitzero
+	coverPassword string omitempty
+	method string omitempty
+	serverKey string omitempty
+ShadowTLSHandshake
+	server string omitempty
+	port int omitempty
 Client
 	id uint
 	name string

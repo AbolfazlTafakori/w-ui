@@ -109,6 +109,8 @@ func inboundFor(iface sbconf.Iface) (built []any, statsInbounds, statsUsers []st
 		return tuicInbound(iface)
 	case "anytls":
 		return anytlsInbound(iface)
+	case "shadowtls":
+		return shadowtlsInbound(iface)
 	default:
 		return nil, nil, nil, fmt.Sprintf("the %q inbound %q is not served by this sing-box build", iface.Protocol, iface.Name), nil
 	}
@@ -297,6 +299,64 @@ func anytlsInbound(iface sbconf.Iface) ([]any, []string, []string, string, error
 		in["padding_scheme"] = p.PaddingScheme
 	}
 	return []any{in}, []string{tag}, userNames, "", nil
+}
+
+// --- ShadowTLS ---------------------------------------------------------------
+
+// shadowtlsParams mirrors model.ShadowTLSParams' JSON shape.
+type shadowtlsParams struct {
+	Handshake struct {
+		Server string `json:"server"`
+		Port   int    `json:"port"`
+	} `json:"handshake"`
+	CoverPassword string `json:"coverPassword"`
+	Method        string `json:"method"`
+	ServerKey     string `json:"serverKey"`
+}
+
+// shadowtlsInbound builds the paired ShadowTLS + inner Shadowsocks inbounds. The
+// ShadowTLS cover layer carries one shared password and relays a real site's TLS
+// handshake; the inner Shadowsocks, reached by detour, holds the per-user keys
+// and is where the traffic flows and is metered, so it is the stats inbound.
+func shadowtlsInbound(iface sbconf.Iface) ([]any, []string, []string, string, error) {
+	var p shadowtlsParams
+	if err := json.Unmarshal(iface.Inbound, &p); err != nil {
+		return nil, nil, nil, "", fmt.Errorf("decode shadowtls params: %w", err)
+	}
+	outerTag := InboundTag(iface.ID)
+	innerTag := ssInboundTag(iface.ID)
+
+	users := make([]any, 0, len(iface.Accounts))
+	var userNames []string
+	for _, a := range iface.Accounts {
+		users = append(users, map[string]any{"name": a.Name, "password": a.Secret})
+		userNames = append(userNames, a.Name)
+	}
+
+	outer := map[string]any{
+		"type":        "shadowtls",
+		"tag":         outerTag,
+		"listen":      "::",
+		"listen_port": iface.Port,
+		"version":     3,
+		"password":    p.CoverPassword,
+		"strict_mode": true,
+		"handshake": map[string]any{
+			"server":      p.Handshake.Server,
+			"server_port": p.Handshake.Port,
+		},
+		"detour": innerTag,
+	}
+	// The inner Shadowsocks does not listen on a socket: it receives the
+	// decrypted stream from the ShadowTLS layer through the detour.
+	inner := map[string]any{
+		"type":     "shadowsocks",
+		"tag":      innerTag,
+		"method":   p.Method,
+		"password": p.ServerKey,
+		"users":    users,
+	}
+	return []any{outer, inner}, []string{innerTag}, userNames, "", nil
 }
 
 // --- shared TLS --------------------------------------------------------------

@@ -80,13 +80,14 @@ type Account struct {
 	// account id, never a real address. It is what the agent reads usage
 	// against and what names the device in the inbound's users array.
 	Name string `json:"name"`
-	// Secret is the device's primary identity: the password for Hysteria2,
-	// AnyTLS and ShadowTLS; the UUID for TUIC.
+	// Secret is the device's primary identity: the password for Hysteria2 and
+	// AnyTLS; the UUID for TUIC; the inner Shadowsocks per-user key for
+	// ShadowTLS (whose shared cover password lives on the inbound, not the
+	// device).
 	Secret string `json:"secret"`
 	// Secret2 is a device's second identity where a protocol needs one: the
-	// password for TUIC (whose Secret is the UUID), and the inner
-	// Shadowsocks pre-shared key for ShadowTLS (whose Secret is the cover
-	// password). Empty for protocols with a single identity.
+	// password for TUIC, whose Secret is the UUID. Empty for protocols with a
+	// single identity.
 	Secret2 string `json:"secret2,omitempty"`
 }
 

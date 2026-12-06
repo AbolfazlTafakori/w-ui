@@ -42,7 +42,7 @@ var (
 // working generator are registered, so the panel never offers one it cannot
 // serve. Hysteria2 is the first; the rest are added as they land.
 func Register() {
-	for _, p := range []model.Protocol{model.ProtocolHysteria2, model.ProtocolTUIC, model.ProtocolAnyTLS} {
+	for _, p := range []model.Protocol{model.ProtocolHysteria2, model.ProtocolTUIC, model.ProtocolAnyTLS, model.ProtocolShadowTLS} {
 		proto := p
 		backend.Register(proto, func() backend.Backend { return New(proto) })
 		backend.RegisterRemover(proto, Remove)
@@ -253,6 +253,20 @@ func (d *Driver) Kick(context.Context, uint) error { return backend.ErrNotSuppor
 
 // Render is the device's share link, built the same way the served inbound is.
 func (d *Driver) Render(_ context.Context, acc *model.Account, iface *model.Interface) (backend.ClientProfile, error) {
+	// ShadowTLS is a cover layer over an inner Shadowsocks: no single-line URI
+	// carries the pair, so the client gets a sing-box outbound snippet, which
+	// every sing-box-based app imports.
+	if iface.Protocol == model.ProtocolShadowTLS {
+		body, ok := sblink.ShadowTLSOutbounds(iface, acc, iface.Name)
+		if !ok {
+			return backend.ClientProfile{}, backend.ErrNotSupported
+		}
+		return backend.ClientProfile{
+			Filename: acc.DeviceName + "-shadowtls.json",
+			MIMEType: "application/json; charset=utf-8",
+			Body:     body,
+		}, nil
+	}
 	link := sblink.Link(iface, acc, iface.Name)
 	if link == "" {
 		return backend.ClientProfile{}, backend.ErrNotSupported
@@ -365,6 +379,13 @@ func accountFor(proto model.Protocol, a backend.DesiredAccount) (sbconf.Account,
 			return sbconf.Account{}, false
 		}
 		return sbconf.Account{ID: a.ID, Name: model.SingboxName(a.ID), Secret: a.Secret}, true
+	case model.ProtocolShadowTLS:
+		// A ShadowTLS device is its inner Shadowsocks per-user key; the cover
+		// password is shared and lives on the inbound.
+		if a.Secret == "" {
+			return sbconf.Account{}, false
+		}
+		return sbconf.Account{ID: a.ID, Name: model.SingboxName(a.ID), Secret: a.Secret}, true
 	default:
 		return sbconf.Account{}, false
 	}
@@ -379,6 +400,8 @@ func inboundRaw(iface *model.Interface) (json.RawMessage, error) {
 		return json.Marshal(iface.TUIC.V)
 	case model.ProtocolAnyTLS:
 		return json.Marshal(iface.AnyTLS.V)
+	case model.ProtocolShadowTLS:
+		return json.Marshal(iface.ShadowTLS.V)
 	default:
 		return nil, fmt.Errorf("singboxdriver: %s is not a sing-box protocol", iface.Protocol)
 	}

@@ -368,6 +368,11 @@ type Interface struct {
 	// when empty, like Hysteria2 and TUIC.
 	AnyTLS JSONField[AnyTLSParams] `gorm:"type:text;column:anytls" json:"anytls,omitzero"`
 
+	// ShadowTLS is a ShadowTLS v3 inbound this panel serves through its own
+	// sing-box engine: a cover layer over an inner Shadowsocks. Left out of the
+	// stored row when empty, like the other sing-box protocols.
+	ShadowTLS JSONField[ShadowTLSParams] `gorm:"type:text;column:shadowtls" json:"shadowtls,omitzero"`
+
 	// DataLimitBytes is the inbound's own transfer allowance, enforced across
 	// every customer on the tunnel the way a node's allowance is enforced across
 	// the whole server: once UsedBytes reaches it the tunnel is taken down and

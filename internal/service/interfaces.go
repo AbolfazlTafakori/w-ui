@@ -92,6 +92,10 @@ type CreateInterfaceInput struct {
 	// engine, for a ProtocolAnyTLS tunnel.
 	AnyTLS *model.AnyTLSParams `json:"anytls,omitempty"`
 
+	// ShadowTLS is a ShadowTLS inbound this panel serves through its own
+	// sing-box engine, for a ProtocolShadowTLS tunnel.
+	ShadowTLS *model.ShadowTLSParams `json:"shadowtls,omitempty"`
+
 	Name         string              `json:"name"`
 	Protocol     model.Protocol      `json:"protocol"`
 	ListenPort   int                 `json:"listenPort"`
@@ -363,6 +367,15 @@ func (s *Interfaces) Create(ctx context.Context, in CreateInterfaceInput) (*mode
 			return nil, err
 		}
 		iface.AnyTLS = model.JSON(p)
+	} else if in.Protocol == model.ProtocolShadowTLS {
+		// The inbound was shaped and checked in validate; here the panel draws
+		// the shared cover password and the inner Shadowsocks server key. A
+		// device's inner key is per-account, drawn when the device is made.
+		p := *in.ShadowTLS
+		if err := drawShadowTLSSecrets(&p); err != nil {
+			return nil, err
+		}
+		iface.ShadowTLS = model.JSON(p)
 	} else {
 		// Every interface gets its own certificate authority, generated here
 		// rather than by easy-rsa so that the interface row is the only place
@@ -606,6 +619,25 @@ func checkProtocolSettings(in *CreateInterfaceInput) (shared bool, err error) {
 		}
 	} else if in.AnyTLS != nil {
 		return false, invalidField("anytls", "AnyTLS settings apply to an AnyTLS tunnel only")
+	}
+
+	if in.Protocol == model.ProtocolShadowTLS {
+		// ShadowTLS presents a TLS handshake on TCP; 443 by default, where it
+		// looks like an ordinary HTTPS server.
+		if in.ListenPort == 0 {
+			in.ListenPort = 443
+		}
+		if in.ShadowTLS == nil {
+			in.ShadowTLS = &model.ShadowTLSParams{}
+		}
+		in.ShadowTLS.Normalize()
+		// The shape only: the cover password and server key are the panel's to
+		// draw in Create.
+		if err := in.ShadowTLS.ValidateShape(); err != nil {
+			return false, invalidField("shadowtls", "%s", err)
+		}
+	} else if in.ShadowTLS != nil {
+		return false, invalidField("shadowtls", "ShadowTLS settings apply to a ShadowTLS tunnel only")
 	}
 	return shared, nil
 }
@@ -1056,6 +1088,11 @@ type UpdateInterfaceInput struct {
 	// certificate the same way.
 	AnyTLS *model.AnyTLSParams `json:"anytls"`
 
+	// ShadowTLS replaces a ShadowTLS inbound's settings, carrying over the
+	// minted cover password and inner Shadowsocks server key so its customers
+	// keep connecting.
+	ShadowTLS *model.ShadowTLSParams `json:"shadowtls"`
+
 	// The inbound's allowance and lifetime, each a pointer so only what is sent
 	// changes. ExpiresAtMs is a Unix millisecond stamp: nil leaves the expiry,
 	// 0 clears it, a positive value sets it.
@@ -1124,6 +1161,9 @@ func (s *Interfaces) Update(ctx context.Context, id uint, in UpdateInterfaceInpu
 		return nil, err
 	}
 	if err := s.updateAnyTLS(iface, in, fields); err != nil {
+		return nil, err
+	}
+	if err := s.updateShadowTLS(iface, in, fields); err != nil {
 		return nil, err
 	}
 	if err := s.updateAllowance(in, fields); err != nil {
@@ -1221,6 +1261,28 @@ func drawSingboxCert(t *model.SingboxTLS, endpointHost string) error {
 		}
 		t.CertMode = model.SingboxCertSelf
 		t.Cert, t.Key = cert, key
+	}
+	return nil
+}
+
+// drawShadowTLSSecrets fills a ShadowTLS inbound's panel-drawn material: the
+// shared cover password and the inner Shadowsocks server key. ShadowTLS relays
+// the handshake site's certificate, so it needs none of its own. A secret
+// already there -- an edit that carried it over -- is kept.
+func drawShadowTLSSecrets(p *model.ShadowTLSParams) error {
+	if p.CoverPassword == "" {
+		pw, err := ovpnconf.NewSecret(16)
+		if err != nil {
+			return err
+		}
+		p.CoverPassword = pw
+	}
+	if p.ServerKey == "" {
+		key, err := xraykey.NewShadowsocks(p.Method)
+		if err != nil {
+			return err
+		}
+		p.ServerKey = key
 	}
 	return nil
 }
@@ -1395,6 +1457,39 @@ func (s *Interfaces) updateAnyTLS(iface *model.Interface, in UpdateInterfaceInpu
 		return err
 	}
 	fields["anytls"] = model.JSON(p)
+	return nil
+}
+
+// updateShadowTLS replaces a ShadowTLS inbound's settings, carrying over the
+// minted cover password and inner Shadowsocks server key so its customers keep
+// connecting. It is for a ShadowTLS inbound only. A device's inner key is
+// untouched: it is per-account. Changing the inner method would invalidate the
+// server key's length, so the key is redrawn when the method changes.
+func (s *Interfaces) updateShadowTLS(iface *model.Interface, in UpdateInterfaceInput, fields map[string]any) error {
+	if in.ShadowTLS == nil {
+		return nil
+	}
+	if iface.Protocol != model.ProtocolShadowTLS {
+		return invalidField("shadowtls", "only a ShadowTLS inbound carries ShadowTLS settings")
+	}
+	p := *in.ShadowTLS
+	p.Normalize()
+	old := iface.ShadowTLS.V
+	if p.CoverPassword == "" {
+		p.CoverPassword = old.CoverPassword
+	}
+	// The server key's length is tied to the method; carry it over only while
+	// the method is unchanged, else drawShadowTLSSecrets mints one that fits.
+	if p.ServerKey == "" && p.Method == old.Method {
+		p.ServerKey = old.ServerKey
+	}
+	if err := p.ValidateShape(); err != nil {
+		return invalidField("shadowtls", "%s", err)
+	}
+	if err := drawShadowTLSSecrets(&p); err != nil {
+		return err
+	}
+	fields["shadowtls"] = model.JSON(p)
 	return nil
 }
 

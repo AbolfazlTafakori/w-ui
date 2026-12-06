@@ -90,9 +90,9 @@ func (p Protocol) Valid() bool {
 	switch p {
 	case ProtocolWireGuard, ProtocolOpenVPN, ProtocolL2TP, ProtocolPPTP, ProtocolIKEv2, ProtocolOpenConnect, ProtocolXrayNative:
 		return true
-	case ProtocolHysteria2, ProtocolTUIC, ProtocolAnyTLS:
-		// Served by the sing-box engine. The rest of the sing-box protocols
-		// become valid here as their drivers land.
+	case ProtocolHysteria2, ProtocolTUIC, ProtocolAnyTLS, ProtocolShadowTLS:
+		// Served by the sing-box engine. MASQUE is not here: sing-box has no
+		// MASQUE inbound, so it is carried by a separate engine, not this one.
 		return true
 	}
 	return false

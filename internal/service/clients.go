@@ -541,6 +541,16 @@ func (s *Clients) buildAccount(client *model.Client, iface *model.Interface, nam
 			return nil, err
 		}
 		acc.Secret = secret
+
+	case model.ProtocolShadowTLS:
+		// A ShadowTLS device is its inner Shadowsocks 2022 per-user key, of the
+		// inbound method's length; its link joins it to the inbound's server
+		// key. The shared cover password is on the inbound, not the device.
+		key, err := xraykey.NewShadowsocks(iface.ShadowTLS.V.Method)
+		if err != nil {
+			return nil, err
+		}
+		acc.Secret = key
 	}
 	return acc, nil
 }

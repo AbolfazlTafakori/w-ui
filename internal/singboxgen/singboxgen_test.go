@@ -297,6 +297,85 @@ func TestAnyTLSUsersAndPadding(t *testing.T) {
 	}
 }
 
+// shadowtlsState builds a state with one ShadowTLS inbound and two devices,
+// each an inner Shadowsocks per-user key.
+func shadowtlsState(inboundJSON string) *sbconf.State {
+	return &sbconf.State{Interfaces: []sbconf.Iface{{
+		ID: 7, Name: "s0", Protocol: "shadowtls", Port: 8443,
+		Inbound: json.RawMessage(inboundJSON),
+		Accounts: []sbconf.Account{
+			{ID: 1, Name: "acct-1", Secret: "upsk1"},
+			{ID: 2, Name: "acct-2", Secret: "upsk2"},
+		},
+	}}}
+}
+
+// ShadowTLS generates a cover inbound detouring to an inner Shadowsocks that
+// carries the per-user keys and is the metered inbound.
+func TestShadowTLSPairAndMetering(t *testing.T) {
+	body, _, err := Config(shadowtlsState(`{"handshake":{"server":"www.apple.com","port":443},"coverPassword":"cover","method":"2022-blake3-aes-128-gcm","serverKey":"SRVKEY"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, inbounds := parse(t, body)
+	if len(inbounds) != 2 {
+		t.Fatalf("want two inbounds (cover + inner ss), got %d", len(inbounds))
+	}
+	var outer, inner map[string]any
+	for _, raw := range inbounds {
+		in, _ := raw.(map[string]any)
+		switch in["type"] {
+		case "shadowtls":
+			outer = in
+		case "shadowsocks":
+			inner = in
+		}
+	}
+	if outer == nil || inner == nil {
+		t.Fatalf("want a shadowtls and a shadowsocks inbound, got %v", inbounds)
+	}
+	// The cover layer listens, carries the shared password and detours to the
+	// inner inbound; it presents the handshake site.
+	if outer["tag"] != "in-7" || outer["listen_port"].(float64) != 8443 {
+		t.Errorf("cover tag/port wrong: %v / %v", outer["tag"], outer["listen_port"])
+	}
+	if outer["version"].(float64) != 3 || outer["password"] != "cover" || outer["strict_mode"] != true {
+		t.Errorf("cover v3/password/strict wrong: %v", outer)
+	}
+	if outer["detour"] != "in-7-ss" {
+		t.Errorf("cover detour = %v, want in-7-ss", outer["detour"])
+	}
+	hs, _ := outer["handshake"].(map[string]any)
+	if hs["server"] != "www.apple.com" || hs["server_port"].(float64) != 443 {
+		t.Errorf("handshake wrong: %v", hs)
+	}
+	// The inner Shadowsocks carries the per-user keys and the server key, and
+	// does not listen on a socket.
+	if inner["tag"] != "in-7-ss" || inner["method"] != "2022-blake3-aes-128-gcm" || inner["password"] != "SRVKEY" {
+		t.Errorf("inner ss wrong: %v", inner)
+	}
+	if _, ok := inner["listen_port"]; ok {
+		t.Error("inner ss should not listen on a socket")
+	}
+	users, _ := inner["users"].([]any)
+	if len(users) != 2 {
+		t.Fatalf("want two inner users, got %d", len(users))
+	}
+	u0, _ := users[0].(map[string]any)
+	if u0["name"] != "acct-1" || u0["password"] != "upsk1" {
+		t.Errorf("first inner user wrong: %v", u0)
+	}
+	// Metering is on the inner Shadowsocks inbound, not the cover.
+	st := statsBlock(t, cfg)
+	ins, _ := st["inbounds"].([]any)
+	if len(ins) != 1 || ins[0] != "in-7-ss" {
+		t.Errorf("stats inbounds = %v, want [in-7-ss]", ins)
+	}
+	if names, _ := st["users"].([]any); len(names) != 2 {
+		t.Errorf("stats users = %v, want 2", names)
+	}
+}
+
 // An inbound of a protocol this sing-box build does not serve is skipped with a
 // note, not emitted half-formed, and does not stop the rest.
 func TestUnservedProtocolIsNoted(t *testing.T) {

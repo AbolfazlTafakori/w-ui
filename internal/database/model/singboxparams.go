@@ -326,3 +326,67 @@ func TUICPassword(uuid string) string {
 	sum := sha256.Sum256([]byte("wui-tuic-password:" + uuid))
 	return base64.RawURLEncoding.EncodeToString(sum[:16])
 }
+
+// --- ShadowTLS ---------------------------------------------------------------
+
+// shadowTLSMethods is the inner Shadowsocks 2022 AEAD ciphers ShadowTLS carries.
+// Only the 2022 methods are offered: they are the ones with per-user keys, which
+// is how each device is metered beneath the cover.
+var shadowTLSMethods = []string{"2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305"}
+
+// ShadowTLSHandshake is the real site whose TLS handshake ShadowTLS presents, so
+// a probe that is not a client is handed that site and sees nothing of a proxy.
+type ShadowTLSHandshake struct {
+	Server string `json:"server,omitempty"`
+	Port   int    `json:"port,omitempty"`
+}
+
+// ShadowTLSParams is a ShadowTLS v3 inbound with an inner Shadowsocks 2022
+// inbound beneath it. ShadowTLS is the cover: it answers the real site's TLS
+// handshake and relays the Shadowsocks proxy underneath, which is what moves and
+// meters the traffic. The cover layer uses one shared password; each device's
+// identity is its inner Shadowsocks per-user key (its account's Secret), so
+// metering lives cleanly on the inner inbound. The cover password and the
+// Shadowsocks server key are the inbound's, drawn on create. Every field is
+// omitempty so an untouched inbound carries none of it.
+type ShadowTLSParams struct {
+	Handshake ShadowTLSHandshake `json:"handshake,omitzero"`
+	// CoverPassword is the shared ShadowTLS secret that gates the cover layer,
+	// the panel's to draw on create.
+	CoverPassword string `json:"coverPassword,omitempty"`
+	// Method is the inner Shadowsocks 2022 AEAD; its key length sets the key
+	// lengths. Empty defaults to 2022-blake3-aes-128-gcm.
+	Method string `json:"method,omitempty"`
+	// ServerKey is the inner Shadowsocks server pre-shared key (the iPSK), the
+	// panel's to draw on create; base64 of the method's key length.
+	ServerKey string `json:"serverKey,omitempty"`
+}
+
+// Normalize settles the handshake target and the inner method so an untouched
+// inbound is served a sensible, complete way.
+func (p *ShadowTLSParams) Normalize() {
+	p.Handshake.Server = strings.TrimSpace(p.Handshake.Server)
+	if p.Handshake.Server == "" {
+		// A widely reachable, always-up TLS site is the neutral default cover;
+		// the operator can point it at one that fits their traffic story.
+		p.Handshake.Server = "www.microsoft.com"
+	}
+	if p.Handshake.Port == 0 {
+		p.Handshake.Port = 443
+	}
+	if p.Method == "" {
+		p.Method = "2022-blake3-aes-128-gcm"
+	}
+}
+
+// ValidateShape checks everything except the secrets the panel draws on create
+// (the cover password and the Shadowsocks server key).
+func (p ShadowTLSParams) ValidateShape() error {
+	if p.Method != "" && !slices.Contains(shadowTLSMethods, p.Method) {
+		return fmt.Errorf("shadowtls: unknown inner shadowsocks method %q", p.Method)
+	}
+	if p.Handshake.Port < 0 || p.Handshake.Port > 65535 {
+		return fmt.Errorf("shadowtls: handshake port out of range")
+	}
+	return nil
+}
