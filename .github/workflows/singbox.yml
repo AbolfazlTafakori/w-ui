@@ -1,0 +1,135 @@
+name: sing-box engine binary
+
+# The sing-box the panel's engine runs is NOT the stock SagerNet release: the
+# official binary is built without the `with_v2ray_api` tag, so its per-user
+# traffic stats gRPC service is absent and the engine cannot meter users. This
+# workflow rebuilds sing-box from SagerNet's own source at a pinned version,
+# with the official linux tag set PLUS with_v2ray_api, as a static CGO-free
+# binary for amd64 and arm64, and publishes it as a release the installer pulls
+# from (SHA-256 pinned in install.sh). The build is byte-reproducible, so the
+# asset always matches the pin; the final step fails the run if it ever drifts.
+#
+# Run it from the Actions tab (workflow_dispatch) or by pushing a singbox-v*
+# tag. It touches nothing the product release pipeline owns.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sb_version:
+        description: "sing-box source version (no v)"
+        default: "1.14.7"
+      release_tag:
+        description: "release tag to publish the assets under"
+        default: "singbox-v1.14.7-wui.1"
+  push:
+    tags: ["singbox-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      # The version of the sing-box source to rebuild, and the tag the assets
+      # are published under. On a tag push the version is read from the tag
+      # (singbox-v1.14.7-wui.1 -> 1.14.7); dispatch takes the inputs.
+      SB_VERSION: ${{ github.event.inputs.sb_version || '1.14.7' }}
+      RELEASE_TAG: ${{ github.event.inputs.release_tag || github.ref_name }}
+    steps:
+      - name: Check out the panel (for the install.sh pins)
+        uses: actions/checkout@v4
+
+      - name: Derive the sing-box version from the tag
+        run: |
+          # A pushed tag like singbox-v1.14.7-wui.1 names the source version in
+          # its middle; dispatch already set SB_VERSION from its input.
+          if [ "${{ github.event_name }}" = "push" ]; then
+            v="${RELEASE_TAG#singbox-v}"   # 1.14.7-wui.1
+            v="${v%%-*}"                    # 1.14.7
+            echo "SB_VERSION=$v" >> "$GITHUB_ENV"
+          fi
+
+      - name: Go toolchain sing-box is built with
+        uses: actions/setup-go@v5
+        with:
+          # sing-box 1.14.x pins `go 1.26.0` in its go.mod and reaches into
+          # stdlib internals by linkname; a newer Go (e.g. 1.27) fails to link
+          # it. This version is deliberately independent of the panel's go.mod.
+          go-version: "1.26.0"
+      - run: echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
+
+      - name: Fetch the sing-box source at the pinned version
+        run: |
+          git clone --depth 1 --branch "v${SB_VERSION}" \
+            https://github.com/SagerNet/sing-box sb-src
+
+      - name: Build amd64 and arm64 with with_v2ray_api
+        run: |
+          cd sb-src
+          # The official linux tag set, minus `badlinkname` (an OOM-pressure
+          # JSON-cache cleanup that links into stdlib internals and ties the
+          # build to one Go patch for no feature we use) and minus the naive
+          # outbound (cronet/cgo; the panel never emits a naive outbound), plus
+          # with_v2ray_api for per-user stats.
+          TAGS="$(sed 's/,badlinkname//' release/DEFAULT_BUILD_TAGS_OTHERS),with_v2ray_api"
+          echo "tags: $TAGS"
+          LD="-X 'github.com/sagernet/sing-box/constant.Version=${SB_VERSION}' -s -w -buildid="
+          for arch in amd64 arm64; do
+            out="sing-box-${SB_VERSION}-linux-${arch}"
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
+              go build -trimpath -tags "$TAGS" -ldflags "$LD" \
+              -o "../dist/${out}/sing-box" ./cmd/sing-box
+          done
+
+      - name: Package deterministically and checksum
+        run: |
+          cd dist
+          for arch in amd64 arm64; do
+            d="sing-box-${SB_VERSION}-linux-${arch}"
+            chmod 0755 "$d/sing-box"
+            # Fixed mtime/owner/mode and gzip -n make the archive byte-stable,
+            # so its SHA-256 is reproducible and can be pinned ahead of time.
+            tar --sort=name --mtime='2020-01-01 00:00:00Z' \
+                --owner=0 --group=0 --numeric-owner --mode=0755 \
+                -cf - "$d" | gzip -n > "${d}.tar.gz"
+          done
+          sha256sum *.tar.gz | tee SHA256SUMS
+
+      - name: The pins in install.sh must match what we built
+        run: |
+          # install.sh is the source of truth for the pins. The two ssum= lines
+          # are the amd64 then arm64 sing-box checksums; a mismatch means the
+          # asset about to be published would be rejected by every installer, so
+          # stop here rather than ship a release no one can install.
+          mapfile -t pins < <(grep -oE 'ssum=[0-9a-f]{64}' install.sh | sed 's/ssum=//')
+          if [ "${#pins[@]}" -ne 2 ]; then
+            echo "::error::expected 2 ssum= pins in install.sh, found ${#pins[@]}"; exit 1
+          fi
+          declare -A built
+          built[amd64]="$(sha256sum "dist/sing-box-${SB_VERSION}-linux-amd64.tar.gz" | cut -d' ' -f1)"
+          built[arm64]="$(sha256sum "dist/sing-box-${SB_VERSION}-linux-arm64.tar.gz" | cut -d' ' -f1)"
+          fail=0
+          for i in 0 1; do
+            arch=$([ "$i" = 0 ] && echo amd64 || echo arm64)
+            if [ "${pins[$i]}" != "${built[$arch]}" ]; then
+              echo "::error::$arch pin ${pins[$i]} != built ${built[$arch]}"; fail=1
+            fi
+          done
+          [ "$fail" = 0 ] && echo "pins match the built assets"
+          exit $fail
+
+      - name: Publish the assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: sing-box ${{ env.SB_VERSION }} (W-UI engine build)
+          prerelease: true
+          body: |
+            sing-box ${{ env.SB_VERSION }} rebuilt from SagerNet source with the
+            official linux tags plus `with_v2ray_api`, static (CGO disabled),
+            for the W-UI sing-box engine's per-user metering. Reproducible; the
+            SHA-256s below are the ones install.sh pins.
+          files: |
+            dist/sing-box-*-linux-*.tar.gz
+            dist/SHA256SUMS
