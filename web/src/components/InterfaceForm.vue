@@ -301,6 +301,7 @@ const TUIC_CONGESTION = ['', 'cubic', 'new_reno', 'bbr']
 const TUIC_RELAY_MODES = ['', 'native', 'quic']
 // The inner Shadowsocks 2022 ciphers a ShadowTLS inbound carries.
 const SHADOWTLS_METHODS = ['2022-blake3-aes-128-gcm', '2022-blake3-aes-256-gcm', '2022-blake3-chacha20-poly1305']
+const SHADOWTLS_WILDCARD = ['', 'authed', 'all']
 
 const hysteria2Form = (h) => ({
   tls: sbTlsForm(h?.tls),
@@ -327,15 +328,17 @@ const tuicForm = (x) => ({
   udpRelayMode: x?.udpRelayMode || '',
   zeroRttHandshake: !!x?.zeroRttHandshake,
   heartbeatSeconds: x?.heartbeatSeconds ? String(x.heartbeatSeconds) : '',
+  authTimeoutSeconds: x?.authTimeoutSeconds ? String(x.authTimeoutSeconds) : '',
 })
-const freshTuic = () => ({ tls: freshSbTls(), congestionControl: '', udpRelayMode: '', zeroRttHandshake: false, heartbeatSeconds: '' })
+const freshTuic = () => ({ tls: freshSbTls(), congestionControl: '', udpRelayMode: '', zeroRttHandshake: false, heartbeatSeconds: '', authTimeoutSeconds: '' })
 const anytlsForm = (x) => ({ tls: sbTlsForm(x?.tls), paddingScheme: (x?.paddingScheme || []).join('\n') })
 const freshAnytls = () => ({ tls: freshSbTls(), paddingScheme: '' })
 const shadowtlsForm = (x) => ({
   handshake: { server: x?.handshake?.server || '', port: x?.handshake?.port ? String(x.handshake.port) : '' },
   method: x?.method || '2022-blake3-aes-128-gcm',
+  wildcardSni: x?.wildcardSni || '',
 })
-const freshShadowtls = () => ({ handshake: { server: '', port: '' }, method: '2022-blake3-aes-128-gcm' })
+const freshShadowtls = () => ({ handshake: { server: '', port: '' }, method: '2022-blake3-aes-128-gcm', wildcardSni: '' })
 // MASQUE carries only a server TLS face; the same TLS sub-form the sing-box
 // protocols use renders it.
 const masqueForm = (m) => ({ tls: sbTlsForm(m?.tls) })
@@ -2366,7 +2369,7 @@ defineExpose({ showError })
 
               <div class="section-head"><span>{{ t('interface.tuicTuningSection') }}</span><span class="section-rule"></span></div>
               <div class="arow16">
-                <div class="acol8">
+                <div class="acol12">
                   <div class="aform-item">
                     <label class="aform-label" for="if-tuic-cc">{{ t('interface.tuicCongestion') }} <HelpTip :text="t('interface.tuicCongestionHint')" /></label>
                     <div class="aselect">
@@ -2376,7 +2379,7 @@ defineExpose({ showError })
                     </div>
                   </div>
                 </div>
-                <div class="acol8">
+                <div class="acol12">
                   <div class="aform-item">
                     <label class="aform-label" for="if-tuic-relay">{{ t('interface.tuicRelayMode') }} <HelpTip :text="t('interface.tuicRelayModeHint')" /></label>
                     <div class="aselect">
@@ -2386,10 +2389,18 @@ defineExpose({ showError })
                     </div>
                   </div>
                 </div>
-                <div class="acol8">
+              </div>
+              <div class="arow16">
+                <div class="acol12">
                   <div class="aform-item">
                     <label class="aform-label" for="if-tuic-hb">{{ t('interface.tuicHeartbeat') }} <HelpTip :text="t('interface.tuicHeartbeatHint')" /></label>
                     <label class="ainput number"><input id="if-tuic-hb" v-model="form.tuic.heartbeatSeconds" type="number" min="0" class="ltr" placeholder="0" /></label>
+                  </div>
+                </div>
+                <div class="acol12">
+                  <div class="aform-item">
+                    <label class="aform-label" for="if-tuic-auth">{{ t('interface.tuicAuthTimeout') }} <HelpTip :text="t('interface.tuicAuthTimeoutHint')" /></label>
+                    <label class="ainput number"><input id="if-tuic-auth" v-model="form.tuic.authTimeoutSeconds" type="number" min="0" class="ltr" placeholder="3" /></label>
                   </div>
                 </div>
               </div>
@@ -2434,6 +2445,19 @@ defineExpose({ showError })
                   <div class="aform-item">
                     <label class="aform-label" for="if-stls-port">{{ t('interface.stlsPort') }}</label>
                     <label class="ainput number"><input id="if-stls-port" v-model="form.shadowtls.handshake.port" type="number" min="1" max="65535" class="ltr" placeholder="443" /></label>
+                  </div>
+                </div>
+              </div>
+              <div class="arow16">
+                <div class="acol12">
+                  <div class="aform-item">
+                    <label class="aform-label" for="if-stls-wildcard">{{ t('interface.stlsWildcard') }} <HelpTip :text="t('interface.stlsWildcardHint')" /></label>
+                    <div class="aselect">
+                      <select id="if-stls-wildcard" v-model="form.shadowtls.wildcardSni">
+                        <option v-for="w in SHADOWTLS_WILDCARD" :key="w || 'off'" :value="w">{{ w ? w : t('interface.stlsWildcardOff') }}</option>
+                      </select>
+                    </div>
+                    <p class="field-hint">{{ t('interface.stlsWildcardSub') }}</p>
                   </div>
                 </div>
               </div>

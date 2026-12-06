@@ -218,14 +218,14 @@ func TestTUICOptionalFields(t *testing.T) {
 	}
 	_, inbounds := parse(t, body)
 	in, _ := inbounds[0].(map[string]any)
-	for _, k := range []string{"congestion_control", "zero_rtt_handshake", "heartbeat", "udp_relay_mode", "udpRelayMode"} {
+	for _, k := range []string{"congestion_control", "zero_rtt_handshake", "heartbeat", "auth_timeout", "udp_relay_mode", "udpRelayMode"} {
 		if _, ok := in[k]; ok {
 			t.Errorf("field %q should not be emitted on the inbound", k)
 		}
 	}
 
-	// Congestion control, zero-RTT and a heartbeat all set.
-	body, _, err = Config(tuicState(`{"tls":{"certMode":"inline","cert":"C","key":"K"},"congestionControl":"bbr","zeroRttHandshake":true,"heartbeatSeconds":12}`))
+	// Congestion control, zero-RTT, a heartbeat and an auth timeout all set.
+	body, _, err = Config(tuicState(`{"tls":{"certMode":"inline","cert":"C","key":"K"},"congestionControl":"bbr","zeroRttHandshake":true,"heartbeatSeconds":12,"authTimeoutSeconds":5}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,6 +239,9 @@ func TestTUICOptionalFields(t *testing.T) {
 	}
 	if in["heartbeat"] != "12s" {
 		t.Errorf("heartbeat = %v, want 12s", in["heartbeat"])
+	}
+	if in["auth_timeout"] != "5s" {
+		t.Errorf("auth_timeout = %v, want 5s", in["auth_timeout"])
 	}
 }
 
@@ -349,6 +352,10 @@ func TestShadowTLSPairAndMetering(t *testing.T) {
 	if hs["server"] != "www.apple.com" || hs["server_port"].(float64) != 443 {
 		t.Errorf("handshake wrong: %v", hs)
 	}
+	// Wildcard SNI is off unless the operator turns it on.
+	if _, ok := outer["wildcard_sni"]; ok {
+		t.Error("wildcard_sni should not be emitted when unset")
+	}
 	// The inner Shadowsocks carries the per-user keys and the server key, and
 	// does not listen on a socket.
 	if inner["tag"] != "in-7-ss" || inner["method"] != "2022-blake3-aes-128-gcm" || inner["password"] != "SRVKEY" {
@@ -373,6 +380,28 @@ func TestShadowTLSPairAndMetering(t *testing.T) {
 	}
 	if names, _ := st["users"].([]any); len(names) != 2 {
 		t.Errorf("stats users = %v, want 2", names)
+	}
+}
+
+// A ShadowTLS cover with wildcard SNI set relays the client's own requested
+// name; the mode rides onto the outer cover inbound.
+func TestShadowTLSWildcardSNI(t *testing.T) {
+	body, _, err := Config(shadowtlsState(`{"handshake":{"server":"www.apple.com","port":443},"coverPassword":"cover","method":"2022-blake3-aes-128-gcm","serverKey":"SRVKEY","wildcardSni":"authed"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, inbounds := parse(t, body)
+	var outer map[string]any
+	for _, raw := range inbounds {
+		if in, _ := raw.(map[string]any); in["type"] == "shadowtls" {
+			outer = in
+		}
+	}
+	if outer == nil {
+		t.Fatalf("no shadowtls cover inbound in %v", inbounds)
+	}
+	if outer["wildcard_sni"] != "authed" {
+		t.Errorf("wildcard_sni = %v, want authed", outer["wildcard_sni"])
 	}
 }
 

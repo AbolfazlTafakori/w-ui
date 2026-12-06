@@ -220,10 +220,11 @@ func masqBlock(m hy2Masq) any {
 // tuicParams mirrors model.TUICParams' JSON shape.
 type tuicParams struct {
 	TLS               sbTLS  `json:"tls"`
-	CongestionControl string `json:"congestionControl"`
-	UDPRelayMode      string `json:"udpRelayMode"`
-	ZeroRTTHandshake  bool   `json:"zeroRttHandshake"`
-	HeartbeatSeconds  int    `json:"heartbeatSeconds"`
+	CongestionControl  string `json:"congestionControl"`
+	UDPRelayMode       string `json:"udpRelayMode"`
+	ZeroRTTHandshake   bool   `json:"zeroRttHandshake"`
+	HeartbeatSeconds   int    `json:"heartbeatSeconds"`
+	AuthTimeoutSeconds int    `json:"authTimeoutSeconds"`
 }
 
 func tuicInbound(iface sbconf.Iface) ([]any, []string, []string, string, error) {
@@ -259,6 +260,9 @@ func tuicInbound(iface sbconf.Iface) ([]any, []string, []string, string, error) 
 	}
 	if p.HeartbeatSeconds > 0 {
 		in["heartbeat"] = fmt.Sprintf("%ds", p.HeartbeatSeconds)
+	}
+	if p.AuthTimeoutSeconds > 0 {
+		in["auth_timeout"] = fmt.Sprintf("%ds", p.AuthTimeoutSeconds)
 	}
 	return []any{in}, []string{tag}, userNames, "", nil
 }
@@ -312,6 +316,7 @@ type shadowtlsParams struct {
 	CoverPassword string `json:"coverPassword"`
 	Method        string `json:"method"`
 	ServerKey     string `json:"serverKey"`
+	WildcardSNI   string `json:"wildcardSni"`
 }
 
 // shadowtlsInbound builds the paired ShadowTLS + inner Shadowsocks inbounds. The
@@ -346,6 +351,11 @@ func shadowtlsInbound(iface sbconf.Iface) ([]any, []string, []string, string, er
 			"server_port": p.Handshake.Port,
 		},
 		"detour": innerTag,
+	}
+	// A wildcard-SNI cover relays a client's own requested name to the real
+	// site; without it the cover only ever presents its one handshake target.
+	if p.WildcardSNI != "" && p.WildcardSNI != "off" {
+		outer["wildcard_sni"] = p.WildcardSNI
 	}
 	// The inner Shadowsocks does not listen on a socket: it receives the
 	// decrypted stream from the ShadowTLS layer through the detour.

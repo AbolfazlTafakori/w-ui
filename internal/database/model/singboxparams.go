@@ -250,6 +250,10 @@ type TUICParams struct {
 	// HeartbeatSeconds is how often the client sends a keepalive to hold the
 	// QUIC session open through a NAT; zero leaves sing-box's default.
 	HeartbeatSeconds int `json:"heartbeatSeconds,omitempty"`
+	// AuthTimeoutSeconds is how long the server waits for a freshly connected
+	// client to send its authentication command before dropping it; zero leaves
+	// sing-box's default (3s). Server-side, so it is not carried in the link.
+	AuthTimeoutSeconds int `json:"authTimeoutSeconds,omitempty"`
 }
 
 // Normalize settles defaults so an untouched inbound is served the plain way.
@@ -273,6 +277,9 @@ func (p TUICParams) ValidateShape() error {
 	}
 	if p.HeartbeatSeconds < 0 {
 		return fmt.Errorf("tuic: heartbeat cannot be negative")
+	}
+	if p.AuthTimeoutSeconds < 0 {
+		return fmt.Errorf("tuic: auth timeout cannot be negative")
 	}
 	return nil
 }
@@ -334,6 +341,12 @@ func TUICPassword(uuid string) string {
 // is how each device is metered beneath the cover.
 var shadowTLSMethods = []string{"2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305"}
 
+// shadowTLSWildcard is how the cover answers an SNI it was not configured for.
+// Empty and "off" both leave it off (the inbound only ever presents its one
+// handshake site); "authed" relays an authenticated client's requested SNI to
+// that real site, "all" relays every connection's. Off is the safe default.
+var shadowTLSWildcard = []string{"", "off", "authed", "all"}
+
 // ShadowTLSHandshake is the real site whose TLS handshake ShadowTLS presents, so
 // a probe that is not a client is handed that site and sees nothing of a proxy.
 type ShadowTLSHandshake struct {
@@ -360,6 +373,10 @@ type ShadowTLSParams struct {
 	// ServerKey is the inner Shadowsocks server pre-shared key (the iPSK), the
 	// panel's to draw on create; base64 of the method's key length.
 	ServerKey string `json:"serverKey,omitempty"`
+	// WildcardSNI lets one cover port stand in for any SNI a client asks for,
+	// relaying that client's own requested name to the real site rather than the
+	// one fixed handshake target. Empty or "off" keeps the single fixed cover.
+	WildcardSNI string `json:"wildcardSni,omitempty"`
 }
 
 // Normalize settles the handshake target and the inner method so an untouched
@@ -377,6 +394,12 @@ func (p *ShadowTLSParams) Normalize() {
 	if p.Method == "" {
 		p.Method = "2022-blake3-aes-128-gcm"
 	}
+	p.WildcardSNI = strings.TrimSpace(p.WildcardSNI)
+	if p.WildcardSNI == "off" {
+		// "off" and unset are the same inbound; store the unset form so the
+		// config generates the same bytes either way.
+		p.WildcardSNI = ""
+	}
 }
 
 // ValidateShape checks everything except the secrets the panel draws on create
@@ -387,6 +410,9 @@ func (p ShadowTLSParams) ValidateShape() error {
 	}
 	if p.Handshake.Port < 0 || p.Handshake.Port > 65535 {
 		return fmt.Errorf("shadowtls: handshake port out of range")
+	}
+	if !slices.Contains(shadowTLSWildcard, p.WildcardSNI) {
+		return fmt.Errorf("shadowtls: unknown wildcard sni mode %q", p.WildcardSNI)
 	}
 	return nil
 }

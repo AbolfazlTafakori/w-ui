@@ -372,6 +372,7 @@ TUICParams
 	udpRelayMode string omitempty
 	zeroRttHandshake bool omitempty
 	heartbeatSeconds int omitempty
+	authTimeoutSeconds int omitempty
 JSONField[github.com/abolfazl/w-ui/internal/database/model.AnyTLSParams]
 	V model.AnyTLSParams
 AnyTLSParams
@@ -384,6 +385,7 @@ ShadowTLSParams
 	coverPassword string omitempty
 	method string omitempty
 	serverKey string omitempty
+	wildcardSni string omitempty
 ShadowTLSHandshake
 	server string omitempty
 	port int omitempty

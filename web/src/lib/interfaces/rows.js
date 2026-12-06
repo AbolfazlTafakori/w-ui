@@ -232,6 +232,7 @@ export function tuicPayload(t) {
   if (t?.udpRelayMode) out.udpRelayMode = t.udpRelayMode
   if (t?.zeroRttHandshake) out.zeroRttHandshake = true
   if (num(t?.heartbeatSeconds) !== undefined) out.heartbeatSeconds = num(t.heartbeatSeconds)
+  if (num(t?.authTimeoutSeconds) !== undefined) out.authTimeoutSeconds = num(t.authTimeoutSeconds)
   return out
 }
 
@@ -252,6 +253,7 @@ export function shadowtlsPayload(s) {
   if ((s?.handshake?.server || '').trim()) out.handshake.server = s.handshake.server.trim()
   if (num(s?.handshake?.port) !== undefined) out.handshake.port = num(s.handshake.port)
   if (s?.method) out.method = s.method
+  if (s?.wildcardSni && s.wildcardSni !== 'off') out.wildcardSni = s.wildcardSni
   return out
 }
 

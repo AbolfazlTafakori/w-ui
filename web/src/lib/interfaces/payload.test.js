@@ -57,9 +57,9 @@ describe('a sing-box inbound, as sent', () => {
   const sb = (protocol, over) => createPayload({
     ...form({ protocol, listenPort: '443' }),
     hysteria2: { tls: { serverName: 'cdn.example.com', certMode: 'self' }, obfs: { type: 'salamander', password: '' }, masquerade: { type: 'proxy', url: 'https://a.example.com' }, upMbps: '50', downMbps: '', ignoreClientBandwidth: false },
-    tuic: { tls: { serverName: '', certMode: 'self' }, congestionControl: 'bbr', udpRelayMode: 'quic', zeroRttHandshake: true, heartbeatSeconds: '10' },
+    tuic: { tls: { serverName: '', certMode: 'self' }, congestionControl: 'bbr', udpRelayMode: 'quic', zeroRttHandshake: true, heartbeatSeconds: '10', authTimeoutSeconds: '' },
     anytls: { tls: { serverName: '', certMode: 'self' }, paddingScheme: 'stop=8\n0=30-30\n' },
-    shadowtls: { handshake: { server: 'www.microsoft.com', port: '443' }, method: '2022-blake3-aes-256-gcm' },
+    shadowtls: { handshake: { server: 'www.microsoft.com', port: '443' }, method: '2022-blake3-aes-256-gcm', wildcardSni: '' },
     dataLimitGb: '5', resetCycle: 'monthly',
     ...over,
   })
@@ -81,8 +81,21 @@ describe('a sing-box inbound, as sent', () => {
     expect(hy).not.toHaveProperty('tuic')
 
     expect(sb('tuic').tuic).toMatchObject({ congestionControl: 'bbr', udpRelayMode: 'quic', zeroRttHandshake: true, heartbeatSeconds: 10 })
+    expect(sb('tuic').tuic).not.toHaveProperty('authTimeoutSeconds') // blank stays for the panel's default
     expect(sb('anytls').anytls).toEqual({ tls: {}, paddingScheme: ['stop=8', '0=30-30'] })
     expect(sb('shadowtls').shadowtls).toEqual({ handshake: { server: 'www.microsoft.com', port: 443 }, method: '2022-blake3-aes-256-gcm' })
+    expect(sb('shadowtls').shadowtls).not.toHaveProperty('wildcardSni') // off is not sent
+  })
+
+  it('carries the TUIC auth timeout and the ShadowTLS wildcard SNI when set', () => {
+    const t = sb('tuic', { tuic: { tls: {}, congestionControl: '', udpRelayMode: '', zeroRttHandshake: false, heartbeatSeconds: '', authTimeoutSeconds: '5' } })
+    expect(t.tuic).toMatchObject({ authTimeoutSeconds: 5 })
+
+    const s = sb('shadowtls', { shadowtls: { handshake: { server: 'www.apple.com', port: '443' }, method: '2022-blake3-aes-128-gcm', wildcardSni: 'authed' } })
+    expect(s.shadowtls).toMatchObject({ wildcardSni: 'authed' })
+    // 'off' is the same inbound as unset, so it is never sent.
+    const off = sb('shadowtls', { shadowtls: { handshake: { server: 'www.apple.com', port: '443' }, method: '2022-blake3-aes-128-gcm', wildcardSni: 'off' } })
+    expect(off.shadowtls).not.toHaveProperty('wildcardSni')
   })
 
   it('omits the salamander password and bandwidth when left for the panel', () => {
