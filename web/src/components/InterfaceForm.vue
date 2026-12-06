@@ -15,6 +15,7 @@ import Toggle from './Toggle.vue'
 import DateField from './DateField.vue'
 import AwgEditor from './AwgEditor.vue'
 import { fronted, proven, wsOf } from '../lib/interfaces/rows.js'
+import { SINGBOX_GROUP, protocolChoice, singboxVariants, groupProtocols, resolveProtocol } from '../lib/interfaces/protocols.js'
 import { freeDefaults } from '../lib/interfaces/defaults.js'
 import { copyText } from '../lib/clipboard.js'
 
@@ -468,7 +469,16 @@ const chosenNode = computed(() => props.nodes.find((n) => n.id === form.value.no
 // by XrayInboundForm, with that panel's own protocols and fields.
 const xrayNode = computed(() => !editing.value && ['xui', 'pasarguard'].includes(chosenNode.value?.kind))
 const isXray = xrayNode
-const protocols = ownProtocols
+// The menu collapses the sing-box variants into one "Sing-box" entry; the
+// variant is chosen beneath it. The stored protocol stays the real variant.
+const protocolMenu = computed(() => groupProtocols(ownProtocols.value))
+const sbVariants = computed(() => singboxVariants(ownProtocols.value))
+const protocolSelected = computed(() => protocolChoice(form.value.protocol))
+const protocolLabel = (p) => (p === SINGBOX_GROUP ? t('protocol.singbox') : t(`protocol.${p}`))
+// A menu pick: the group resolves to a sing-box variant, anything else is itself.
+function chooseMenu(choice) {
+  chooseProtocol(resolveProtocol(choice, form.value.protocol, ownProtocols.value))
+}
 const xin = ref(null)
 
 // The native xray inbound is a dense form, so it is split into tabs the way the
@@ -886,8 +896,8 @@ defineExpose({ showError })
                 </label>
                 <div class="aselect has-ic" :class="{ disabled: editing, invalid: fieldName === 'protocol' }">
                   <span class="in-ic ok"><AntIcon name="SafetyCertificateOutlined" /></span>
-                  <select id="if-proto" :value="form.protocol" data-field="protocol" :disabled="editing" @change="chooseProtocol($event.target.value)">
-                    <option v-for="p in protocols" :key="p" :value="p">{{ t(`protocol.${p}`) }}</option>
+                  <select id="if-proto" :value="protocolSelected" data-field="protocol" :disabled="editing" @change="chooseMenu($event.target.value)">
+                    <option v-for="p in protocolMenu" :key="p" :value="p">{{ protocolLabel(p) }}</option>
                   </select>
                 </div>
                 <p v-if="fieldName === 'protocol'" class="field-error" role="alert">{{ fieldError }}</p>
@@ -1453,8 +1463,8 @@ defineExpose({ showError })
                     <label class="aform-label required" for="if-xray-proto">{{ t('client.protocol') }}</label>
                     <div class="aselect has-ic" :class="{ disabled: editing, invalid: fieldName === 'protocol' }">
                       <span class="in-ic ok"><AntIcon name="SafetyCertificateOutlined" /></span>
-                      <select id="if-xray-proto" :value="form.protocol" data-field="protocol" :disabled="editing" @change="chooseProtocol($event.target.value)">
-                        <option v-for="p in protocols" :key="p" :value="p">{{ t(`protocol.${p}`) }}</option>
+                      <select id="if-xray-proto" :value="protocolSelected" data-field="protocol" :disabled="editing" @change="chooseMenu($event.target.value)">
+                        <option v-for="p in protocolMenu" :key="p" :value="p">{{ protocolLabel(p) }}</option>
                       </select>
                     </div>
                     <p v-if="fieldName === 'protocol'" class="field-error" role="alert">{{ fieldError }}</p>
@@ -2175,7 +2185,25 @@ defineExpose({ showError })
                and the same allowance and lifetime the native xray inbound
                carries. No overlay subnet -- the port is the only address. -->
           <section v-if="isSingbox" class="l2tp-box" aria-labelledby="if-sb">
-            <div id="if-sb" class="l2tp-head"><AntIcon name="DeploymentUnitOutlined" />{{ t(`protocol.${form.protocol}`) }}</div>
+            <div id="if-sb" class="l2tp-head"><AntIcon name="DeploymentUnitOutlined" />{{ t('protocol.singbox') }}</div>
+
+            <!-- The sing-box family's variant: one engine, four inbounds. The
+                 stored protocol is the variant, so switching rebuilds the form
+                 for it. Locked once created, like the protocol itself. -->
+            <div class="arow16">
+              <div class="acol12">
+                <div class="aform-item">
+                  <label class="aform-label required" for="if-sb-variant">{{ t('interface.singboxVariant') }} <HelpTip :text="t('interface.singboxVariantHint')" /></label>
+                  <div class="aselect has-ic" :class="{ disabled: editing }">
+                    <span class="in-ic ok"><AntIcon name="DeploymentUnitOutlined" /></span>
+                    <select id="if-sb-variant" :value="form.protocol" :disabled="editing" @change="chooseProtocol($event.target.value)">
+                      <option v-for="p in sbVariants" :key="p" :value="p">{{ t(`protocol.${p}`) }}</option>
+                    </select>
+                  </div>
+                  <p class="field-hint">{{ t('interface.singboxVariantSub') }}</p>
+                </div>
+              </div>
+            </div>
 
             <div class="arow16">
               <div class="acol8">
