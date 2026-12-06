@@ -373,6 +373,12 @@ type Interface struct {
 	// stored row when empty, like the other sing-box protocols.
 	ShadowTLS JSONField[ShadowTLSParams] `gorm:"type:text;column:shadowtls" json:"shadowtls,omitzero"`
 
+	// MASQUE is a MASQUE (CONNECT-IP over HTTP/3) inbound this panel serves
+	// through its own MASQUE engine, separate from sing-box. Overlay-addressed
+	// like WireGuard yet metered in userspace. Left out of the stored row when
+	// empty, like the other self-metered protocols.
+	MASQUE JSONField[MASQUEParams] `gorm:"type:text;column:masque" json:"masque,omitzero"`
+
 	// DataLimitBytes is the inbound's own transfer allowance, enforced across
 	// every customer on the tunnel the way a node's allowance is enforced across
 	// the whole server: once UsedBytes reaches it the tunnel is taken down and

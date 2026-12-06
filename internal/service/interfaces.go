@@ -96,6 +96,10 @@ type CreateInterfaceInput struct {
 	// sing-box engine, for a ProtocolShadowTLS tunnel.
 	ShadowTLS *model.ShadowTLSParams `json:"shadowtls,omitempty"`
 
+	// MASQUE is a MASQUE inbound this panel serves through its own MASQUE
+	// engine, for a ProtocolMASQUE tunnel.
+	MASQUE *model.MASQUEParams `json:"masque,omitempty"`
+
 	Name         string              `json:"name"`
 	Protocol     model.Protocol      `json:"protocol"`
 	ListenPort   int                 `json:"listenPort"`
@@ -376,6 +380,16 @@ func (s *Interfaces) Create(ctx context.Context, in CreateInterfaceInput) (*mode
 			return nil, err
 		}
 		iface.ShadowTLS = model.JSON(p)
+	} else if in.Protocol == model.ProtocolMASQUE {
+		// The inbound was shaped and checked in validate; here the panel draws
+		// the self-signed certificate for the HTTP/3 face. A device's Basic-auth
+		// credentials are per-account: its MasqueName and its account's Secret,
+		// drawn when the device is made.
+		p := *in.MASQUE
+		if err := drawMasqueCert(&p.TLS, iface.EndpointHost); err != nil {
+			return nil, err
+		}
+		iface.MASQUE = model.JSON(p)
 	} else {
 		// Every interface gets its own certificate authority, generated here
 		// rather than by easy-rsa so that the interface row is the only place
@@ -638,6 +652,24 @@ func checkProtocolSettings(in *CreateInterfaceInput) (shared bool, err error) {
 		}
 	} else if in.ShadowTLS != nil {
 		return false, invalidField("shadowtls", "ShadowTLS settings apply to a ShadowTLS tunnel only")
+	}
+
+	if in.Protocol == model.ProtocolMASQUE {
+		// MASQUE rides HTTP/3 over QUIC on UDP; 443 by default, where it looks
+		// like ordinary HTTP/3 web traffic.
+		if in.ListenPort == 0 {
+			in.ListenPort = 443
+		}
+		if in.MASQUE == nil {
+			in.MASQUE = &model.MASQUEParams{}
+		}
+		in.MASQUE.Normalize()
+		// The shape only: the certificate is the panel's to draw in Create.
+		if err := in.MASQUE.ValidateShape(); err != nil {
+			return false, invalidField("masque", "%s", err)
+		}
+	} else if in.MASQUE != nil {
+		return false, invalidField("masque", "MASQUE settings apply to a MASQUE tunnel only")
 	}
 	return shared, nil
 }
@@ -1095,6 +1127,10 @@ type UpdateInterfaceInput struct {
 	// keep connecting.
 	ShadowTLS *model.ShadowTLSParams `json:"shadowtls"`
 
+	// MASQUE replaces a MASQUE inbound's settings, carrying over the minted
+	// certificate the same way, so its customers keep connecting.
+	MASQUE *model.MASQUEParams `json:"masque"`
+
 	// The inbound's allowance and lifetime, each a pointer so only what is sent
 	// changes. ExpiresAtMs is a Unix millisecond stamp: nil leaves the expiry,
 	// 0 clears it, a positive value sets it.
@@ -1166,6 +1202,9 @@ func (s *Interfaces) Update(ctx context.Context, id uint, in UpdateInterfaceInpu
 		return nil, err
 	}
 	if err := s.updateShadowTLS(iface, in, fields); err != nil {
+		return nil, err
+	}
+	if err := s.updateMASQUE(iface, in, fields); err != nil {
 		return nil, err
 	}
 	if err := s.updateAllowance(in, fields); err != nil {
@@ -1262,6 +1301,27 @@ func drawSingboxCert(t *model.SingboxTLS, endpointHost string) error {
 			return err
 		}
 		t.CertMode = model.SingboxCertSelf
+		t.Cert, t.Key = cert, key
+	}
+	return nil
+}
+
+// drawMasqueCert draws a self-signed certificate for a MASQUE inbound's HTTP/3
+// face when the operator supplied none and the self mode is in force. A
+// certificate already there -- an edit that carried it over, or operator-
+// supplied file/inline material -- is kept. The MASQUE engine owns its own TLS
+// type, so this is its own helper, not the sing-box one.
+func drawMasqueCert(t *model.MasqueTLS, endpointHost string) error {
+	if t.NeedsDrawnCert() {
+		sni := strings.TrimSpace(t.ServerName)
+		if sni == "" {
+			sni = strings.TrimSpace(endpointHost)
+		}
+		cert, key, err := sbcert.SelfSigned(sni)
+		if err != nil {
+			return err
+		}
+		t.CertMode = model.MasqueCertSelf
 		t.Cert, t.Key = cert, key
 	}
 	return nil
@@ -1492,6 +1552,35 @@ func (s *Interfaces) updateShadowTLS(iface *model.Interface, in UpdateInterfaceI
 		return err
 	}
 	fields["shadowtls"] = model.JSON(p)
+	return nil
+}
+
+// updateMASQUE replaces a MASQUE inbound's settings, carrying over the
+// certificate the panel minted so its customers keep connecting. It is for a
+// MASQUE inbound only; the field is refused on any other tunnel. A device's
+// Basic-auth credentials are untouched: they are per-account.
+func (s *Interfaces) updateMASQUE(iface *model.Interface, in UpdateInterfaceInput, fields map[string]any) error {
+	if in.MASQUE == nil {
+		return nil
+	}
+	if iface.Protocol != model.ProtocolMASQUE {
+		return invalidField("masque", "only a MASQUE inbound carries MASQUE settings")
+	}
+	p := *in.MASQUE
+	p.Normalize()
+	// Carry the panel-minted certificate from the inbound as it stands.
+	old := iface.MASQUE.V
+	if p.TLS.Cert == "" && p.TLS.Key == "" {
+		p.TLS.Cert, p.TLS.Key = old.TLS.Cert, old.TLS.Key
+	}
+	if err := p.ValidateShape(); err != nil {
+		return invalidField("masque", "%s", err)
+	}
+	// Draw a certificate still missing (a first one, or a switched cert mode).
+	if err := drawMasqueCert(&p.TLS, iface.EndpointHost); err != nil {
+		return err
+	}
+	fields["masque"] = model.JSON(p)
 	return nil
 }
 

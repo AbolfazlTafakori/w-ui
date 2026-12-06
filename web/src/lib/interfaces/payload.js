@@ -3,7 +3,7 @@
 // settings while it is plain UDP, the protocols not chosen), and the server
 // refuses a field it does not know, so a request is built from the fields the
 // server takes, named one by one, never from the form with a few taken out.
-import { anytlsPayload, hysteria2Payload, isSingboxProtocol, ocPayload, proven, shadowtlsPayload, tuicPayload, wsOf, wsPayload, xrayPayload } from './rows.js'
+import { anytlsPayload, hysteria2Payload, isSingboxProtocol, masquePayload, ocPayload, proven, shadowtlsPayload, tuicPayload, wsOf, wsPayload, xrayPayload } from './rows.js'
 
 // A WireGuard tunnel's transport as the form asks for it: plain UDP, or a
 // stealth one and its port, and anchor's, drift's, relay's or bare's name, path and
@@ -161,6 +161,10 @@ export function createPayload(input) {
     ...(p === 'tuic' ? { tuic: tuicPayload(input.tuic), ...quotaPayload(input) } : {}),
     ...(p === 'anytls' ? { anytls: anytlsPayload(input.anytls), ...quotaPayload(input) } : {}),
     ...(p === 'shadowtls' ? { shadowtls: shadowtlsPayload(input.shadowtls), ...quotaPayload(input) } : {}),
+    // MASQUE is served by its own engine, overlay-addressed like WireGuard (so
+    // it keeps the subnet above) yet self-metered, so it carries the same
+    // allowance and lifetime the other self-metered inbounds do.
+    ...(p === 'masque' ? { masque: masquePayload(input.masque), ...quotaPayload(input) } : {}),
     ...(p === 'wireguard' && wgTransportOf(input).transport !== 'udp' ? wgTransportOf(input) : {}),
     // The profile the form shows, as drawn for this server and perhaps
     // changed: what is created is what the operator saw.

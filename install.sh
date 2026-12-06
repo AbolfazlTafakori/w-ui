@@ -335,6 +335,7 @@ do_uninstall() {
   # it, and is what takes an L2TP tunnel down.
   remove_l2tp_agent
   remove_singbox_agent
+  remove_masque_agent
   # What the firewall helper opened is closed, while the binary that knows
   # which rules are its own is still here; the operator's rules stay.
   if have_systemd && [[ -f /etc/systemd/system/wui-firewall.service ]]; then
@@ -1385,6 +1386,57 @@ remove_singbox_agent() {
   systemctl disable --now wui-singbox.path >/dev/null 2>&1 || true
   systemctl stop wui-singbox.service >/dev/null 2>&1 || true
   rm -f /etc/systemd/system/wui-singbox.path /etc/systemd/system/wui-singbox.service
+  systemctl daemon-reload >/dev/null 2>&1 || true
+}
+
+# write_masque_agent installs the systemd units that run the MASQUE engine: the
+# agent that serves the CONNECT-IP (MASQUE over HTTP/3) tunnels the panel
+# describes. Unlike the sing-box engine, the MASQUE server runs inside the agent
+# itself, so stopping the agent ends its sessions and devices reconnect when it
+# comes back. It is started by a path unit the moment the panel writes the
+# engine's state file, so nothing runs on a server with no MASQUE inbound.
+write_masque_agent() {
+  have_systemd || return 0
+  cat >/etc/systemd/system/wui-masque.service <<HELPER
+[Unit]
+Description=W-UI — MASQUE agent: runs the CONNECT-IP tunnels the panel describes
+After=network-online.target
+Wants=network-online.target
+# Started by wui-masque.path while the panel describes an inbound. An agent that
+# fails is tried again for as long as it fails.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=$BIN_PATH masque-agent $DATA_DIR
+Restart=on-failure
+RestartSec=5
+HELPER
+  cat >/etc/systemd/system/wui-masque.path <<HELPER
+[Unit]
+Description=W-UI — start the MASQUE agent while the panel describes a MASQUE inbound
+
+[Path]
+PathExists=$DATA_DIR/masque/state.json
+Unit=wui-masque.service
+
+[Install]
+WantedBy=multi-user.target
+HELPER
+  systemctl daemon-reload
+  systemctl enable --now wui-masque.path >/dev/null 2>&1 || { warn "could not enable wui-masque.path; MASQUE inbounds will not start"; return 0; }
+  # An agent already running is on the binary just replaced: restarted onto the
+  # new one. Its sessions drop for the moment and devices reconnect.
+  systemctl try-restart wui-masque.service >/dev/null 2>&1 || true
+  ok "wui-masque.path (MASQUE/CONNECT-IP; idle until an inbound uses it)"
+}
+
+# remove_masque_agent tears down the MASQUE engine's units.
+remove_masque_agent() {
+  have_systemd || return 0
+  systemctl disable --now wui-masque.path >/dev/null 2>&1 || true
+  systemctl stop wui-masque.service >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/wui-masque.path /etc/systemd/system/wui-masque.service
   systemctl daemon-reload >/dev/null 2>&1 || true
 }
 
@@ -3499,6 +3551,7 @@ if binary_before_3; then
 else
   write_l2tp_agent
   write_singbox_agent
+  write_masque_agent
 fi
 apply_admin
 apply_sub_settings

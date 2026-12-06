@@ -9,7 +9,7 @@ import { store, t, notify } from '../lib/store.js'
 import { cmpText, generalItems, nextSort, ocPayload, sortRows, totals as totalsOf } from '../lib/interfaces/rows.js'
 import { useInterfaceActions } from '../lib/interfaces/actions.js'
 import { createPayload, quotaUpdate, wgAdvancedChanged, wgAdvancedForSend, wgTransportChanged, wgTransportOf } from '../lib/interfaces/payload.js'
-import { anytlsPayload, hysteria2Payload, isSingboxProtocol, shadowtlsPayload, tuicPayload, xrayPayload } from '../lib/interfaces/rows.js'
+import { anytlsPayload, hysteria2Payload, isSingboxProtocol, masquePayload, shadowtlsPayload, tuicPayload, xrayPayload } from '../lib/interfaces/rows.js'
 import ErrorState from '../components/ErrorState.vue'
 import InterfaceForm from '../components/InterfaceForm.vue'
 import InterfaceDetail from '../components/InterfaceDetail.vue'
@@ -223,10 +223,13 @@ async function submitForm(input) {
         ...(input.protocol === 'tuic' ? { tuic: tuicPayload(input.tuic) } : {}),
         ...(input.protocol === 'anytls' ? { anytls: anytlsPayload(input.anytls) } : {}),
         ...(input.protocol === 'shadowtls' ? { shadowtls: shadowtlsPayload(input.shadowtls) } : {}),
+        // The MASQUE inbound's params; the server carries the drawn certificate
+        // over, so customers keep connecting.
+        ...(input.protocol === 'masque' ? { masque: masquePayload(input.masque) } : {}),
         // The inbound's allowance and lifetime, each only when the operator
         // moved it, so an untouched tunnel's counter and expiry stay put. The
-        // native xray inbound and the sing-box inbounds all meter this way.
-        ...(input.protocol === 'xray-native' || isSingboxProtocol(input.protocol) ? quotaUpdate(input, formFor.value.iface) : {}),
+        // native xray inbound, the sing-box inbounds and MASQUE all meter this way.
+        ...(input.protocol === 'xray-native' || isSingboxProtocol(input.protocol) || input.protocol === 'masque' ? quotaUpdate(input, formFor.value.iface) : {}),
       })
       notify(t('interface.updated'), 'success')
     } else {

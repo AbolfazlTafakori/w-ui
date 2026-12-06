@@ -245,6 +245,15 @@ export function shadowtlsPayload(s) {
   return out
 }
 
+// A MASQUE inbound as the form sends it (model.MASQUEParams). MASQUE is served
+// by the panel's own MASQUE engine, separate from sing-box, but its TLS face has
+// the same shape, so the sing-box TLS builder renders it. The certificate is the
+// panel's to draw in the self mode; only the server name and cert mode -- and,
+// in the file or inline modes, the operator's own material -- travel.
+export function masquePayload(m) {
+  return { tls: singboxTlsPayload(m?.tls) }
+}
+
 // A comma/space/newline separated list, trimmed and emptied of blanks.
 const list = (s) => (s || '').split(/[,\s]+/).map((v) => v.trim()).filter(Boolean)
 // "Key: Value" lines to a header map; the first colon splits each line.

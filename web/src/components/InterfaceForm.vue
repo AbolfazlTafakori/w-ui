@@ -60,6 +60,9 @@ const defaults = {
   tuic: { name: 'tuic0', listenPort: 443, subnet: '10.92.0.0/16', mtu: 1420 },
   anytls: { name: 'anytls0', listenPort: 443, subnet: '10.93.0.0/16', mtu: 1420 },
   shadowtls: { name: 'stls0', listenPort: 443, subnet: '10.94.0.0/16', mtu: 1420 },
+  // MASQUE is overlay-addressed like WireGuard: it carries a real subnet the
+  // operator sets, and each device is handed an address from it.
+  masque: { name: 'masque0', listenPort: 443, subnet: '10.95.0.0/16', mtu: 1280 },
 }
 
 // A native xray inbound as the form holds it: the panel draws the Reality keys,
@@ -328,6 +331,10 @@ const shadowtlsForm = (x) => ({
   method: x?.method || '2022-blake3-aes-128-gcm',
 })
 const freshShadowtls = () => ({ handshake: { server: '', port: '' }, method: '2022-blake3-aes-128-gcm' })
+// MASQUE carries only a server TLS face; the same TLS sub-form the sing-box
+// protocols use renders it.
+const masqueForm = (m) => ({ tls: sbTlsForm(m?.tls) })
+const freshMasque = () => ({ tls: freshSbTls() })
 
 // The four ways into an IKEv2 tunnel, each a type in a device's own VPN
 // settings.
@@ -378,6 +385,8 @@ const form = ref(
         tuic: tuicForm(props.iface.protocol === 'tuic' ? props.iface.tuic : null),
         anytls: anytlsForm(props.iface.protocol === 'anytls' ? props.iface.anytls : null),
         shadowtls: shadowtlsForm(props.iface.protocol === 'shadowtls' ? props.iface.shadowtls : null),
+        // The MASQUE inbound as the form holds it; fresh for any other protocol.
+        masque: masqueForm(props.iface.protocol === 'masque' ? props.iface.masque : null),
         // A copy to edit; what is sent is compared with the tunnel's own.
         awg: { ...(props.iface.awg || {}) },
         awgLevel: usesAwg2(props.iface.awg) ? 'modern' : 'classic',
@@ -428,6 +437,7 @@ const form = ref(
         tuic: freshTuic(),
         anytls: freshAnytls(),
         shadowtls: freshShadowtls(),
+        masque: freshMasque(),
         // Drawn by the panel for this server the moment AmneziaWG is chosen.
         awg: null,
         awgLevel: 'modern',
@@ -448,7 +458,7 @@ const busy = ref(false)
 
 // The protocols in the order they are usually chosen, whatever order the
 // server lists them in; one it adds later goes at the end.
-const ORDER = ['wireguard', 'openvpn', 'xray-native', 'hysteria2', 'tuic', 'anytls', 'shadowtls', 'openconnect', 'ikev2', 'l2tp', 'pptp']
+const ORDER = ['wireguard', 'openvpn', 'xray-native', 'hysteria2', 'tuic', 'anytls', 'shadowtls', 'masque', 'openconnect', 'ikev2', 'l2tp', 'pptp']
 const rank = (p) => (ORDER.includes(p) ? ORDER.indexOf(p) : ORDER.length)
 const ownProtocols = computed(() => [...(store.meta?.protocols || ['wireguard'])].sort((a, b) => rank(a) - rank(b)))
 // A 3x-ui or Pasarguard node serves what its xray does, not what this panel
@@ -513,6 +523,10 @@ const isTuic = computed(() => form.value.protocol === 'tuic')
 const isAnytls = computed(() => form.value.protocol === 'anytls')
 const isShadowtls = computed(() => form.value.protocol === 'shadowtls')
 const isSingbox = computed(() => isHysteria2.value || isTuic.value || isAnytls.value || isShadowtls.value)
+// MASQUE is served by its own engine: overlay-addressed like WireGuard (so it
+// keeps the network section) yet self-metered (so it carries the allowance
+// block), with its own small TLS sub-form.
+const isMasque = computed(() => form.value.protocol === 'masque')
 // The subscription share address is a custom host, so its field joins the row.
 const shareIsCustom = computed(() => form.value.xray?.shareAddrStrategy === 'custom')
 // The uTLS fingerprints a device may present, so a TLS or Reality handshake
@@ -611,7 +625,7 @@ const shapeChosen = computed(() => stealthChosen.value && form.value.transport =
 const fakeChosen = computed(() => stealthChosen.value && form.value.transport === 'mirror')
 // The advanced card gathers routing and MTU, and a WireGuard or OpenVPN
 // tunnel's mode and transport. Xray has none of these; everything else does.
-const showsAdvanced = computed(() => !isXray.value && !isXrayNative.value && !isSingbox.value)
+const showsAdvanced = computed(() => !isXray.value && !isXrayNative.value && !isSingbox.value && !isMasque.value)
 // The line under the protocol select, a word on what it is.
 const protoHint = computed(() => t(isWireGuard.value ? 'interface.protoHintWg' : 'interface.protoHintGeneric'))
 // Whose certificate a saved anchor tunnel serves, when it is still the one
@@ -761,6 +775,7 @@ function chooseProtocol(p) {
   form.value.tuic = freshTuic()
   form.value.anytls = freshAnytls()
   form.value.shadowtls = freshShadowtls()
+  form.value.masque = freshMasque()
 }
 
 const fieldError = ref('')
@@ -2401,6 +2416,67 @@ defineExpose({ showError })
                 <div class="aform-item" data-field="expiresAtMs">
                   <label class="aform-label" for="if-sb-expires">{{ t('interface.xrayExpires') }} <HelpTip :text="t('interface.xrayExpiresHint')" /></label>
                   <DateField id="if-sb-expires" v-model="form.expiresAt" :min="todayLocal()" :placeholder="t('interface.xrayExpiresNone')" @update:model-value="clearError('expiresAtMs')" />
+                  <p class="field-hint">{{ t('interface.xrayExpiresSub') }}</p>
+                </div>
+              </div>
+            </div>
+            <div class="aform-item">
+              <div class="opt-card" :class="{ on: form.preserveClientTraffic }">
+                <div class="opt-text">
+                  <div class="opt-title">{{ t('interface.xrayPreserveTraffic') }}</div>
+                  <div class="opt-desc">{{ t('interface.xrayPreserveTrafficDesc') }}</div>
+                </div>
+                <Toggle v-model="form.preserveClientTraffic" :label="t('interface.xrayPreserveTraffic')" />
+              </div>
+            </div>
+          </section>
+
+          <!-- MASQUE: served by the panel's own engine, separate from sing-box.
+               It is overlay-addressed (its subnet, DNS and NAT are set in the
+               network section above) yet self-metered, so it carries the same
+               allowance and lifetime the other self-metered inbounds do. Here:
+               the server's TLS face and the allowance. A device signs in with
+               HTTP Basic credentials the panel draws per device. -->
+          <section v-if="isMasque" class="l2tp-box" aria-labelledby="if-masq">
+            <div id="if-masq" class="l2tp-head"><AntIcon name="DeploymentUnitOutlined" />{{ t('protocol.masque') }}</div>
+
+            <p class="field-hint masq-intro">{{ t('interface.masqueSub') }}</p>
+            <SingboxTlsFields v-model="form.masque.tls" id-prefix="if-masq-tls" />
+
+            <!-- Allowance & lifetime, the same the other self-metered inbounds
+                 carry: MASQUE meters through the same path. -->
+            <div class="section-head"><span>{{ t('interface.xrayLimitsSection') }}</span><span class="section-rule"></span></div>
+            <div class="arow16">
+              <div class="acol8">
+                <div class="aform-item">
+                  <label class="aform-label" for="if-masq-limit">{{ t('interface.xrayDataLimit') }} (GB) <HelpTip :text="t('interface.xrayDataLimitHint')" /></label>
+                  <label class="ainput block has-ic">
+                    <span class="in-ic"><AntIcon name="DashboardOutlined" /></span>
+                    <input id="if-masq-limit" v-model="form.dataLimitGb" data-field="dataLimitBytes" type="number" min="0" step="0.1" class="ltr" :placeholder="t('interface.xrayDataLimitNone')" @input="clearError('dataLimitBytes')" />
+                  </label>
+                  <p class="field-hint">{{ t('interface.xrayDataLimitSub') }}</p>
+                </div>
+              </div>
+              <div class="acol8">
+                <div class="aform-item">
+                  <label class="aform-label" for="if-masq-reset">{{ t('interface.xrayResetCycle') }} <HelpTip :text="t('interface.xrayResetCycleHint')" /></label>
+                  <div class="aselect has-ic">
+                    <span class="in-ic"><AntIcon name="SyncOutlined" /></span>
+                    <select id="if-masq-reset" v-model="form.resetCycle" data-field="resetCycle" @change="clearError('resetCycle')">
+                      <option value="none">{{ t('interface.xrayResetNone') }}</option>
+                      <option value="hourly">{{ t('interface.xrayResetHourly') }}</option>
+                      <option value="daily">{{ t('interface.xrayResetDaily') }}</option>
+                      <option value="weekly">{{ t('interface.xrayResetWeekly') }}</option>
+                      <option value="monthly">{{ t('interface.xrayResetMonthly') }}</option>
+                    </select>
+                  </div>
+                  <p class="field-hint">{{ t('interface.xrayResetCycleSub') }}</p>
+                </div>
+              </div>
+              <div class="acol8">
+                <div class="aform-item" data-field="expiresAtMs">
+                  <label class="aform-label" for="if-masq-expires">{{ t('interface.xrayExpires') }} <HelpTip :text="t('interface.xrayExpiresHint')" /></label>
+                  <DateField id="if-masq-expires" v-model="form.expiresAt" :min="todayLocal()" :placeholder="t('interface.xrayExpiresNone')" @update:model-value="clearError('expiresAtMs')" />
                   <p class="field-hint">{{ t('interface.xrayExpiresSub') }}</p>
                 </div>
               </div>

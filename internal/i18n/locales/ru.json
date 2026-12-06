@@ -1865,6 +1865,7 @@
   "protocol.ikev2": "IKEv2",
   "protocol.l2tp": "L2TP/IPsec",
   "protocol.masque": "MASQUE",
+  "interface.masqueSub": "MASQUE туннелирует IP внутри HTTP/3, поэтому его трафик выглядит как обычный веб-трафик QUIC. Панель создаёт сертификат сервера; каждое устройство входит со своими учётными данными.",
   "protocol.mixed": "Смешанный (SOCKS/HTTP)",
   "protocol.mtproto": "MTProto (Telegram)",
   "protocol.openconnect": "OpenConnect",

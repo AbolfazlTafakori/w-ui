@@ -6,7 +6,7 @@ import { exportable } from './rows.js'
 // other, so a form field of the UI's own must never reach it.
 const SERVER = new Set(['xray', 'name', 'protocol', 'listenPort', 'subnet', 'endpointHost', 'mtu', 'dns', 'natInterface', 'mode',
   'nodeId', 'transport', 'enabled', 'psk', 'l2tpPlain', 'ikev2Modes', 'openconnect', 'awg', 'awgLevel', 'wgAdvanced',
-  'transportPort', 'transportWs', 'xrayNative', 'hysteria2', 'tuic', 'anytls', 'shadowtls',
+  'transportPort', 'transportWs', 'xrayNative', 'hysteria2', 'tuic', 'anytls', 'shadowtls', 'masque',
   'dataLimitBytes', 'resetCycle', 'expiresAtMs', 'preserveClientTraffic'])
 
 // The form as InterfaceForm.vue opens it for a new tunnel, every field set.
@@ -91,6 +91,30 @@ describe('a sing-box inbound, as sent', () => {
     expect(hy.hysteria2).not.toHaveProperty('masquerade')
     expect(hy.hysteria2).toMatchObject({ ignoreClientBandwidth: true })
     expect(hy.hysteria2).not.toHaveProperty('upMbps')
+  })
+})
+
+describe('a MASQUE inbound, as sent', () => {
+  // MASQUE is overlay-addressed like WireGuard yet self-metered, so it carries
+  // both the overlay the operator set and the allowance.
+  const mq = (over) => createPayload({
+    ...form({ protocol: 'masque', listenPort: '443', subnet: '10.95.0.0/16', mtu: '1280', dns: '1.1.1.1', natInterface: 'eth0' }),
+    masque: { tls: { serverName: 'vpn.example.com', certMode: 'self' } },
+    dataLimitGb: '5', resetCycle: 'monthly',
+    ...over,
+  })
+
+  it('keeps the overlay subnet and sends only fields the server knows', () => {
+    const out = mq()
+    expect(out).toMatchObject({ subnet: '10.95.0.0/16', mtu: 1280, dns: '1.1.1.1', natInterface: 'eth0' })
+    expect(Object.keys(out).filter((k) => !SERVER.has(k))).toEqual([])
+  })
+
+  it('puts the TLS on its own field with the allowance, drawing the certificate', () => {
+    const out = mq()
+    expect(out.masque).toEqual({ tls: { serverName: 'vpn.example.com' } }) // self mode is the default, so certMode is not sent
+    expect(out).toMatchObject({ dataLimitBytes: 5 * 1073741824, resetCycle: 'monthly' })
+    expect(out).not.toHaveProperty('hysteria2')
   })
 })
 

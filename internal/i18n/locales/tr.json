@@ -1865,6 +1865,7 @@
   "protocol.ikev2": "IKEv2",
   "protocol.l2tp": "L2TP/IPsec",
   "protocol.masque": "MASQUE",
+  "interface.masqueSub": "MASQUE, IP'yi HTTP/3 içinde tüneller; böylece trafiği sıradan QUIC web trafiği gibi görünür. Panel sunucu sertifikasını üretir; her cihaz kendi kimlik bilgileriyle oturum açar.",
   "protocol.mixed": "Karma (SOCKS/HTTP)",
   "protocol.mtproto": "MTProto (Telegram)",
   "protocol.openconnect": "OpenConnect",

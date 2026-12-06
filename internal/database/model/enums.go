@@ -56,10 +56,6 @@ const (
 	// congestion control. A device is a UUID and password pair.
 	ProtocolTUIC Protocol = "tuic"
 
-	// ProtocolMASQUE is MASQUE: proxying over HTTP/3 (CONNECT-UDP), which rides
-	// inside ordinary QUIC web traffic. A device signs in by its own secret.
-	ProtocolMASQUE Protocol = "masque"
-
 	// ProtocolAnyTLS is AnyTLS: a proxy whose framing is shaped to sit flush
 	// inside a real TLS stream, with optional padding. A device is a password.
 	ProtocolAnyTLS Protocol = "anytls"
@@ -69,16 +65,30 @@ const (
 	// beneath it, which is the proxy that actually moves and meters traffic. A
 	// device holds the ShadowTLS password and the inner Shadowsocks key.
 	ProtocolShadowTLS Protocol = "shadowtls"
+
+	// ProtocolMASQUE is MASQUE: an IP tunnel (CONNECT-IP) carried over HTTP/3,
+	// so its traffic rides inside ordinary QUIC web traffic. It is served by the
+	// panel's own MASQUE engine -- a separate engine, because sing-box has no
+	// MASQUE inbound -- which gives each device an address on an overlay subnet
+	// the way WireGuard does, yet meters each device in userspace, since QUIC
+	// terminates in the engine and the kernel cannot count it. A device signs in
+	// with HTTP Basic credentials held on its account's Secret.
+	ProtocolMASQUE Protocol = "masque"
 )
 
 // singbox is the set of protocols the panel's own sing-box engine serves.
 func (p Protocol) singbox() bool {
 	switch p {
-	case ProtocolHysteria2, ProtocolTUIC, ProtocolMASQUE, ProtocolAnyTLS, ProtocolShadowTLS:
+	case ProtocolHysteria2, ProtocolTUIC, ProtocolAnyTLS, ProtocolShadowTLS:
 		return true
 	}
 	return false
 }
+
+// ByMasque reports whether a protocol is carried by the panel's own MASQUE
+// engine: the driver describes it in the MASQUE state file and the MASQUE agent
+// serves it. It is overlay-addressed like WireGuard but metered in userspace.
+func (p Protocol) ByMasque() bool { return p == ProtocolMASQUE }
 
 // BySingbox reports whether a protocol is carried by the panel's sing-box
 // engine: the driver describes it in the sing-box state file and the sing-box
@@ -91,8 +101,10 @@ func (p Protocol) Valid() bool {
 	case ProtocolWireGuard, ProtocolOpenVPN, ProtocolL2TP, ProtocolPPTP, ProtocolIKEv2, ProtocolOpenConnect, ProtocolXrayNative:
 		return true
 	case ProtocolHysteria2, ProtocolTUIC, ProtocolAnyTLS, ProtocolShadowTLS:
-		// Served by the sing-box engine. MASQUE is not here: sing-box has no
-		// MASQUE inbound, so it is carried by a separate engine, not this one.
+		// Served by the sing-box engine.
+		return true
+	case ProtocolMASQUE:
+		// Served by the panel's own MASQUE engine, separate from sing-box.
 		return true
 	}
 	return false
@@ -114,7 +126,9 @@ func (p Protocol) IsPPP() bool { return p == ProtocolL2TP || p == ProtocolPPTP }
 // tunnel subnet, so package enforce -- which keys a counter on that address --
 // cannot meter it; the driver reports the bytes instead (backend.SelfMetered).
 // This is the model-level truth the driver's capability mirrors.
-func (p Protocol) SelfMetered() bool { return p == ProtocolXrayNative || p.singbox() }
+func (p Protocol) SelfMetered() bool {
+	return p == ProtocolXrayNative || p.singbox() || p.ByMasque()
+}
 
 // ByAgent reports whether a protocol's tunnel is carried by the root agent
 // rather than by the panel itself: L2TP and PPTP (pppd), IKEv2 (strongSwan)

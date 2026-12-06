@@ -1865,6 +1865,7 @@
   "protocol.ikev2": "IKEv2",
   "protocol.l2tp": "L2TP/IPsec",
   "protocol.masque": "MASQUE",
+  "interface.masqueSub": "MASQUE tunnels IP inside HTTP/3, so its traffic looks like ordinary QUIC web traffic. The panel draws the server certificate; each device signs in with credentials of its own.",
   "protocol.mixed": "Mixed (SOCKS/HTTP)",
   "protocol.mtproto": "MTProto (Telegram)",
   "protocol.openconnect": "OpenConnect",

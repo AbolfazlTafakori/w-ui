@@ -1865,6 +1865,7 @@
   "protocol.ikev2": "IKEv2",
   "protocol.l2tp": "L2TP/IPsec",
   "protocol.masque": "MASQUE",
+  "interface.masqueSub": "مسک ترافیک IP را داخل HTTP/3 تونل می‌کند تا شبیه ترافیک عادی وب روی QUIC دیده شود. پنل گواهی سرور را می‌سازد؛ هر دستگاه با اطلاعات ورود مخصوص خودش وصل می‌شود.",
   "protocol.mixed": "Mixed (SOCKS/HTTP)",
   "protocol.mtproto": "MTProto (تلگرام)",
   "protocol.openconnect": "OpenConnect",

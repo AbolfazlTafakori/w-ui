@@ -1865,6 +1865,7 @@
   "protocol.ikev2": "IKEv2",
   "protocol.l2tp": "L2TP/IPsec",
   "protocol.masque": "MASQUE",
+  "interface.masqueSub": "MASQUE 将 IP 封装在 HTTP/3 中传输，因此其流量看起来与普通的 QUIC 网页流量一样。面板负责生成服务器证书；每台设备使用各自的凭据登录。",
   "protocol.mixed": "Mixed (SOCKS/HTTP)",
   "protocol.mtproto": "MTProto (Telegram)",
   "protocol.openconnect": "OpenConnect",

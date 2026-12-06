@@ -67,6 +67,8 @@ func dispatch(args []string) (handled bool, err error) {
 		return true, xrayAgentCommand(args[1:])
 	case "singbox-agent":
 		return true, singboxAgentCommand(args[1:])
+	case "masque-agent":
+		return true, masqueAgentCommand(args[1:])
 	case "pptpd":
 		return true, pptpdCommand(args[1:])
 	case "firewall-sync":

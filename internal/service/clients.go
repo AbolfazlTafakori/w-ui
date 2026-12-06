@@ -551,6 +551,18 @@ func (s *Clients) buildAccount(client *model.Client, iface *model.Interface, nam
 			return nil, err
 		}
 		acc.Secret = key
+
+	case model.ProtocolMASQUE:
+		// A MASQUE device signs in with HTTP Basic credentials: its MasqueName
+		// and this Secret as the password. Unlike the self-metered proxies above,
+		// its pool address is the tunnel's: CONNECT-IP hands the device that
+		// overlay address, the way WireGuard does, while the engine still meters
+		// it in userspace.
+		secret, err := ovpnconf.NewSecret(16)
+		if err != nil {
+			return nil, err
+		}
+		acc.Secret = secret
 	}
 	return acc, nil
 }
