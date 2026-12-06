@@ -105,6 +105,8 @@ func inboundFor(iface sbconf.Iface) (built []any, statsInbounds, statsUsers []st
 	switch iface.Protocol {
 	case "hysteria2":
 		return hysteria2Inbound(iface)
+	case "tuic":
+		return tuicInbound(iface)
 	default:
 		return nil, nil, nil, fmt.Sprintf("the %q inbound %q is not served by this sing-box build", iface.Protocol, iface.Name), nil
 	}
@@ -207,6 +209,54 @@ func masqBlock(m hy2Masq) any {
 		return b
 	}
 	return nil
+}
+
+// --- TUIC --------------------------------------------------------------------
+
+// tuicParams mirrors model.TUICParams' JSON shape.
+type tuicParams struct {
+	TLS               sbTLS  `json:"tls"`
+	CongestionControl string `json:"congestionControl"`
+	UDPRelayMode      string `json:"udpRelayMode"`
+	ZeroRTTHandshake  bool   `json:"zeroRttHandshake"`
+	HeartbeatSeconds  int    `json:"heartbeatSeconds"`
+}
+
+func tuicInbound(iface sbconf.Iface) ([]any, []string, []string, string, error) {
+	var p tuicParams
+	if err := json.Unmarshal(iface.Inbound, &p); err != nil {
+		return nil, nil, nil, "", fmt.Errorf("decode tuic params: %w", err)
+	}
+	tag := InboundTag(iface.ID)
+
+	// A TUIC user is a UUID and a password both: the account's Secret is the
+	// UUID, Secret2 the derived password. The udp relay mode is the client's,
+	// so it is not emitted here -- only carried in the share link.
+	users := make([]any, 0, len(iface.Accounts))
+	var userNames []string
+	for _, a := range iface.Accounts {
+		users = append(users, map[string]any{"name": a.Name, "uuid": a.Secret, "password": a.Secret2})
+		userNames = append(userNames, a.Name)
+	}
+
+	in := map[string]any{
+		"type":        "tuic",
+		"tag":         tag,
+		"listen":      "::",
+		"listen_port": iface.Port,
+		"users":       users,
+		"tls":         tlsBlock(p.TLS),
+	}
+	if p.CongestionControl != "" {
+		in["congestion_control"] = p.CongestionControl
+	}
+	if p.ZeroRTTHandshake {
+		in["zero_rtt_handshake"] = true
+	}
+	if p.HeartbeatSeconds > 0 {
+		in["heartbeat"] = fmt.Sprintf("%ds", p.HeartbeatSeconds)
+	}
+	return []any{in}, []string{tag}, userNames, "", nil
 }
 
 // --- shared TLS --------------------------------------------------------------

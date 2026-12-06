@@ -1,6 +1,8 @@
 package model
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"slices"
 	"strings"
@@ -214,4 +216,74 @@ func (p Hysteria2Params) ValidateShape() error {
 		return fmt.Errorf("hysteria2: ignore-client-bandwidth and the up/down caps cannot both be set")
 	}
 	return nil
+}
+
+// --- TUIC --------------------------------------------------------------------
+
+// tuicCongestion is the QUIC congestion controllers TUIC accepts; empty leaves
+// sing-box's own default (cubic).
+var tuicCongestion = []string{"", "cubic", "new_reno", "bbr"}
+
+// tuicRelayModes is how a client relays UDP over the tunnel. It is the client's
+// to choose, carried only so the share link can state it; empty leaves the
+// client's default (native).
+var tuicRelayModes = []string{"", "native", "quic"}
+
+// TUICParams is a TUIC v5 inbound: a lean QUIC proxy with pluggable congestion
+// control and a TLS face. A device is a UUID (its account's Secret) and a
+// password derived from it (see TUICPassword), both drawn by the panel on
+// create. Every field is omitempty so an untouched inbound carries none of it
+// and generates a minimal config.
+type TUICParams struct {
+	TLS SingboxTLS `json:"tls,omitzero"`
+	// CongestionControl is the QUIC congestion controller the server uses;
+	// empty leaves sing-box's default. It is also stated in the share link so
+	// the client matches.
+	CongestionControl string `json:"congestionControl,omitempty"`
+	// UDPRelayMode is how the client relays UDP (native or quic). The inbound
+	// takes whatever the client offers, so this is carried for the share link
+	// only; empty leaves the client's default.
+	UDPRelayMode string `json:"udpRelayMode,omitempty"`
+	// ZeroRTTHandshake lets a client carry data in its first flight: one round
+	// trip faster to connect, at the cost of that first flight being replayable.
+	ZeroRTTHandshake bool `json:"zeroRttHandshake,omitempty"`
+	// HeartbeatSeconds is how often the client sends a keepalive to hold the
+	// QUIC session open through a NAT; zero leaves sing-box's default.
+	HeartbeatSeconds int `json:"heartbeatSeconds,omitempty"`
+}
+
+// Normalize settles defaults so an untouched inbound is served the plain way.
+func (p *TUICParams) Normalize() {
+	p.TLS.normalize([]string{"h3"})
+	p.CongestionControl = strings.TrimSpace(p.CongestionControl)
+	p.UDPRelayMode = strings.TrimSpace(p.UDPRelayMode)
+}
+
+// ValidateShape checks everything except the self-signed certificate the panel
+// draws on create.
+func (p TUICParams) ValidateShape() error {
+	if err := p.TLS.validateShape(); err != nil {
+		return fmt.Errorf("tuic: %w", err)
+	}
+	if !slices.Contains(tuicCongestion, p.CongestionControl) {
+		return fmt.Errorf("tuic: unknown congestion control %q", p.CongestionControl)
+	}
+	if !slices.Contains(tuicRelayModes, p.UDPRelayMode) {
+		return fmt.Errorf("tuic: unknown udp relay mode %q", p.UDPRelayMode)
+	}
+	if p.HeartbeatSeconds < 0 {
+		return fmt.Errorf("tuic: heartbeat cannot be negative")
+	}
+	return nil
+}
+
+// TUICPassword derives a device's TUIC password from its UUID (its account's
+// Secret). A TUIC device authenticates by UUID and password both, but the two
+// ride together in the same share link, so storing a second secret would guard
+// nothing the UUID does not: deriving the password keeps the account's Secret a
+// plain UUID and still gives sing-box the distinct value it wants per user. The
+// derivation is stable, so the server config and the share link never disagree.
+func TUICPassword(uuid string) string {
+	sum := sha256.Sum256([]byte("wui-tuic-password:" + uuid))
+	return base64.RawURLEncoding.EncodeToString(sum[:16])
 }

@@ -84,6 +84,10 @@ type CreateInterfaceInput struct {
 	// sing-box engine, for a ProtocolHysteria2 tunnel.
 	Hysteria2 *model.Hysteria2Params `json:"hysteria2,omitempty"`
 
+	// TUIC is a TUIC inbound this panel serves through its own sing-box engine,
+	// for a ProtocolTUIC tunnel.
+	TUIC *model.TUICParams `json:"tuic,omitempty"`
+
 	Name         string              `json:"name"`
 	Protocol     model.Protocol      `json:"protocol"`
 	ListenPort   int                 `json:"listenPort"`
@@ -337,6 +341,15 @@ func (s *Interfaces) Create(ctx context.Context, in CreateInterfaceInput) (*mode
 			return nil, err
 		}
 		iface.Hysteria2 = model.JSON(p)
+	} else if in.Protocol == model.ProtocolTUIC {
+		// The inbound was shaped and checked in validate; here the panel draws
+		// the self-signed certificate for the TLS face. A device's UUID and its
+		// derived password are per-account, drawn when the device is made.
+		p := *in.TUIC
+		if err := drawSingboxCert(&p.TLS, iface.EndpointHost); err != nil {
+			return nil, err
+		}
+		iface.TUIC = model.JSON(p)
 	} else {
 		// Every interface gets its own certificate authority, generated here
 		// rather than by easy-rsa so that the interface row is the only place
@@ -544,6 +557,24 @@ func checkProtocolSettings(in *CreateInterfaceInput) (shared bool, err error) {
 		}
 	} else if in.Hysteria2 != nil {
 		return false, invalidField("hysteria2", "Hysteria2 settings apply to a Hysteria2 tunnel only")
+	}
+
+	if in.Protocol == model.ProtocolTUIC {
+		// TUIC rides QUIC on UDP, like Hysteria2; 443 by default, where it looks
+		// like ordinary HTTP/3 web traffic.
+		if in.ListenPort == 0 {
+			in.ListenPort = 443
+		}
+		if in.TUIC == nil {
+			in.TUIC = &model.TUICParams{}
+		}
+		in.TUIC.Normalize()
+		// The shape only: the certificate is the panel's to draw in Create.
+		if err := in.TUIC.ValidateShape(); err != nil {
+			return false, invalidField("tuic", "%s", err)
+		}
+	} else if in.TUIC != nil {
+		return false, invalidField("tuic", "TUIC settings apply to a TUIC tunnel only")
 	}
 	return shared, nil
 }
@@ -985,6 +1016,11 @@ type UpdateInterfaceInput struct {
 	// customers keep connecting, and drawn fresh only when newly needed.
 	Hysteria2 *model.Hysteria2Params `json:"hysteria2"`
 
+	// TUIC replaces a TUIC inbound's settings. Like Hysteria2, the certificate
+	// the panel minted is carried over from the inbound as it stands so its
+	// customers keep connecting, and drawn fresh only when newly needed.
+	TUIC *model.TUICParams `json:"tuic"`
+
 	// The inbound's allowance and lifetime, each a pointer so only what is sent
 	// changes. ExpiresAtMs is a Unix millisecond stamp: nil leaves the expiry,
 	// 0 clears it, a positive value sets it.
@@ -1047,6 +1083,9 @@ func (s *Interfaces) Update(ctx context.Context, id uint, in UpdateInterfaceInpu
 		return nil, err
 	}
 	if err := s.updateHysteria2(iface, in, fields); err != nil {
+		return nil, err
+	}
+	if err := s.updateTUIC(iface, in, fields); err != nil {
 		return nil, err
 	}
 	if err := s.updateAllowance(in, fields); err != nil {
@@ -1128,13 +1167,13 @@ func drawXrayKeys(p *model.XrayParams) error {
 	return nil
 }
 
-// drawSingboxSecrets fills a Hysteria2 inbound's panel-drawn material: a
-// self-signed certificate for the TLS face when the operator supplied none, and
-// the salamander obfs password when that layer is on. A certificate or password
-// already there -- an edit that carried it over -- is kept.
-func drawSingboxSecrets(p *model.Hysteria2Params, endpointHost string) error {
-	if p.TLS.NeedsDrawnCert() {
-		sni := strings.TrimSpace(p.TLS.ServerName)
+// drawSingboxCert draws a self-signed certificate for a sing-box inbound's TLS
+// face when the operator supplied none and the self mode is in force. A
+// certificate already there -- an edit that carried it over, or operator-
+// supplied file/inline material -- is kept. Shared by every sing-box protocol.
+func drawSingboxCert(t *model.SingboxTLS, endpointHost string) error {
+	if t.NeedsDrawnCert() {
+		sni := strings.TrimSpace(t.ServerName)
 		if sni == "" {
 			sni = strings.TrimSpace(endpointHost)
 		}
@@ -1142,8 +1181,19 @@ func drawSingboxSecrets(p *model.Hysteria2Params, endpointHost string) error {
 		if err != nil {
 			return err
 		}
-		p.TLS.CertMode = model.SingboxCertSelf
-		p.TLS.Cert, p.TLS.Key = cert, key
+		t.CertMode = model.SingboxCertSelf
+		t.Cert, t.Key = cert, key
+	}
+	return nil
+}
+
+// drawSingboxSecrets fills a Hysteria2 inbound's panel-drawn material: a
+// self-signed certificate for the TLS face when the operator supplied none, and
+// the salamander obfs password when that layer is on. A certificate or password
+// already there -- an edit that carried it over -- is kept.
+func drawSingboxSecrets(p *model.Hysteria2Params, endpointHost string) error {
+	if err := drawSingboxCert(&p.TLS, endpointHost); err != nil {
+		return err
 	}
 	if p.Obfs.Type == model.Hysteria2ObfsSalamander && p.Obfs.Password == "" {
 		pw, err := ovpnconf.NewSecret(16)
@@ -1249,6 +1299,35 @@ func (s *Interfaces) updateHysteria2(iface *model.Interface, in UpdateInterfaceI
 		return err
 	}
 	fields["hysteria2"] = model.JSON(p)
+	return nil
+}
+
+// updateTUIC replaces a TUIC inbound's settings, carrying over the certificate
+// the panel minted so its customers keep connecting. It is for a TUIC inbound
+// only; the field is refused on any other tunnel rather than ignored. A
+// device's UUID and derived password are untouched: they are per-account.
+func (s *Interfaces) updateTUIC(iface *model.Interface, in UpdateInterfaceInput, fields map[string]any) error {
+	if in.TUIC == nil {
+		return nil
+	}
+	if iface.Protocol != model.ProtocolTUIC {
+		return invalidField("tuic", "only a TUIC inbound carries TUIC settings")
+	}
+	p := *in.TUIC
+	p.Normalize()
+	// Carry the panel-minted certificate from the inbound as it stands.
+	old := iface.TUIC.V
+	if p.TLS.Cert == "" && p.TLS.Key == "" {
+		p.TLS.Cert, p.TLS.Key = old.TLS.Cert, old.TLS.Key
+	}
+	if err := p.ValidateShape(); err != nil {
+		return invalidField("tuic", "%s", err)
+	}
+	// Draw a certificate still missing (a first one, or a switched cert mode).
+	if err := drawSingboxCert(&p.TLS, iface.EndpointHost); err != nil {
+		return err
+	}
+	fields["tuic"] = model.JSON(p)
 	return nil
 }
 

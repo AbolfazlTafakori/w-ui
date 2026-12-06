@@ -358,6 +358,11 @@ type Interface struct {
 	// generates nothing for it.
 	Hysteria2 JSONField[Hysteria2Params] `gorm:"type:text;column:hysteria2" json:"hysteria2,omitzero"`
 
+	// TUIC is a TUIC inbound this panel serves through its own sing-box engine,
+	// one of the protocols sing-box carries. Left out of the stored row when
+	// empty, like Hysteria2.
+	TUIC JSONField[TUICParams] `gorm:"type:text;column:tuic" json:"tuic,omitzero"`
+
 	// DataLimitBytes is the inbound's own transfer allowance, enforced across
 	// every customer on the tunnel the way a node's allowance is enforced across
 	// the whole server: once UsedBytes reaches it the tunnel is taken down and

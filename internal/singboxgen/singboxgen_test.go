@@ -162,6 +162,86 @@ func TestHysteria2TLSModes(t *testing.T) {
 	}
 }
 
+// tuicState builds a state with one TUIC inbound carrying the given params JSON
+// and two devices, each a UUID (Secret) and a derived password (Secret2).
+func tuicState(inboundJSON string) *sbconf.State {
+	return &sbconf.State{Interfaces: []sbconf.Iface{{
+		ID: 7, Name: "t0", Protocol: "tuic", Port: 2443,
+		Inbound: json.RawMessage(inboundJSON),
+		Accounts: []sbconf.Account{
+			{ID: 1, Name: "acct-1", Secret: "uuid-1", Secret2: "pass-1"},
+			{ID: 2, Name: "acct-2", Secret: "uuid-2", Secret2: "pass-2"},
+		},
+	}}}
+}
+
+// Every TUIC device is a named user with a uuid and a password, and every name
+// is listed in the stats policy so per-user counters are emitted.
+func TestTUICUsersAndStatsNames(t *testing.T) {
+	body, _, err := Config(tuicState(`{"tls":{"certMode":"inline","cert":"C","key":"K"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, inbounds := parse(t, body)
+	if len(inbounds) != 1 {
+		t.Fatalf("want one inbound, got %d", len(inbounds))
+	}
+	in, _ := inbounds[0].(map[string]any)
+	if in["type"] != "tuic" || in["tag"] != "in-7" {
+		t.Errorf("inbound type/tag wrong: %v / %v", in["type"], in["tag"])
+	}
+	if in["listen_port"].(float64) != 2443 {
+		t.Errorf("listen_port = %v", in["listen_port"])
+	}
+	users, _ := in["users"].([]any)
+	if len(users) != 2 {
+		t.Fatalf("want two users, got %d", len(users))
+	}
+	u0, _ := users[0].(map[string]any)
+	if u0["name"] != "acct-1" || u0["uuid"] != "uuid-1" || u0["password"] != "pass-1" {
+		t.Errorf("first user wrong: %v", u0)
+	}
+	st := statsBlock(t, cfg)
+	names, _ := st["users"].([]any)
+	if len(names) != 2 {
+		t.Errorf("stats users = %v, want 2", names)
+	}
+}
+
+// Congestion control, zero-RTT and heartbeat appear only when set; the client's
+// udp relay mode is never emitted on the inbound.
+func TestTUICOptionalFields(t *testing.T) {
+	// Nothing optional set.
+	body, _, err := Config(tuicState(`{"tls":{"certMode":"inline","cert":"C","key":"K"},"udpRelayMode":"quic"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, inbounds := parse(t, body)
+	in, _ := inbounds[0].(map[string]any)
+	for _, k := range []string{"congestion_control", "zero_rtt_handshake", "heartbeat", "udp_relay_mode", "udpRelayMode"} {
+		if _, ok := in[k]; ok {
+			t.Errorf("field %q should not be emitted on the inbound", k)
+		}
+	}
+
+	// Congestion control, zero-RTT and a heartbeat all set.
+	body, _, err = Config(tuicState(`{"tls":{"certMode":"inline","cert":"C","key":"K"},"congestionControl":"bbr","zeroRttHandshake":true,"heartbeatSeconds":12}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, inbounds = parse(t, body)
+	in, _ = inbounds[0].(map[string]any)
+	if in["congestion_control"] != "bbr" {
+		t.Errorf("congestion_control = %v", in["congestion_control"])
+	}
+	if in["zero_rtt_handshake"] != true {
+		t.Errorf("zero_rtt_handshake = %v", in["zero_rtt_handshake"])
+	}
+	if in["heartbeat"] != "12s" {
+		t.Errorf("heartbeat = %v, want 12s", in["heartbeat"])
+	}
+}
+
 // An inbound of a protocol this sing-box build does not serve is skipped with a
 // note, not emitted half-formed, and does not stop the rest.
 func TestUnservedProtocolIsNoted(t *testing.T) {

@@ -522,6 +522,16 @@ func (s *Clients) buildAccount(client *model.Client, iface *model.Interface, nam
 			return nil, err
 		}
 		acc.Secret = secret
+
+	case model.ProtocolTUIC:
+		// A TUIC device is a UUID and a password; the UUID is its Secret and the
+		// password is derived from it (model.TUICPassword), so only the UUID is
+		// stored. It too gets a pool address to flow through the desired set.
+		id, err := xraykey.NewUUID()
+		if err != nil {
+			return nil, err
+		}
+		acc.Secret = id
 	}
 	return acc, nil
 }

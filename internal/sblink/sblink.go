@@ -19,6 +19,8 @@ func Link(iface *model.Interface, acc *model.Account, name string) string {
 	switch iface.Protocol {
 	case model.ProtocolHysteria2:
 		return hysteria2(iface, acc, name)
+	case model.ProtocolTUIC:
+		return tuic(iface, acc, name)
 	default:
 		return ""
 	}
@@ -63,6 +65,45 @@ func hysteria2(iface *model.Interface, acc *model.Account, name string) string {
 	u := url.URL{
 		Scheme:   "hysteria2",
 		User:     url.User(acc.Secret),
+		Host:     hostport(iface),
+		RawQuery: q.Encode(),
+		Fragment: name,
+	}
+	return u.String()
+}
+
+// tuic is the device's tuic:// link. The user info is the UUID and its derived
+// password; the query carries the SNI and ALPN, the congestion control and UDP
+// relay mode the client should match, and whether to accept a self-drawn
+// certificate.
+func tuic(iface *model.Interface, acc *model.Account, name string) string {
+	p := iface.TUIC.V
+	q := url.Values{}
+	sni := strings.TrimSpace(p.TLS.ServerName)
+	if sni == "" {
+		sni = strings.TrimSpace(iface.EndpointHost)
+	}
+	if sni != "" {
+		q.Set("sni", sni)
+	}
+	if len(p.TLS.ALPN) > 0 {
+		q.Set("alpn", strings.Join(p.TLS.ALPN, ","))
+	}
+	if p.CongestionControl != "" {
+		q.Set("congestion_control", p.CongestionControl)
+	}
+	if p.UDPRelayMode != "" {
+		q.Set("udp_relay_mode", p.UDPRelayMode)
+	}
+	// A self-signed or inline certificate the panel drew is not in any trust
+	// store, so the client is told to accept it; a real certificate from files
+	// is verified.
+	if p.TLS.CertMode != model.SingboxCertFile {
+		q.Set("allow_insecure", "1")
+	}
+	u := url.URL{
+		Scheme:   "tuic",
+		User:     url.UserPassword(acc.Secret, model.TUICPassword(acc.Secret)),
 		Host:     hostport(iface),
 		RawQuery: q.Encode(),
 		Fragment: name,
