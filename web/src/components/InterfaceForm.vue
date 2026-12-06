@@ -537,6 +537,10 @@ const isSingbox = computed(() => isHysteria2.value || isTuic.value || isAnytls.v
 // keeps the network section) yet self-metered (so it carries the allowance
 // block), with its own small TLS sub-form.
 const isMasque = computed(() => form.value.protocol === 'masque')
+// The whole Sing-box family as the menu groups it: the four sing-box protocols
+// plus MASQUE, which shares the family card and variant selector even though it
+// runs on its own engine for now.
+const isSingboxGroup = computed(() => isSingbox.value || isMasque.value)
 // The subscription share address is a custom host, so its field joins the row.
 const shareIsCustom = computed(() => form.value.xray?.shareAddrStrategy === 'custom')
 // The uTLS fingerprints a device may present, so a TLS or Reality handshake
@@ -932,9 +936,9 @@ defineExpose({ showError })
             </div>
           </div>
 
-          <div v-if="!isXray && !isXrayNative && !isSingbox" class="section-head"><span>{{ t('interface.sectionNetwork') }}</span><span class="section-rule"></span></div>
+          <div v-if="!isXray && !isXrayNative && !isSingbox && !isMasque" class="section-head"><span>{{ t('interface.sectionNetwork') }}</span><span class="section-rule"></span></div>
 
-          <div v-if="!isXray && !isXrayNative && !isSingbox" class="arow16">
+          <div v-if="!isXray && !isXrayNative && !isSingbox && !isMasque" class="arow16">
             <div class="acol12">
               <div class="aform-item">
                 <label class="aform-label required" for="if-subnet">{{ t('interface.subnet') }} <HelpTip :text="t('interface.subnetHint')" /></label>
@@ -2184,12 +2188,14 @@ defineExpose({ showError })
                face (Hysteria2, TUIC, AnyTLS) or a cover handshake (ShadowTLS),
                and the same allowance and lifetime the native xray inbound
                carries. No overlay subnet -- the port is the only address. -->
-          <section v-if="isSingbox" class="l2tp-box" aria-labelledby="if-sb">
+          <section v-if="isSingboxGroup" class="l2tp-box" aria-labelledby="if-sb">
             <div id="if-sb" class="l2tp-head"><AntIcon name="DeploymentUnitOutlined" />{{ t('protocol.singbox') }}</div>
 
-            <!-- The sing-box family's variant: one engine, four inbounds. The
-                 stored protocol is the variant, so switching rebuilds the form
-                 for it. Locked once created, like the protocol itself. -->
+            <!-- The family's variant. Hysteria2, TUIC, AnyTLS and ShadowTLS are
+                 the sing-box engine's; MASQUE is its own engine for now but is
+                 grouped here, to become one with sing-box in a later release.
+                 The stored protocol is the variant, so switching rebuilds the
+                 form for it. Locked once created, like the protocol itself. -->
             <div class="arow16">
               <div class="acol12">
                 <div class="aform-item">
@@ -2205,6 +2211,48 @@ defineExpose({ showError })
               </div>
             </div>
 
+            <!-- MASQUE is overlay-addressed like WireGuard: it carries a real
+                 subnet, listen port and egress, set here inside the family card,
+                 and a TLS face of its own. Its own engine meters it, so the
+                 allowance below applies the same as for the sing-box protocols. -->
+            <template v-if="isMasque">
+              <p class="field-hint masq-intro">{{ t('interface.masqueSub') }}</p>
+              <div class="arow16">
+                <div class="acol12">
+                  <div class="aform-item">
+                    <label class="aform-label required" for="if-masq-subnet">{{ t('interface.subnet') }} <HelpTip :text="t('interface.subnetHint')" /></label>
+                    <label class="ainput block has-ic" :class="{ invalid: fieldName === 'subnet' }">
+                      <span class="in-ic"><AntIcon name="DeploymentUnitOutlined" /></span>
+                      <input id="if-masq-subnet" v-model="form.subnet" data-field="subnet" class="ltr" required @input="clearError('subnet')" />
+                    </label>
+                    <p v-if="fieldName === 'subnet'" class="field-error" role="alert">{{ fieldError }}</p>
+                    <p v-else class="field-hint">{{ t('interface.subnetSub') }}</p>
+                  </div>
+                </div>
+                <div class="acol6">
+                  <div class="aform-item">
+                    <label class="aform-label required" for="if-masq-port">{{ t('interface.port') }}</label>
+                    <label class="ainput number" :class="{ invalid: fieldName === 'listenPort' }">
+                      <input id="if-masq-port" v-model="form.listenPort" data-field="listenPort" type="number" min="1" max="65535" class="ltr" required @input="clearError('listenPort')" />
+                    </label>
+                    <p v-if="fieldName === 'listenPort'" class="field-error" role="alert">{{ fieldError }}</p>
+                    <p v-else class="field-hint">{{ t('interface.singboxPortSub') }}</p>
+                  </div>
+                </div>
+                <div class="acol6">
+                  <div class="aform-item">
+                    <label class="aform-label" for="if-masq-nat">{{ t('interface.natInterface') }}</label>
+                    <label class="ainput block"><input id="if-masq-nat" v-model="form.natInterface" class="ltr" placeholder="eth0" /></label>
+                    <p class="field-hint">{{ t('interface.egressSub') }}</p>
+                  </div>
+                </div>
+              </div>
+              <SingboxTlsFields v-model="form.masque.tls" id-prefix="if-masq-tls" />
+            </template>
+
+            <!-- The four sing-box-engine protocols: a lone listener on a port,
+                 no overlay subnet, each with its own small sub-form below. -->
+            <template v-if="isSingbox">
             <div class="arow16">
               <div class="acol8">
                 <div class="aform-item">
@@ -2409,9 +2457,11 @@ defineExpose({ showError })
                 </div>
               </div>
             </template>
+            </template>
 
-            <!-- Allowance & lifetime, the same the native xray inbound carries:
-                 these protocols meter through the same self-metered path. -->
+            <!-- Allowance & lifetime, the same the self-metered inbounds carry:
+                 every protocol in this card, MASQUE included, meters through the
+                 same self-metered path. -->
             <div class="section-head"><span>{{ t('interface.xrayLimitsSection') }}</span><span class="section-rule"></span></div>
             <div class="arow16">
               <div class="acol8">
@@ -2444,67 +2494,6 @@ defineExpose({ showError })
                 <div class="aform-item" data-field="expiresAtMs">
                   <label class="aform-label" for="if-sb-expires">{{ t('interface.xrayExpires') }} <HelpTip :text="t('interface.xrayExpiresHint')" /></label>
                   <DateField id="if-sb-expires" v-model="form.expiresAt" :min="todayLocal()" :placeholder="t('interface.xrayExpiresNone')" @update:model-value="clearError('expiresAtMs')" />
-                  <p class="field-hint">{{ t('interface.xrayExpiresSub') }}</p>
-                </div>
-              </div>
-            </div>
-            <div class="aform-item">
-              <div class="opt-card" :class="{ on: form.preserveClientTraffic }">
-                <div class="opt-text">
-                  <div class="opt-title">{{ t('interface.xrayPreserveTraffic') }}</div>
-                  <div class="opt-desc">{{ t('interface.xrayPreserveTrafficDesc') }}</div>
-                </div>
-                <Toggle v-model="form.preserveClientTraffic" :label="t('interface.xrayPreserveTraffic')" />
-              </div>
-            </div>
-          </section>
-
-          <!-- MASQUE: served by the panel's own engine, separate from sing-box.
-               It is overlay-addressed (its subnet, DNS and NAT are set in the
-               network section above) yet self-metered, so it carries the same
-               allowance and lifetime the other self-metered inbounds do. Here:
-               the server's TLS face and the allowance. A device signs in with
-               HTTP Basic credentials the panel draws per device. -->
-          <section v-if="isMasque" class="l2tp-box" aria-labelledby="if-masq">
-            <div id="if-masq" class="l2tp-head"><AntIcon name="DeploymentUnitOutlined" />{{ t('protocol.masque') }}</div>
-
-            <p class="field-hint masq-intro">{{ t('interface.masqueSub') }}</p>
-            <SingboxTlsFields v-model="form.masque.tls" id-prefix="if-masq-tls" />
-
-            <!-- Allowance & lifetime, the same the other self-metered inbounds
-                 carry: MASQUE meters through the same path. -->
-            <div class="section-head"><span>{{ t('interface.xrayLimitsSection') }}</span><span class="section-rule"></span></div>
-            <div class="arow16">
-              <div class="acol8">
-                <div class="aform-item">
-                  <label class="aform-label" for="if-masq-limit">{{ t('interface.xrayDataLimit') }} (GB) <HelpTip :text="t('interface.xrayDataLimitHint')" /></label>
-                  <label class="ainput block has-ic">
-                    <span class="in-ic"><AntIcon name="DashboardOutlined" /></span>
-                    <input id="if-masq-limit" v-model="form.dataLimitGb" data-field="dataLimitBytes" type="number" min="0" step="0.1" class="ltr" :placeholder="t('interface.xrayDataLimitNone')" @input="clearError('dataLimitBytes')" />
-                  </label>
-                  <p class="field-hint">{{ t('interface.xrayDataLimitSub') }}</p>
-                </div>
-              </div>
-              <div class="acol8">
-                <div class="aform-item">
-                  <label class="aform-label" for="if-masq-reset">{{ t('interface.xrayResetCycle') }} <HelpTip :text="t('interface.xrayResetCycleHint')" /></label>
-                  <div class="aselect has-ic">
-                    <span class="in-ic"><AntIcon name="SyncOutlined" /></span>
-                    <select id="if-masq-reset" v-model="form.resetCycle" data-field="resetCycle" @change="clearError('resetCycle')">
-                      <option value="none">{{ t('interface.xrayResetNone') }}</option>
-                      <option value="hourly">{{ t('interface.xrayResetHourly') }}</option>
-                      <option value="daily">{{ t('interface.xrayResetDaily') }}</option>
-                      <option value="weekly">{{ t('interface.xrayResetWeekly') }}</option>
-                      <option value="monthly">{{ t('interface.xrayResetMonthly') }}</option>
-                    </select>
-                  </div>
-                  <p class="field-hint">{{ t('interface.xrayResetCycleSub') }}</p>
-                </div>
-              </div>
-              <div class="acol8">
-                <div class="aform-item" data-field="expiresAtMs">
-                  <label class="aform-label" for="if-masq-expires">{{ t('interface.xrayExpires') }} <HelpTip :text="t('interface.xrayExpiresHint')" /></label>
-                  <DateField id="if-masq-expires" v-model="form.expiresAt" :min="todayLocal()" :placeholder="t('interface.xrayExpiresNone')" @update:model-value="clearError('expiresAtMs')" />
                   <p class="field-hint">{{ t('interface.xrayExpiresSub') }}</p>
                 </div>
               </div>

@@ -64,3 +64,27 @@ const CERT_MODES = ['self', 'file', 'inline']
     </div>
   </template>
 </template>
+
+<style scoped>
+/* This sub-form borrows the interface form's layout classes, which are scoped
+   to that component and so do not reach here. It carries its own copy, matching
+   the parent, so its rows sit two-up and its heads and hints read the same. */
+.arow16 { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); margin-inline: -8px; }
+.arow16 > [class^='acol'] { padding-inline: 8px; min-width: 0; }
+.acol12 { grid-column: span 12; }
+@media (max-width: 768px) {
+  .acol12 { grid-column: 1 / -1; }
+}
+
+.section-head {
+  display: flex; align-items: center; gap: 12px;
+  margin: 4px 0 14px;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--faint);
+}
+.section-head:not(:first-child) { margin-top: 20px; }
+.section-rule { height: 1px; flex: 1; background: var(--line); }
+
+.field-hint { margin: 5px 0 0; font-size: 11px; line-height: 15px; color: var(--faint); }
+html[lang='fa'] .field-hint { unicode-bidi: plaintext; }
+</style>

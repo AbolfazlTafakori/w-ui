@@ -2727,7 +2727,7 @@
   "interface.singboxPortSub": "The UDP or TCP port this inbound listens on.",
   "interface.singboxVariant": "Variant",
   "interface.singboxVariantHint": "Which sing-box protocol this inbound serves. It can't be changed once the interface is created.",
-  "interface.singboxVariantSub": "Hysteria2, TUIC, AnyTLS and ShadowTLS are all served by the sing-box engine.",
+  "interface.singboxVariantSub": "Each variant is a separate inbound with its own settings below.",
   "interface.singboxDrawn": "Drawn by the panel",
   "interface.singboxDefault": "Default",
   "interface.singboxTlsSection": "TLS",

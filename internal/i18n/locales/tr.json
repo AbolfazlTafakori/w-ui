@@ -2727,7 +2727,7 @@
   "interface.singboxPortSub": "Bu gelen bağlantının dinlediği UDP veya TCP bağlantı noktası.",
   "interface.singboxVariant": "Tür",
   "interface.singboxVariantHint": "Bu gelen bağlantının hangi sing-box protokolünü sunduğu. Arayüz oluşturulduktan sonra değiştirilemez.",
-  "interface.singboxVariantSub": "Hysteria2, TUIC, AnyTLS ve ShadowTLS'in tümü sing-box motoru tarafından sunulur.",
+  "interface.singboxVariantSub": "Her tür, kendi ayarları aşağıda olan ayrı bir gelen bağlantıdır.",
   "interface.singboxDrawn": "Panel tarafından oluşturulur",
   "interface.singboxDefault": "Varsayılan",
   "interface.singboxTlsSection": "TLS",

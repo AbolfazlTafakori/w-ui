@@ -2755,7 +2755,7 @@
   "interface.singboxPortSub": "پورت UDP یا TCP که این ورودی روی آن گوش می‌دهد.",
   "interface.singboxVariant": "نوع",
   "interface.singboxVariantHint": "این اینباند کدام پروتکل sing-box را سرو می‌کند. پس از ساخت اینترفیس قابل تغییر نیست.",
-  "interface.singboxVariantSub": "هیستریا۲، TUIC، AnyTLS و ShadowTLS همگی توسط موتور sing-box سرو می‌شوند.",
+  "interface.singboxVariantSub": "هر واریانت یک اینباند جداگانه با تنظیمات مخصوص خودش در پایین است.",
   "interface.singboxDrawn": "توسط پنل ساخته می‌شود",
   "interface.singboxDefault": "پیش‌فرض",
   "interface.singboxTlsSection": "TLS",
