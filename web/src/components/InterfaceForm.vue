@@ -284,13 +284,17 @@ const xrayForm = (x) =>
 // kept as strings so an empty box reads as "sing-box's default", not zero.
 const sbTlsForm = (tls) => ({
   serverName: tls?.serverName || '',
+  alpn: (tls?.alpn || []).join(', '),
+  minVersion: tls?.minVersion || '',
+  maxVersion: tls?.maxVersion || '',
+  cipherSuites: (tls?.cipherSuites || []).join(', '),
   certMode: tls?.certMode || 'self',
   certPath: tls?.certPath || '',
   keyPath: tls?.keyPath || '',
   cert: tls?.cert || '',
   key: tls?.key || '',
 })
-const freshSbTls = () => ({ serverName: '', certMode: 'self', certPath: '', keyPath: '', cert: '', key: '' })
+const freshSbTls = () => ({ serverName: '', alpn: '', minVersion: '', maxVersion: '', cipherSuites: '', certMode: 'self', certPath: '', keyPath: '', cert: '', key: '' })
 // The QUIC congestion controllers TUIC and Hysteria2's server may use, and
 // TUIC's UDP relay mode; the blank option leaves sing-box's own default.
 const TUIC_CONGESTION = ['', 'cubic', 'new_reno', 'bbr']
@@ -2196,6 +2200,10 @@ defineExpose({ showError })
                  grouped here, to become one with sing-box in a later release.
                  The stored protocol is the variant, so switching rebuilds the
                  form for it. Locked once created, like the protocol itself. -->
+            <!-- The variant and the port it listens on sit together: they are
+                 the two choices every protocol in the family shares, MASQUE
+                 included. The port is the whole family's, so it lives here and
+                 not in each body below. -->
             <div class="arow16">
               <div class="acol12">
                 <div class="aform-item">
@@ -2209,14 +2217,25 @@ defineExpose({ showError })
                   <p class="field-hint">{{ t('interface.singboxVariantSub') }}</p>
                 </div>
               </div>
+              <div class="acol12">
+                <div class="aform-item">
+                  <label class="aform-label required" for="if-sb-port">{{ t('interface.port') }}</label>
+                  <label class="ainput number has-ic" :class="{ invalid: fieldName === 'listenPort' }">
+                    <span class="in-ic"><AntIcon name="ApiOutlined" /></span>
+                    <input id="if-sb-port" v-model="form.listenPort" data-field="listenPort" type="number" min="1" max="65535" class="ltr" required @input="clearError('listenPort')" />
+                  </label>
+                  <p v-if="fieldName === 'listenPort'" class="field-error" role="alert">{{ fieldError }}</p>
+                  <p v-else class="field-hint">{{ t('interface.singboxPortSub') }}</p>
+                </div>
+              </div>
             </div>
 
             <!-- MASQUE is overlay-addressed like WireGuard: it carries a real
-                 subnet, listen port and egress, set here inside the family card,
-                 and a TLS face of its own. Its own engine meters it, so the
-                 allowance below applies the same as for the sing-box protocols. -->
+                 subnet and egress, set here inside the family card, and a TLS
+                 face of its own. Its own engine meters it, so the allowance
+                 below applies the same as for the sing-box protocols. -->
             <template v-if="isMasque">
-              <p class="field-hint masq-intro">{{ t('interface.masqueSub') }}</p>
+              <div class="aalert info slim"><AntIcon name="InfoCircleOutlined" /><span>{{ t('interface.masqueSub') }}</span></div>
               <div class="arow16">
                 <div class="acol12">
                   <div class="aform-item">
@@ -2229,20 +2248,10 @@ defineExpose({ showError })
                     <p v-else class="field-hint">{{ t('interface.subnetSub') }}</p>
                   </div>
                 </div>
-                <div class="acol6">
+                <div class="acol12">
                   <div class="aform-item">
-                    <label class="aform-label required" for="if-masq-port">{{ t('interface.port') }}</label>
-                    <label class="ainput number" :class="{ invalid: fieldName === 'listenPort' }">
-                      <input id="if-masq-port" v-model="form.listenPort" data-field="listenPort" type="number" min="1" max="65535" class="ltr" required @input="clearError('listenPort')" />
-                    </label>
-                    <p v-if="fieldName === 'listenPort'" class="field-error" role="alert">{{ fieldError }}</p>
-                    <p v-else class="field-hint">{{ t('interface.singboxPortSub') }}</p>
-                  </div>
-                </div>
-                <div class="acol6">
-                  <div class="aform-item">
-                    <label class="aform-label" for="if-masq-nat">{{ t('interface.natInterface') }}</label>
-                    <label class="ainput block"><input id="if-masq-nat" v-model="form.natInterface" class="ltr" placeholder="eth0" /></label>
+                    <label class="aform-label" for="if-masq-nat">{{ t('interface.natInterface') }} <HelpTip :text="t('interface.egressHint')" /></label>
+                    <label class="ainput block has-ic"><span class="in-ic"><AntIcon name="GlobalOutlined" /></span><input id="if-masq-nat" v-model="form.natInterface" class="ltr" placeholder="eth0" /></label>
                     <p class="field-hint">{{ t('interface.egressSub') }}</p>
                   </div>
                 </div>
@@ -2250,26 +2259,13 @@ defineExpose({ showError })
               <SingboxTlsFields v-model="form.masque.tls" id-prefix="if-masq-tls" />
             </template>
 
-            <!-- The four sing-box-engine protocols: a lone listener on a port,
-                 no overlay subnet, each with its own small sub-form below. -->
+            <!-- The four sing-box-engine protocols: a lone listener on the port
+                 above, no overlay subnet, each with its own small sub-form. -->
             <template v-if="isSingbox">
-            <div class="arow16">
-              <div class="acol8">
-                <div class="aform-item">
-                  <label class="aform-label required" for="if-sb-port">{{ t('interface.port') }}</label>
-                  <label class="ainput number" :class="{ invalid: fieldName === 'listenPort' }">
-                    <input id="if-sb-port" v-model="form.listenPort" data-field="listenPort" type="number" min="1" max="65535" class="ltr" required @input="clearError('listenPort')" />
-                  </label>
-                  <p v-if="fieldName === 'listenPort'" class="field-error" role="alert">{{ fieldError }}</p>
-                  <p v-else class="field-hint">{{ t('interface.singboxPortSub') }}</p>
-                </div>
-              </div>
-            </div>
-
             <!-- Hysteria2: a cover TLS face, an optional Salamander obfuscation,
                  an HTTP masquerade for probes, and the server's bandwidth view. -->
             <template v-if="isHysteria2">
-              <SingboxTlsFields v-model="form.hysteria2.tls" id-prefix="if-hy2-tls" />
+              <SingboxTlsFields v-model="form.hysteria2.tls" id-prefix="if-hy2-tls" advanced />
 
               <div class="section-head"><span>{{ t('interface.hy2ObfsSection') }}</span><span class="section-rule"></span></div>
               <div class="arow16">
@@ -2366,7 +2362,7 @@ defineExpose({ showError })
 
             <!-- TUIC: a cover TLS face and the QUIC tuning the share link states. -->
             <template v-if="isTuic">
-              <SingboxTlsFields v-model="form.tuic.tls" id-prefix="if-tuic-tls" />
+              <SingboxTlsFields v-model="form.tuic.tls" id-prefix="if-tuic-tls" advanced />
 
               <div class="section-head"><span>{{ t('interface.tuicTuningSection') }}</span><span class="section-rule"></span></div>
               <div class="arow16">
@@ -2410,7 +2406,7 @@ defineExpose({ showError })
 
             <!-- AnyTLS: a cover TLS face and an optional packet-padding scheme. -->
             <template v-if="isAnytls">
-              <SingboxTlsFields v-model="form.anytls.tls" id-prefix="if-anytls-tls" />
+              <SingboxTlsFields v-model="form.anytls.tls" id-prefix="if-anytls-tls" advanced />
 
               <div class="section-head"><span>{{ t('interface.anytlsPaddingSection') }}</span><span class="section-rule"></span></div>
               <div class="aform-item">

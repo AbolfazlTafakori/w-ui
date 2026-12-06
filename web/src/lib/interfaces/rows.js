@@ -177,6 +177,16 @@ export function singboxTlsPayload(t) {
   const out = {}
   const sni = (t?.serverName || '').trim()
   if (sni) out.serverName = sni
+  // The advanced TLS handshake fields, left to sing-box's own defaults when
+  // untouched: the offered ALPN, the TLS version bounds and the TLS 1.2 cipher
+  // set. ALPN and the cipher list are comma or space separated.
+  const csv = (s) => (s || '').split(/[,\s]+/).map((v) => v.trim()).filter(Boolean)
+  const alpn = csv(t?.alpn)
+  if (alpn.length) out.alpn = alpn
+  if ((t?.minVersion || '').trim()) out.minVersion = t.minVersion.trim()
+  if ((t?.maxVersion || '').trim()) out.maxVersion = t.maxVersion.trim()
+  const ciphers = csv(t?.cipherSuites)
+  if (ciphers.length) out.cipherSuites = ciphers
   const mode = t?.certMode || 'self'
   if (mode !== 'self') out.certMode = mode
   if (mode === 'file') {

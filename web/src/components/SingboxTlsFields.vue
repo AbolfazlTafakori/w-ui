@@ -1,20 +1,36 @@
 <script setup>
 // The server-side TLS face a sing-box inbound presents, shared by the protocols
-// that carry one (Hysteria2, TUIC, AnyTLS). The panel draws a self-signed pair
-// on create in the self mode, so the operator sets only the server name unless
-// they bring their own certificate on files or inline. The bound object is
-// mutated in place, the way the xray inbound's nested fields are.
+// that carry one (Hysteria2, TUIC, AnyTLS) and reused for MASQUE, whose TLS has
+// the same common shape. The panel draws a self-signed pair on create in the
+// self mode, so the operator sets only the server name unless they bring their
+// own certificate on files or inline. The bound object is mutated in place, the
+// way the xray inbound's nested fields are.
+import { ref } from 'vue'
 import { t } from '../lib/store.js'
 import HelpTip from './HelpTip.vue'
+import AntIcon from './AntIcon.vue'
 
-// The tls sub-object: { serverName, certMode, certPath, keyPath, cert, key }.
-// A writable model, so the fields two-way bind without mutating a prop.
+// The tls sub-object: { serverName, alpn, minVersion, maxVersion, cipherSuites,
+// certMode, certPath, keyPath, cert, key }. A writable model, so the fields
+// two-way bind without mutating a prop.
 const tls = defineModel({ type: Object, required: true })
 defineProps({
   // A stable prefix for the field ids, so two TLS blocks never share one.
   idPrefix: { type: String, default: 'sb-tls' },
+  // Whether to offer the advanced handshake fields (ALPN, version bounds,
+  // cipher suites). The sing-box inbounds carry the full sing-box TLS block, so
+  // they pass true; MASQUE's own TLS has only the common fields, so it does not.
+  advanced: { type: Boolean, default: false },
 })
 const CERT_MODES = ['self', 'file', 'inline']
+// The TLS versions sing-box accepts for the min/max bound; blank leaves its own
+// default. These mirror model.singboxTLSVersions.
+const TLS_VERSIONS = ['1.0', '1.1', '1.2', '1.3']
+
+// The advanced fields start folded, so the common case -- a server name and a
+// drawn certificate -- stays short; the operator opens them only when they need
+// to pin a version or an ALPN.
+const advOpen = ref(false)
 </script>
 
 <template>
@@ -63,6 +79,53 @@ const CERT_MODES = ['self', 'file', 'inline']
       <label class="ainput block area"><textarea :id="`${idPrefix}-key`" v-model="tls.key" class="ltr" rows="3" autocomplete="off" spellcheck="false" placeholder="-----BEGIN PRIVATE KEY-----"></textarea></label>
     </div>
   </template>
+
+  <!-- The advanced handshake fields, folded away: most inbounds want none of
+       them and ride sing-box's defaults. -->
+  <template v-if="advanced">
+    <button type="button" class="adv-toggle" :aria-expanded="advOpen" @click="advOpen = !advOpen">
+      <AntIcon name="RightOutlined" class="adv-caret" :class="{ open: advOpen }" />
+      {{ t('interface.singboxTlsAdvanced') }}
+    </button>
+    <div v-if="advOpen" class="adv-tls">
+      <div class="arow16">
+        <div class="acol12">
+          <div class="aform-item">
+            <label class="aform-label" :for="`${idPrefix}-alpn`">{{ t('interface.singboxAlpn') }} <HelpTip :text="t('interface.singboxAlpnHint')" /></label>
+            <label class="ainput block"><input :id="`${idPrefix}-alpn`" v-model="tls.alpn" class="ltr" autocomplete="off" spellcheck="false" placeholder="h3, h2, http/1.1" /></label>
+            <p class="field-hint">{{ t('interface.singboxAlpnSub') }}</p>
+          </div>
+        </div>
+        <div class="acol6">
+          <div class="aform-item">
+            <label class="aform-label" :for="`${idPrefix}-minver`">{{ t('interface.singboxMinVersion') }}</label>
+            <div class="aselect">
+              <select :id="`${idPrefix}-minver`" v-model="tls.minVersion">
+                <option value="">{{ t('interface.singboxDefault') }}</option>
+                <option v-for="v in TLS_VERSIONS" :key="v" :value="v">TLS {{ v }}</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="acol6">
+          <div class="aform-item">
+            <label class="aform-label" :for="`${idPrefix}-maxver`">{{ t('interface.singboxMaxVersion') }}</label>
+            <div class="aselect">
+              <select :id="`${idPrefix}-maxver`" v-model="tls.maxVersion">
+                <option value="">{{ t('interface.singboxDefault') }}</option>
+                <option v-for="v in TLS_VERSIONS" :key="v" :value="v">TLS {{ v }}</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="aform-item">
+        <label class="aform-label" :for="`${idPrefix}-ciphers`">{{ t('interface.singboxCipherSuites') }} <HelpTip :text="t('interface.singboxCipherSuitesHint')" /></label>
+        <label class="ainput block"><input :id="`${idPrefix}-ciphers`" v-model="tls.cipherSuites" class="ltr" autocomplete="off" spellcheck="false" placeholder="TLS_AES_128_GCM_SHA256, ..." /></label>
+        <p class="field-hint">{{ t('interface.singboxCipherSuitesSub') }}</p>
+      </div>
+    </div>
+  </template>
 </template>
 
 <style scoped>
@@ -72,8 +135,10 @@ const CERT_MODES = ['self', 'file', 'inline']
 .arow16 { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); margin-inline: -8px; }
 .arow16 > [class^='acol'] { padding-inline: 8px; min-width: 0; }
 .acol12 { grid-column: span 12; }
+.acol6 { grid-column: span 6; }
 @media (max-width: 768px) {
   .acol12 { grid-column: 1 / -1; }
+  .acol6 { grid-column: span 12; }
 }
 
 .section-head {
@@ -87,4 +152,19 @@ const CERT_MODES = ['self', 'file', 'inline']
 
 .field-hint { margin: 5px 0 0; font-size: 11px; line-height: 15px; color: var(--faint); }
 html[lang='fa'] .field-hint { unicode-bidi: plaintext; }
+
+/* The fold handle for the advanced fields: a quiet text button with a caret
+   that turns down when it is open. */
+.adv-toggle {
+  display: inline-flex; align-items: center; gap: 7px;
+  margin: 2px 0 14px;
+  padding: 0; border: 0; background: none; cursor: pointer;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--faint);
+}
+.adv-toggle:hover { color: var(--ink); }
+.adv-caret { font-size: 10px; transition: transform 0.15s; }
+.adv-caret.open { transform: rotate(90deg); }
+html[dir='rtl'] .adv-caret:not(.open) { transform: rotate(180deg); }
+.adv-tls { margin-bottom: 6px; }
 </style>

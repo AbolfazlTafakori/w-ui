@@ -92,6 +92,23 @@ describe('a sing-box inbound, as sent', () => {
     expect(hy.hysteria2).toMatchObject({ ignoreClientBandwidth: true })
     expect(hy.hysteria2).not.toHaveProperty('upMbps')
   })
+
+  it('carries the advanced TLS handshake fields when set, as lists and bounds', () => {
+    const tls = { serverName: 'cdn.example.com', alpn: 'h3, h2 http/1.1', minVersion: '1.2', maxVersion: '1.3', cipherSuites: 'TLS_AES_128_GCM_SHA256,TLS_CHACHA20_POLY1305_SHA256' }
+    const hy = sb('hysteria2', { hysteria2: { tls, obfs: { type: '' }, masquerade: { type: '' }, upMbps: '', downMbps: '', ignoreClientBandwidth: false } })
+    expect(hy.hysteria2.tls).toMatchObject({
+      serverName: 'cdn.example.com',
+      alpn: ['h3', 'h2', 'http/1.1'],
+      minVersion: '1.2',
+      maxVersion: '1.3',
+      cipherSuites: ['TLS_AES_128_GCM_SHA256', 'TLS_CHACHA20_POLY1305_SHA256'],
+    })
+  })
+
+  it('omits the advanced TLS fields when left blank', () => {
+    const an = sb('anytls', { anytls: { tls: { serverName: '', alpn: '', minVersion: '', maxVersion: '', cipherSuites: '' }, paddingScheme: '' } })
+    expect(an.anytls.tls).toEqual({})
+  })
 })
 
 describe('a MASQUE inbound, as sent', () => {
@@ -115,6 +132,13 @@ describe('a MASQUE inbound, as sent', () => {
     expect(out.masque).toEqual({ tls: { serverName: 'vpn.example.com' } }) // self mode is the default, so certMode is not sent
     expect(out).toMatchObject({ dataLimitBytes: 5 * 1073741824, resetCycle: 'monthly' })
     expect(out).not.toHaveProperty('hysteria2')
+  })
+
+  it('never sends the advanced sing-box TLS fields, which MASQUE has no form for', () => {
+    // Even if a stale value rode along on the object, MASQUE's TLS has no ALPN
+    // or version bounds, so the builder emits only the common fields.
+    const out = mq({ masque: { tls: { serverName: 'vpn.example.com', alpn: '', minVersion: '', maxVersion: '', cipherSuites: '' } } })
+    expect(out.masque.tls).toEqual({ serverName: 'vpn.example.com' })
   })
 })
 
