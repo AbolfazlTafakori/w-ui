@@ -204,9 +204,14 @@ export function singboxTlsPayload(t) {
 // are not sent; everything the operator chose is.
 export function hysteria2Payload(h) {
   const out = { tls: singboxTlsPayload(h?.tls) }
-  if (h?.obfs?.type === 'salamander') {
-    out.obfs = { type: 'salamander' }
+  if (h?.obfs?.type === 'salamander' || h?.obfs?.type === 'gecko') {
+    out.obfs = { type: h.obfs.type }
     if ((h.obfs.password || '').trim()) out.obfs.password = h.obfs.password.trim()
+    // The packet-size shaping is gecko's alone.
+    if (h.obfs.type === 'gecko') {
+      if (num(h.obfs.minPacketSize) !== undefined) out.obfs.minPacketSize = num(h.obfs.minPacketSize)
+      if (num(h.obfs.maxPacketSize) !== undefined) out.obfs.maxPacketSize = num(h.obfs.maxPacketSize)
+    }
   }
   const mt = h?.masquerade?.type
   if (mt === 'proxy') out.masquerade = { type: 'proxy', url: (h.masquerade.url || '').trim() }
@@ -215,11 +220,28 @@ export function hysteria2Payload(h) {
     out.masquerade = { type: 'string' }
     if (num(h.masquerade.status) !== undefined) out.masquerade.status = num(h.masquerade.status)
     if ((h.masquerade.content || '').trim()) out.masquerade.content = h.masquerade.content.trim()
+    const headers = parseHeaderLines(h.masquerade.headersText)
+    if (Object.keys(headers).length) out.masquerade.headers = headers
   }
   if (h?.ignoreClientBandwidth) out.ignoreClientBandwidth = true
   else {
     if (num(h?.upMbps) !== undefined) out.upMbps = num(h.upMbps)
     if (num(h?.downMbps) !== undefined) out.downMbps = num(h.downMbps)
+  }
+  if (h?.bbrProfile) out.bbrProfile = h.bbrProfile
+  return out
+}
+
+// parseHeaderLines turns a "Name: value" per-line block into a header object,
+// splitting each line on the first colon and dropping blank or keyless lines.
+export function parseHeaderLines(text) {
+  const out = {}
+  for (const line of (text || '').split(/\r?\n/)) {
+    const i = line.indexOf(':')
+    if (i < 0) continue
+    const name = line.slice(0, i).trim()
+    if (!name) continue
+    out[name] = line.slice(i + 1).trim()
   }
   return out
 }
@@ -254,6 +276,16 @@ export function shadowtlsPayload(s) {
   if (num(s?.handshake?.port) !== undefined) out.handshake.port = num(s.handshake.port)
   if (s?.method) out.method = s.method
   if (s?.wildcardSni && s.wildcardSni !== 'off') out.wildcardSni = s.wildcardSni
+  if (s?.relaxedMode) out.relaxedMode = true
+  const perSni = (s?.handshakeForServerName || [])
+    .map((h) => {
+      const row = { serverName: (h.serverName || '').trim() }
+      if ((h.server || '').trim()) row.server = h.server.trim()
+      if (num(h.port) !== undefined) row.port = num(h.port)
+      return row
+    })
+    .filter((h) => h.serverName)
+  if (perSni.length) out.handshakeForServerName = perSni
   return out
 }
 

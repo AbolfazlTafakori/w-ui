@@ -133,6 +133,29 @@ func TestHysteria2OptionalFields(t *testing.T) {
 	}
 }
 
+// The 1.14 additions: gecko obfs with packet-size shaping, a string masquerade
+// with fixed headers, and the BBR profile.
+func TestHysteria2GeckoHeadersBBR(t *testing.T) {
+	body, _, err := Config(hy2State(`{"tls":{"certMode":"inline","cert":"C","key":"K"},"bbrProfile":"aggressive","obfs":{"type":"gecko","password":"g","minPacketSize":600,"maxPacketSize":1100},"masquerade":{"type":"string","status":404,"content":"no","headers":{"Server":"nginx"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, inbounds := parse(t, body)
+	in, _ := inbounds[0].(map[string]any)
+	if in["bbr_profile"] != "aggressive" {
+		t.Errorf("bbr_profile = %v, want aggressive", in["bbr_profile"])
+	}
+	obfs, _ := in["obfs"].(map[string]any)
+	if obfs["type"] != "gecko" || obfs["min_packet_size"].(float64) != 600 || obfs["max_packet_size"].(float64) != 1100 {
+		t.Errorf("gecko obfs wrong: %v", obfs)
+	}
+	masq, _ := in["masquerade"].(map[string]any)
+	hdrs, _ := masq["headers"].(map[string]any)
+	if masq["type"] != "string" || hdrs["Server"] != "nginx" {
+		t.Errorf("string masquerade headers wrong: %v", masq)
+	}
+}
+
 // The inline/self TLS cert is emitted as a line array; the file mode as paths.
 func TestHysteria2TLSModes(t *testing.T) {
 	body, _, err := Config(hy2State(`{"tls":{"certMode":"inline","serverName":"a.example","alpn":["h3"],"minVersion":"1.3","cert":"-----BEGIN-----\nAAAA\n-----END-----","key":"-----BEGIN KEY-----\nBBBB\n-----END KEY-----"}}`))
@@ -414,6 +437,33 @@ func TestShadowTLSWildcardSNI(t *testing.T) {
 	}
 	if outer["wildcard_sni"] != "authed" {
 		t.Errorf("wildcard_sni = %v, want authed", outer["wildcard_sni"])
+	}
+}
+
+// Relaxing strict mode flips strict_mode off, and per-SNI handshakes ride the
+// cover as a name->target map.
+func TestShadowTLSRelaxedAndPerSNI(t *testing.T) {
+	body, _, err := Config(shadowtlsState(`{"handshake":{"server":"www.apple.com","port":443},"coverPassword":"cover","method":"2022-blake3-aes-128-gcm","serverKey":"SRVKEY","relaxedMode":true,"handshakeForServerName":[{"serverName":"a.example","server":"b.example","port":8443}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, inbounds := parse(t, body)
+	var outer map[string]any
+	for _, raw := range inbounds {
+		if in, _ := raw.(map[string]any); in["type"] == "shadowtls" {
+			outer = in
+		}
+	}
+	if outer == nil {
+		t.Fatalf("no shadowtls cover inbound in %v", inbounds)
+	}
+	if outer["strict_mode"] != false {
+		t.Errorf("strict_mode = %v, want false when relaxed", outer["strict_mode"])
+	}
+	m, _ := outer["handshake_for_server_name"].(map[string]any)
+	h, _ := m["a.example"].(map[string]any)
+	if h["server"] != "b.example" || h["server_port"].(float64) != 8443 {
+		t.Errorf("per-SNI handshake wrong: %v", m)
 	}
 }
 

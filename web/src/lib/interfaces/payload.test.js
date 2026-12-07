@@ -106,6 +106,31 @@ describe('a sing-box inbound, as sent', () => {
     expect(hy.hysteria2).not.toHaveProperty('upMbps')
   })
 
+  it('carries gecko obfs with packet sizes, string masquerade headers and the bbr profile', () => {
+    const hy = sb('hysteria2', { hysteria2: { tls: {}, obfs: { type: 'gecko', password: 'g', minPacketSize: '600', maxPacketSize: '1100' }, masquerade: { type: 'string', status: '404', content: 'no', headersText: 'Server: nginx\nX-A: b' }, upMbps: '', downMbps: '', ignoreClientBandwidth: false, bbrProfile: 'aggressive' } })
+    expect(hy.hysteria2.obfs).toEqual({ type: 'gecko', password: 'g', minPacketSize: 600, maxPacketSize: 1100 })
+    expect(hy.hysteria2.masquerade).toMatchObject({ type: 'string', status: 404, headers: { Server: 'nginx', 'X-A': 'b' } })
+    expect(hy.hysteria2).toMatchObject({ bbrProfile: 'aggressive' })
+  })
+
+  it('omits gecko packet sizes for salamander, and headers when none are given', () => {
+    const hy = sb('hysteria2', { hysteria2: { tls: {}, obfs: { type: 'salamander', password: '', minPacketSize: '600', maxPacketSize: '1100' }, masquerade: { type: 'string', headersText: '' }, upMbps: '', downMbps: '', ignoreClientBandwidth: false } })
+    expect(hy.hysteria2.obfs).toEqual({ type: 'salamander' })
+    expect(hy.hysteria2.masquerade).not.toHaveProperty('headers')
+  })
+
+  it('carries shadowtls relaxed mode and per-name handshakes, dropping blank rows', () => {
+    const s = sb('shadowtls', { shadowtls: { handshake: { server: 'www.apple.com', port: '443' }, method: '2022-blake3-aes-128-gcm', wildcardSni: '', relaxedMode: true, handshakeForServerName: [{ serverName: 'a.example', server: 'b.example', port: '8443' }, { serverName: '', server: 'x', port: '' }] } })
+    expect(s.shadowtls).toMatchObject({ relaxedMode: true, handshakeForServerName: [{ serverName: 'a.example', server: 'b.example', port: 8443 }] })
+    expect(s.shadowtls.handshakeForServerName).toHaveLength(1)
+  })
+
+  it('omits shadowtls relaxed mode and the per-name list when unset', () => {
+    const s = sb('shadowtls', { shadowtls: { handshake: { server: 'www.apple.com', port: '443' }, method: '2022-blake3-aes-128-gcm', wildcardSni: '', relaxedMode: false, handshakeForServerName: [] } })
+    expect(s.shadowtls).not.toHaveProperty('relaxedMode')
+    expect(s.shadowtls).not.toHaveProperty('handshakeForServerName')
+  })
+
   it('carries the advanced TLS handshake fields when set, as lists and bounds', () => {
     const tls = { serverName: 'cdn.example.com', alpn: 'h3, h2 http/1.1', minVersion: '1.2', maxVersion: '1.3', cipherSuites: 'TLS_AES_128_GCM_SHA256,TLS_CHACHA20_POLY1305_SHA256' }
     const hy = sb('hysteria2', { hysteria2: { tls, obfs: { type: '' }, masquerade: { type: '' }, upMbps: '', downMbps: '', ignoreClientBandwidth: false } })

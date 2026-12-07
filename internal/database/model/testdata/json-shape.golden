@@ -361,6 +361,7 @@ Hysteria2Params
 	upMbps int omitempty
 	downMbps int omitempty
 	ignoreClientBandwidth bool omitempty
+	bbrProfile string omitempty
 SingboxTLS
 	serverName string omitempty
 	alpn []string omitempty
@@ -375,12 +376,15 @@ SingboxTLS
 Hysteria2Obfs
 	type model.Hysteria2ObfsType omitempty
 	password string omitempty
+	minPacketSize int omitempty
+	maxPacketSize int omitempty
 Hysteria2Masquerade
 	type model.Hysteria2MasqType omitempty
 	url string omitempty
 	directory string omitempty
 	status int omitempty
 	content string omitempty
+	headers map[string]string omitempty
 JSONField[github.com/abolfazl/w-ui/internal/database/model.TUICParams]
 	V model.TUICParams
 TUICParams
@@ -403,7 +407,13 @@ ShadowTLSParams
 	method string omitempty
 	serverKey string omitempty
 	wildcardSni string omitempty
+	relaxedMode bool omitempty
+	handshakeForServerName []model.ShadowTLSSNIHandshake omitempty
 ShadowTLSHandshake
+	server string omitempty
+	port int omitempty
+ShadowTLSSNIHandshake
+	serverName string
 	server string omitempty
 	port int omitempty
 JSONField[github.com/abolfazl/w-ui/internal/database/model.MASQUEParams]

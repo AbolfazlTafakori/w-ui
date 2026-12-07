@@ -118,7 +118,12 @@ const (
 	// Hysteria2ObfsSalamander scrambles the QUIC packets with a shared
 	// password so a censor cannot fingerprint the handshake.
 	Hysteria2ObfsSalamander Hysteria2ObfsType = "salamander"
+	// Hysteria2ObfsGecko (sing-box 1.14) is a newer QUIC obfuscator that also
+	// shapes the on-wire packet size between a min and a max.
+	Hysteria2ObfsGecko Hysteria2ObfsType = "gecko"
 )
+
+var hysteria2ObfsTypes = []Hysteria2ObfsType{Hysteria2ObfsNone, Hysteria2ObfsSalamander, Hysteria2ObfsGecko}
 
 // Hysteria2Obfs is Hysteria2's packet obfuscation. The password is shared by
 // every device on the inbound and drawn by the panel on create when the layer
@@ -126,6 +131,10 @@ const (
 type Hysteria2Obfs struct {
 	Type     Hysteria2ObfsType `json:"type,omitempty"`
 	Password string            `json:"password,omitempty"`
+	// MinPacketSize and MaxPacketSize bound the on-wire packet size; gecko only.
+	// Zero leaves sing-box's defaults (512 / 1200).
+	MinPacketSize int `json:"minPacketSize,omitempty"`
+	MaxPacketSize int `json:"maxPacketSize,omitempty"`
 }
 
 // Hysteria2MasqType is what Hysteria2's TLS face answers to a plain browser.
@@ -151,6 +160,8 @@ type Hysteria2Masquerade struct {
 	// Status and Content are the fixed response, in the string mode.
 	Status  int    `json:"status,omitempty"`
 	Content string `json:"content,omitempty"`
+	// Headers are extra fixed response headers, in the string mode.
+	Headers map[string]string `json:"headers,omitempty"`
 }
 
 // Hysteria2Params is a Hysteria2 inbound: QUIC with an optional obfuscation
@@ -170,7 +181,14 @@ type Hysteria2Params struct {
 	// (BBR) and ignore the client's bandwidth hints. Mutually exclusive with
 	// the up/down caps.
 	IgnoreClientBandwidth bool `json:"ignoreClientBandwidth,omitempty"`
+	// BBRProfile (sing-box 1.14) picks the BBR congestion-control profile used
+	// when BBR is in play; empty leaves sing-box's default (standard).
+	BBRProfile string `json:"bbrProfile,omitempty"`
 }
+
+// hysteria2BBRProfiles are the BBR profiles sing-box accepts; empty is the
+// default (standard).
+var hysteria2BBRProfiles = []string{"", "conservative", "standard", "aggressive"}
 
 // Normalize settles defaults so an untouched inbound is served the plain way.
 func (p *Hysteria2Params) Normalize() {
@@ -185,6 +203,17 @@ func (p *Hysteria2Params) Normalize() {
 		// No obfuscation means no password to carry.
 		p.Obfs.Password = ""
 	}
+	if p.Obfs.Type != Hysteria2ObfsGecko {
+		// The packet-size shaping is gecko's alone; drop it for anything else so
+		// the stored inbound and what is served agree.
+		p.Obfs.MinPacketSize = 0
+		p.Obfs.MaxPacketSize = 0
+	}
+	if p.Masquerade.Type != Hysteria2MasqString {
+		// The fixed-response fields belong to the string masquerade only.
+		p.Masquerade.Headers = nil
+	}
+	p.BBRProfile = strings.TrimSpace(p.BBRProfile)
 }
 
 // ValidateShape checks everything except the secrets the panel draws on create
@@ -193,8 +222,20 @@ func (p Hysteria2Params) ValidateShape() error {
 	if err := p.TLS.validateShape(); err != nil {
 		return fmt.Errorf("hysteria2: %w", err)
 	}
-	if p.Obfs.Type != Hysteria2ObfsNone && p.Obfs.Type != Hysteria2ObfsSalamander {
+	if !slices.Contains(hysteria2ObfsTypes, p.Obfs.Type) {
 		return fmt.Errorf("hysteria2: unknown obfs type %q", p.Obfs.Type)
+	}
+	if p.Obfs.MinPacketSize < 0 || p.Obfs.MaxPacketSize < 0 {
+		return fmt.Errorf("hysteria2: obfs packet size cannot be negative")
+	}
+	if p.Obfs.MinPacketSize > 0 && p.Obfs.MaxPacketSize > 0 && p.Obfs.MinPacketSize > p.Obfs.MaxPacketSize {
+		return fmt.Errorf("hysteria2: obfs min packet size cannot exceed max")
+	}
+	if (p.Obfs.MinPacketSize > 0 || p.Obfs.MaxPacketSize > 0) && p.Obfs.Type != Hysteria2ObfsGecko {
+		return fmt.Errorf("hysteria2: obfs packet size is only for the gecko obfuscator")
+	}
+	if !slices.Contains(hysteria2BBRProfiles, p.BBRProfile) {
+		return fmt.Errorf("hysteria2: unknown bbr profile %q", p.BBRProfile)
 	}
 	if !slices.Contains(hysteria2MasqTypes, p.Masquerade.Type) {
 		return fmt.Errorf("hysteria2: unknown masquerade type %q", p.Masquerade.Type)
@@ -377,6 +418,22 @@ type ShadowTLSParams struct {
 	// relaying that client's own requested name to the real site rather than the
 	// one fixed handshake target. Empty or "off" keeps the single fixed cover.
 	WildcardSNI string `json:"wildcardSni,omitempty"`
+	// RelaxedMode turns ShadowTLS strict mode off. The cover runs strict by
+	// default (the stored zero value), which rejects clients that do not speak
+	// the v3 strict handshake; relaxing it accepts them at a little less safety.
+	RelaxedMode bool `json:"relaxedMode,omitempty"`
+	// HandshakeForServerName routes specific SNIs to their own handshake target,
+	// so a client asking for one name is relayed to a site that actually serves
+	// it instead of the single default cover. Empty leaves only the default.
+	HandshakeForServerName []ShadowTLSSNIHandshake `json:"handshakeForServerName,omitempty"`
+}
+
+// ShadowTLSSNIHandshake binds one requested server name to its own handshake
+// target, for the per-SNI handshake map.
+type ShadowTLSSNIHandshake struct {
+	ServerName string `json:"serverName"`
+	Server     string `json:"server,omitempty"`
+	Port       int    `json:"port,omitempty"`
 }
 
 // Normalize settles the handshake target and the inner method so an untouched
@@ -400,6 +457,25 @@ func (p *ShadowTLSParams) Normalize() {
 		// config generates the same bytes either way.
 		p.WildcardSNI = ""
 	}
+	// Tidy the per-SNI handshakes: trim each, default the port, and drop the
+	// blank rows an operator left behind, so the stored list is clean.
+	cleaned := p.HandshakeForServerName[:0]
+	for _, h := range p.HandshakeForServerName {
+		h.ServerName = strings.TrimSpace(h.ServerName)
+		h.Server = strings.TrimSpace(h.Server)
+		if h.ServerName == "" {
+			continue
+		}
+		if h.Server != "" && h.Port == 0 {
+			h.Port = 443
+		}
+		cleaned = append(cleaned, h)
+	}
+	if len(cleaned) == 0 {
+		p.HandshakeForServerName = nil
+	} else {
+		p.HandshakeForServerName = cleaned
+	}
 }
 
 // ValidateShape checks everything except the secrets the panel draws on create
@@ -413,6 +489,14 @@ func (p ShadowTLSParams) ValidateShape() error {
 	}
 	if !slices.Contains(shadowTLSWildcard, p.WildcardSNI) {
 		return fmt.Errorf("shadowtls: unknown wildcard sni mode %q", p.WildcardSNI)
+	}
+	for _, h := range p.HandshakeForServerName {
+		if strings.TrimSpace(h.ServerName) == "" {
+			return fmt.Errorf("shadowtls: a per-SNI handshake needs a server name")
+		}
+		if h.Port < 0 || h.Port > 65535 {
+			return fmt.Errorf("shadowtls: per-SNI handshake port out of range for %q", h.ServerName)
+		}
 	}
 	return nil
 }

@@ -317,22 +317,28 @@ const SHADOWTLS_WILDCARD = ['', 'authed', 'all']
 
 const hysteria2Form = (h) => ({
   tls: sbTlsForm(h?.tls),
-  obfs: { type: h?.obfs?.type || '', password: h?.obfs?.password || '' },
+  obfs: {
+    type: h?.obfs?.type || '', password: h?.obfs?.password || '',
+    minPacketSize: h?.obfs?.minPacketSize ? String(h.obfs.minPacketSize) : '',
+    maxPacketSize: h?.obfs?.maxPacketSize ? String(h.obfs.maxPacketSize) : '',
+  },
   masquerade: {
     type: h?.masquerade?.type || '',
     url: h?.masquerade?.url || '',
     directory: h?.masquerade?.directory || '',
     status: h?.masquerade?.status ? String(h.masquerade.status) : '',
     content: h?.masquerade?.content || '',
+    headersText: headersToText(h?.masquerade?.headers),
   },
   upMbps: h?.upMbps ? String(h.upMbps) : '',
   downMbps: h?.downMbps ? String(h.downMbps) : '',
   ignoreClientBandwidth: !!h?.ignoreClientBandwidth,
+  bbrProfile: h?.bbrProfile || '',
 })
 const freshHysteria2 = () => ({
-  tls: freshSbTls(), obfs: { type: '', password: '' },
-  masquerade: { type: '', url: '', directory: '', status: '', content: '' },
-  upMbps: '', downMbps: '', ignoreClientBandwidth: false,
+  tls: freshSbTls(), obfs: { type: '', password: '', minPacketSize: '', maxPacketSize: '' },
+  masquerade: { type: '', url: '', directory: '', status: '', content: '', headersText: '' },
+  upMbps: '', downMbps: '', ignoreClientBandwidth: false, bbrProfile: '',
 })
 const tuicForm = (x) => ({
   tls: sbTlsForm(x?.tls),
@@ -345,12 +351,19 @@ const tuicForm = (x) => ({
 const freshTuic = () => ({ tls: freshSbTls(), congestionControl: '', udpRelayMode: '', zeroRttHandshake: false, heartbeatSeconds: '', authTimeoutSeconds: '' })
 const anytlsForm = (x) => ({ tls: sbTlsForm(x?.tls), paddingScheme: (x?.paddingScheme || []).join('\n') })
 const freshAnytls = () => ({ tls: freshSbTls(), paddingScheme: '' })
+const shadowtlsSniRow = (h) => ({
+  serverName: h?.serverName || '',
+  server: h?.server || '',
+  port: h?.port ? String(h.port) : '',
+})
 const shadowtlsForm = (x) => ({
   handshake: { server: x?.handshake?.server || '', port: x?.handshake?.port ? String(x.handshake.port) : '' },
   method: x?.method || '2022-blake3-aes-128-gcm',
   wildcardSni: x?.wildcardSni || '',
+  relaxedMode: !!x?.relaxedMode,
+  handshakeForServerName: (x?.handshakeForServerName || []).map(shadowtlsSniRow),
 })
-const freshShadowtls = () => ({ handshake: { server: '', port: '' }, method: '2022-blake3-aes-128-gcm', wildcardSni: '' })
+const freshShadowtls = () => ({ handshake: { server: '', port: '' }, method: '2022-blake3-aes-128-gcm', wildcardSni: '', relaxedMode: false, handshakeForServerName: [] })
 // MASQUE carries only a server TLS face; the same TLS sub-form the sing-box
 // protocols use renders it.
 const masqueForm = (m) => ({ tls: sbTlsForm(m?.tls) })
@@ -2512,16 +2525,32 @@ defineExpose({ showError })
                         <select id="if-hy2-obfs" v-model="form.hysteria2.obfs.type">
                           <option value="">{{ t('interface.hy2ObfsNone') }}</option>
                           <option value="salamander">{{ t('interface.hy2ObfsSalamander') }}</option>
+                          <option value="gecko">{{ t('interface.hy2ObfsGecko') }}</option>
                         </select>
                       </div>
                       <p class="field-hint">{{ t('interface.hy2ObfsSub') }}</p>
                     </div>
                   </div>
-                  <div v-if="form.hysteria2.obfs.type === 'salamander'" class="acol12">
+                  <div v-if="form.hysteria2.obfs.type" class="acol12">
                     <div class="aform-item">
                       <label class="aform-label" for="if-hy2-obfspw">{{ t('interface.hy2ObfsPassword') }} <HelpTip :text="t('interface.hy2ObfsPasswordHint')" /></label>
                       <label class="ainput block"><input id="if-hy2-obfspw" v-model="form.hysteria2.obfs.password" class="ltr" autocomplete="off" spellcheck="false" :placeholder="t('interface.singboxDrawn')" /></label>
                       <p class="field-hint">{{ t('interface.hy2ObfsPasswordSub') }}</p>
+                    </div>
+                  </div>
+                </div>
+                <!-- Gecko shapes the on-wire packet size between a min and a max. -->
+                <div v-if="form.hysteria2.obfs.type === 'gecko'" class="arow16">
+                  <div class="acol12">
+                    <div class="aform-item">
+                      <label class="aform-label" for="if-hy2-obfsmin">{{ t('interface.hy2ObfsMinPacket') }} <HelpTip :text="t('interface.hy2ObfsPacketHint')" /></label>
+                      <label class="ainput number"><input id="if-hy2-obfsmin" v-model="form.hysteria2.obfs.minPacketSize" type="number" min="0" class="ltr" placeholder="512" /></label>
+                    </div>
+                  </div>
+                  <div class="acol12">
+                    <div class="aform-item">
+                      <label class="aform-label" for="if-hy2-obfsmax">{{ t('interface.hy2ObfsMaxPacket') }} <HelpTip :text="t('interface.hy2ObfsPacketHint')" /></label>
+                      <label class="ainput number"><input id="if-hy2-obfsmax" v-model="form.hysteria2.obfs.maxPacketSize" type="number" min="0" class="ltr" placeholder="1200" /></label>
                     </div>
                   </div>
                 </div>
@@ -2584,6 +2613,32 @@ defineExpose({ showError })
                     </div>
                   </div>
                 </div>
+
+                <div class="section-head"><span>{{ t('interface.stlsCoverSection') }}</span><span class="section-rule"></span></div>
+                <div class="aform-item">
+                  <div class="opt-card" :class="{ on: form.shadowtls.relaxedMode }">
+                    <div class="opt-text">
+                      <div class="opt-title">{{ t('interface.stlsRelaxed') }}</div>
+                      <div class="opt-desc">{{ t('interface.stlsRelaxedDesc') }}</div>
+                    </div>
+                    <Toggle v-model="form.shadowtls.relaxedMode" :label="t('interface.stlsRelaxed')" />
+                  </div>
+                </div>
+                <!-- Per-SNI handshakes route a specific requested name to its own
+                     cover site, instead of the one default handshake target. -->
+                <div class="aform-item">
+                  <label class="aform-label">{{ t('interface.stlsPerSni') }} <HelpTip :text="t('interface.stlsPerSniHint')" /></label>
+                  <p class="field-hint">{{ t('interface.stlsPerSniSub') }}</p>
+                  <div v-for="(row, i) in form.shadowtls.handshakeForServerName" :key="i" class="fb-row">
+                    <div class="sni-grid">
+                      <label class="ainput sm"><input v-model="row.serverName" class="ltr" autocomplete="off" spellcheck="false" :placeholder="t('interface.stlsPerSniName')" /></label>
+                      <label class="ainput sm"><input v-model="row.server" class="ltr" autocomplete="off" spellcheck="false" :placeholder="t('interface.stlsPerSniServer')" /></label>
+                      <label class="ainput sm number"><input v-model="row.port" type="number" min="1" max="65535" class="ltr" placeholder="443" /></label>
+                    </div>
+                    <button type="button" class="abtn icon ghost" :aria-label="t('action.remove')" @click="form.shadowtls.handshakeForServerName.splice(i, 1)"><AntIcon name="DeleteOutlined" /></button>
+                  </div>
+                  <button type="button" class="abtn sm add-fb" @click="form.shadowtls.handshakeForServerName.push(shadowtlsSniRow())"><AntIcon name="PlusOutlined" />{{ t('interface.stlsPerSniAdd') }}</button>
+                </div>
               </template>
             </div>
 
@@ -2635,6 +2690,11 @@ defineExpose({ showError })
                     </div>
                   </div>
                 </div>
+                <div v-if="form.hysteria2.masquerade.type === 'string'" class="aform-item">
+                  <label class="aform-label" for="if-hy2-masqheaders">{{ t('interface.hy2MasqHeaders') }} <HelpTip :text="t('interface.hy2MasqHeadersHint')" /></label>
+                  <label class="ainput block area"><textarea id="if-hy2-masqheaders" v-model="form.hysteria2.masquerade.headersText" class="ltr" rows="3" autocomplete="off" spellcheck="false" :placeholder="t('interface.hy2MasqHeadersPlaceholder')"></textarea></label>
+                  <p class="field-hint">{{ t('interface.hy2MasqHeadersSub') }}</p>
+                </div>
 
                 <div class="section-head"><span>{{ t('interface.hy2BandwidthSection') }}</span><span class="section-rule"></span></div>
                 <div class="aform-item">
@@ -2657,6 +2717,22 @@ defineExpose({ showError })
                     <div class="aform-item">
                       <label class="aform-label" for="if-hy2-down">{{ t('interface.hy2Down') }} <HelpTip :text="t('interface.hy2BandwidthHint')" /></label>
                       <label class="ainput number"><input id="if-hy2-down" v-model="form.hysteria2.downMbps" type="number" min="0" class="ltr" placeholder="0" /></label>
+                    </div>
+                  </div>
+                </div>
+                <div class="arow16">
+                  <div class="acol12">
+                    <div class="aform-item">
+                      <label class="aform-label" for="if-hy2-bbr">{{ t('interface.hy2BbrProfile') }} <HelpTip :text="t('interface.hy2BbrProfileHint')" /></label>
+                      <div class="aselect">
+                        <select id="if-hy2-bbr" v-model="form.hysteria2.bbrProfile">
+                          <option value="">{{ t('interface.singboxDefault') }}</option>
+                          <option value="conservative">conservative</option>
+                          <option value="standard">standard</option>
+                          <option value="aggressive">aggressive</option>
+                        </select>
+                      </div>
+                      <p class="field-hint">{{ t('interface.hy2BbrProfileSub') }}</p>
                     </div>
                   </div>
                 </div>
@@ -2784,6 +2860,9 @@ defineExpose({ showError })
 .fb-intro { margin-top: -4px; margin-bottom: 8px; }
 .fb-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .fb-grid { flex: 1; display: grid; grid-template-columns: 1.2fr 0.8fr 1fr 1fr 0.6fr; gap: 6px; min-width: 0; }
+/* A per-SNI handshake row: the requested name, its cover server, and the port. */
+.sni-grid { flex: 1; display: grid; grid-template-columns: 1.3fr 1.3fr 0.6fr; gap: 6px; min-width: 0; align-items: stretch; }
+.sni-grid .ainput.sm { min-width: 0; height: 32px; padding-top: 0; padding-bottom: 0; display: flex; align-items: center; }
 /* The external-proxy row carries more fields than a fallback: address, port,
    security, remark, sni, fingerprint, alpn. Its own column track keeps each one
    legible, and the selects align to the inputs' height. */

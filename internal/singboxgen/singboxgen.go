@@ -126,19 +126,23 @@ type hy2Params struct {
 	UpMbps     int     `json:"upMbps"`
 	DownMbps   int     `json:"downMbps"`
 	IgnoreCB   bool    `json:"ignoreClientBandwidth"`
+	BBRProfile string  `json:"bbrProfile"`
 }
 
 type hy2Obfs struct {
-	Type     string `json:"type"`
-	Password string `json:"password"`
+	Type          string `json:"type"`
+	Password      string `json:"password"`
+	MinPacketSize int    `json:"minPacketSize"`
+	MaxPacketSize int    `json:"maxPacketSize"`
 }
 
 type hy2Masq struct {
-	Type      string `json:"type"`
-	URL       string `json:"url"`
-	Directory string `json:"directory"`
-	Status    int    `json:"status"`
-	Content   string `json:"content"`
+	Type      string            `json:"type"`
+	URL       string            `json:"url"`
+	Directory string            `json:"directory"`
+	Status    int               `json:"status"`
+	Content   string            `json:"content"`
+	Headers   map[string]string `json:"headers"`
 }
 
 // sbTLS mirrors model.SingboxTLS' JSON shape.
@@ -186,8 +190,18 @@ func hysteria2Inbound(iface sbconf.Iface) ([]any, []string, []string, string, er
 	if p.IgnoreCB {
 		in["ignore_client_bandwidth"] = true
 	}
+	if p.BBRProfile != "" {
+		in["bbr_profile"] = p.BBRProfile
+	}
 	if p.Obfs.Type != "" {
-		in["obfs"] = map[string]any{"type": p.Obfs.Type, "password": p.Obfs.Password}
+		obfs := map[string]any{"type": p.Obfs.Type, "password": p.Obfs.Password}
+		if p.Obfs.MinPacketSize > 0 {
+			obfs["min_packet_size"] = p.Obfs.MinPacketSize
+		}
+		if p.Obfs.MaxPacketSize > 0 {
+			obfs["max_packet_size"] = p.Obfs.MaxPacketSize
+		}
+		in["obfs"] = obfs
 	}
 	if m := masqBlock(p.Masquerade); m != nil {
 		in["masquerade"] = m
@@ -206,6 +220,9 @@ func masqBlock(m hy2Masq) any {
 		b := map[string]any{"type": "string"}
 		if m.Status > 0 {
 			b["status_code"] = m.Status
+		}
+		if len(m.Headers) > 0 {
+			b["headers"] = m.Headers
 		}
 		if m.Content != "" {
 			b["content"] = m.Content
@@ -317,6 +334,12 @@ type shadowtlsParams struct {
 	Method        string `json:"method"`
 	ServerKey     string `json:"serverKey"`
 	WildcardSNI   string `json:"wildcardSni"`
+	RelaxedMode   bool   `json:"relaxedMode"`
+	HandshakeForServerName []struct {
+		ServerName string `json:"serverName"`
+		Server     string `json:"server"`
+		Port       int    `json:"port"`
+	} `json:"handshakeForServerName"`
 }
 
 // shadowtlsInbound builds the paired ShadowTLS + inner Shadowsocks inbounds. The
@@ -349,7 +372,7 @@ func shadowtlsInbound(iface sbconf.Iface) ([]any, []string, []string, string, er
 		// config load. One shared cover user is enough -- the per-user keys live
 		// on the inner Shadowsocks, which is what meters.
 		"users":       []any{map[string]any{"name": outerTag + "-cover", "password": p.CoverPassword}},
-		"strict_mode": true,
+		"strict_mode": !p.RelaxedMode,
 		"handshake": map[string]any{
 			"server":      p.Handshake.Server,
 			"server_port": p.Handshake.Port,
@@ -360,6 +383,20 @@ func shadowtlsInbound(iface sbconf.Iface) ([]any, []string, []string, string, er
 	// site; without it the cover only ever presents its one handshake target.
 	if p.WildcardSNI != "" && p.WildcardSNI != "off" {
 		outer["wildcard_sni"] = p.WildcardSNI
+	}
+	// Per-SNI handshakes route specific requested names to their own cover site,
+	// keyed by the name the client asks for.
+	if len(p.HandshakeForServerName) > 0 {
+		m := map[string]any{}
+		for _, h := range p.HandshakeForServerName {
+			if h.ServerName == "" {
+				continue
+			}
+			m[h.ServerName] = map[string]any{"server": h.Server, "server_port": h.Port}
+		}
+		if len(m) > 0 {
+			outer["handshake_for_server_name"] = m
+		}
 	}
 	// The inner Shadowsocks does not listen on a socket: it receives the
 	// decrypted stream from the ShadowTLS layer through the detour.
