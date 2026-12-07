@@ -847,6 +847,17 @@ type XrayReality struct {
 	MinClientVer string `json:"minClientVer,omitempty"`
 	MaxClientVer string `json:"maxClientVer,omitempty"`
 	MaxTimeDiff  int    `json:"maxTimeDiff,omitempty"`
+
+	// PostQuantum turns on Reality's ML-DSA-65 (FIPS 204) signature, beside the
+	// x25519 handshake, so the server proves itself with a post-quantum key a
+	// future quantum computer still cannot forge. When on, the panel draws the
+	// pair: MLDSA65Seed is the 32-byte seed the server signs from (base64url,
+	// server-side), MLDSA65Verify the public key a client checks with (base64url,
+	// carried in links as the "pqv" parameter). Off leaves both empty and the
+	// inbound generates exactly as a pre-PQ one.
+	PostQuantum   bool   `json:"postQuantum,omitempty"`
+	MLDSA65Seed   string `json:"mldsa65Seed,omitempty"`   // base64url, server side
+	MLDSA65Verify string `json:"mldsa65Verify,omitempty"` // base64url, handed to clients
 }
 
 // XrayFallback is one fallback target on a VLESS or Trojan inbound that shares

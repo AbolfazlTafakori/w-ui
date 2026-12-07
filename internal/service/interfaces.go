@@ -1256,6 +1256,15 @@ func drawXrayKeys(p *model.XrayParams) error {
 			}
 			p.Reality.ShortIDs = []string{sid}
 		}
+		if p.Reality.PostQuantum && (p.Reality.MLDSA65Seed == "" || p.Reality.MLDSA65Verify == "") {
+			// The ML-DSA-65 pair, drawn beside the x25519 one: the seed stays on
+			// the server, the verify key goes to clients.
+			seed, verify, err := xraykey.NewRealityMLDSA65()
+			if err != nil {
+				return err
+			}
+			p.Reality.MLDSA65Seed, p.Reality.MLDSA65Verify = seed, verify
+		}
 	}
 	if p.Variant == model.XrayShadowsocks && p.SSPassword == "" {
 		// The inbound-wide server key every device's key is joined to.
@@ -1383,6 +1392,17 @@ func carryXraySecrets(p *model.XrayParams, old model.XrayParams) {
 		}
 		if len(p.Reality.ShortIDs) == 0 {
 			p.Reality.ShortIDs = old.Reality.ShortIDs
+		}
+		// The post-quantum pair is kept while it stays on, so an edit does not
+		// reissue the verify key its customers' links already carry. Turning it
+		// off drops the pair; turning it on later has drawXrayKeys mint a fresh one.
+		if p.Reality.PostQuantum && old.Reality.PostQuantum {
+			if p.Reality.MLDSA65Seed == "" {
+				p.Reality.MLDSA65Seed = old.Reality.MLDSA65Seed
+			}
+			if p.Reality.MLDSA65Verify == "" {
+				p.Reality.MLDSA65Verify = old.Reality.MLDSA65Verify
+			}
 		}
 	}
 	if p.Variant == model.XrayShadowsocks && old.Variant == model.XrayShadowsocks &&

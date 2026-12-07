@@ -1,6 +1,8 @@
 package xraykey
 
 import (
+	"bytes"
+	"crypto/mldsa"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
@@ -43,6 +45,38 @@ func TestNewRealityKeysAre32ByteBase64url(t *testing.T) {
 	}
 	if priv == pub {
 		t.Fatal("private and public key are the same")
+	}
+}
+
+// TestNewRealityMLDSA65 checks the post-quantum pair: the seed is 32 base64url
+// bytes, the verify key is the 1952-byte ML-DSA-65 public key, and the two
+// belong together -- deriving the key from the seed reproduces the verify bytes.
+func TestNewRealityMLDSA65(t *testing.T) {
+	seed, verify, err := NewRealityMLDSA65()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sb, err := base64.RawURLEncoding.DecodeString(seed)
+	if err != nil {
+		t.Fatalf("seed is not base64url: %v", err)
+	}
+	if len(sb) != mldsa.PrivateKeySize {
+		t.Fatalf("seed is %d bytes, want %d", len(sb), mldsa.PrivateKeySize)
+	}
+	vb, err := base64.RawURLEncoding.DecodeString(verify)
+	if err != nil {
+		t.Fatalf("verify is not base64url: %v", err)
+	}
+	// The pair belongs together: the verify key is exactly what the seed grows.
+	sk, err := mldsa.NewPrivateKey(mldsa.MLDSA65(), sb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sk.PublicKey().Bytes(); !bytes.Equal(got, vb) {
+		t.Fatalf("verify key does not match the seed's public key (%d vs %d bytes)", len(vb), len(got))
+	}
+	if seed == verify {
+		t.Fatal("seed and verify are the same")
 	}
 }
 

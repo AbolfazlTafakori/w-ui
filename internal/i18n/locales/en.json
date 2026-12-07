@@ -1371,6 +1371,8 @@
   "interface.xrayMaxTimeDiffHint": "Tolerated clock skew between client and server; 0 uses xray's default.",
   "interface.xrayRealityShow": "Handshake log",
   "interface.xrayRealityShowDesc": "Log the Reality handshake for debugging; leave off in production.",
+  "interface.xrayRealityPq": "Post-quantum (ML-DSA-65)",
+  "interface.xrayRealityPqDesc": "Sign the Reality handshake with an ML-DSA-65 key too, so it holds up against a future quantum computer. The panel draws the pair; the client must be recent enough to speak it.",
   "interface.xrayCertMode": "Certificate source",
   "interface.xrayCertInline": "Paste PEM",
   "interface.xrayCertFile": "File paths on the server",

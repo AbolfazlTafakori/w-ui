@@ -1371,6 +1371,8 @@
   "interface.xrayMaxTimeDiffHint": "客户端与服务器之间允许的时钟偏差；0 表示使用 xray 默认值。",
   "interface.xrayRealityShow": "握手日志",
   "interface.xrayRealityShowDesc": "记录 Reality 握手以便调试；生产环境请保持关闭。",
+  "interface.xrayRealityPq": "后量子（ML-DSA-65）",
+  "interface.xrayRealityPqDesc": "再用一个 ML-DSA-65 密钥为 Reality 握手签名，使其能抵御未来的量子计算机。密钥对由面板生成；客户端需足够新才能支持。",
   "interface.xrayCertMode": "证书来源",
   "interface.xrayCertInline": "粘贴 PEM",
   "interface.xrayCertFile": "服务器上的文件路径",

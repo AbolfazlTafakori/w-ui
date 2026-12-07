@@ -223,6 +223,7 @@ type inboundReal struct {
 	MinClientVer string   `json:"minClientVer"`
 	MaxClientVer string   `json:"maxClientVer"`
 	MaxTimeDiff  int      `json:"maxTimeDiff"`
+	MLDSA65Seed  string   `json:"mldsa65Seed"`
 }
 
 // Config builds the xray config.json for one inbound and its devices. apiPort
@@ -766,6 +767,12 @@ func streamSettings(in inbound) (map[string]any, error) {
 		}
 		if in.Reality.MaxTimeDiff > 0 {
 			reality["maxTimeDiff"] = in.Reality.MaxTimeDiff
+		}
+		if in.Reality.MLDSA65Seed != "" {
+			// The server's post-quantum signing seed; xray grows the ML-DSA-65
+			// key from it. Emitted only when the operator turned PQ on, so a
+			// pre-PQ inbound's config is byte-identical.
+			reality["mldsa65Seed"] = in.Reality.MLDSA65Seed
 		}
 		s["realitySettings"] = reality
 	default:

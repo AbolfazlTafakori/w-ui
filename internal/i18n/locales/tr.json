@@ -1371,6 +1371,8 @@
   "interface.xrayMaxTimeDiffHint": "İstemci ile sunucu arasında kabul edilen saat farkı; 0 xray varsayılanını kullanır.",
   "interface.xrayRealityShow": "El sıkışma günlüğü",
   "interface.xrayRealityShowDesc": "Hata ayıklama için Reality el sıkışmasını günlüğe al; üretimde kapalı bırakın.",
+  "interface.xrayRealityPq": "Post-kuantum (ML-DSA-65)",
+  "interface.xrayRealityPqDesc": "Reality el sıkışmasını bir de ML-DSA-65 anahtarıyla imzala, böylece gelecekteki bir kuantum bilgisayara karşı dayanır. Çifti panel üretir; istemci bunu konuşabilecek kadar yeni olmalı.",
   "interface.xrayCertMode": "Sertifika kaynağı",
   "interface.xrayCertInline": "PEM yapıştır",
   "interface.xrayCertFile": "Sunucudaki dosya yolları",

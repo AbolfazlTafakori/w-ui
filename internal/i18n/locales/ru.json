@@ -1371,6 +1371,8 @@
   "interface.xrayMaxTimeDiffHint": "Допустимое расхождение часов клиента и сервера; 0 — значение xray по умолчанию.",
   "interface.xrayRealityShow": "Журнал рукопожатия",
   "interface.xrayRealityShowDesc": "Записывать рукопожатие Reality для отладки; в бою оставьте выключенным.",
+  "interface.xrayRealityPq": "Постквантовый (ML-DSA-65)",
+  "interface.xrayRealityPqDesc": "Подписывать рукопожатие Reality ещё и ключом ML-DSA-65, чтобы оно устояло перед будущим квантовым компьютером. Пару ключей создаёт панель; клиент должен быть достаточно новым, чтобы её понимать.",
   "interface.xrayCertMode": "Источник сертификата",
   "interface.xrayCertInline": "Вставить PEM",
   "interface.xrayCertFile": "Пути к файлам на сервере",

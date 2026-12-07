@@ -135,6 +135,9 @@ describe('the xray form, folded to the wire', () => {
     expect(xrayPayload(base).reality).toEqual({ dest: 'd.com:443', serverNames: ['d.com'] })
     const r = xrayPayload({ ...base, realityShow: true, realityXver: '1', minClientVer: '1.8.0', maxTimeDiff: '70000' })
     expect(r.reality).toMatchObject({ show: true, xver: 1, minClientVer: '1.8.0', maxTimeDiff: 70000 })
+    // Post-quantum sends only the flag; the panel draws the ml-dsa-65 pair.
+    expect(xrayPayload(base).reality).not.toHaveProperty('postQuantum')
+    expect(xrayPayload({ ...base, realityPq: true }).reality).toMatchObject({ postQuantum: true })
   })
 
   it('folds the full sniffing policy, emitted only when sniffing is on', () => {

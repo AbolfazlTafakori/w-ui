@@ -508,6 +508,8 @@ export function xrayPayload(x) {
     if ((x?.minClientVer || '').trim()) out.reality.minClientVer = x.minClientVer.trim()
     if ((x?.maxClientVer || '').trim()) out.reality.maxClientVer = x.maxClientVer.trim()
     if (num(x?.maxTimeDiff) !== undefined) out.reality.maxTimeDiff = num(x.maxTimeDiff)
+    // The panel draws the ML-DSA-65 pair; the form sends only that it is on.
+    if (x?.realityPq) out.reality.postQuantum = true
   } else if (security === 'tls') {
     out.fingerprint = x?.fingerprint || 'chrome'
     const usePanelCert = x?.usePanelCert !== false

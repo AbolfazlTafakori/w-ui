@@ -60,6 +60,17 @@ func TestXrayParamsValidate(t *testing.T) {
 		{"reality without dest", func() XrayParams { p := validReality(); p.Reality.Dest = ""; return p }(), false},
 		{"reality without server names", func() XrayParams { p := validReality(); p.Reality.ServerNames = nil; return p }(), false},
 		{"reality without keys", func() XrayParams { p := validReality(); p.Reality.PublicKey = ""; return p }(), false},
+		{"reality post-quantum with its pair", func() XrayParams {
+			p := validReality()
+			p.Reality.PostQuantum = true
+			p.Reality.MLDSA65Seed, p.Reality.MLDSA65Verify = "SEED", "VERIFY"
+			return p
+		}(), true},
+		{"reality post-quantum without its pair rejected", func() XrayParams {
+			p := validReality()
+			p.Reality.PostQuantum = true
+			return p
+		}(), false},
 		{"tls without a certificate", XrayParams{Variant: XrayVLESS, Transport: XrayWS, Security: XraySecurityTLS}, false},
 		{"flow on plain security rejected", XrayParams{Variant: XrayVLESS, Transport: XrayTCP, Security: XraySecurityNone, Flow: "xtls-rprx-vision"}, false},
 		{"unknown flow", func() XrayParams { p := validReality(); p.Flow = "made-up"; return p }(), false},

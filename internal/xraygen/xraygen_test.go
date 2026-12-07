@@ -301,10 +301,29 @@ func TestRealityZeroExtras(t *testing.T) {
 	if r["show"] != false {
 		t.Fatalf("reality show default: %v", r)
 	}
-	for _, k := range []string{"xver", "minClientVer", "maxClientVer", "maxTimeDiff"} {
+	for _, k := range []string{"xver", "minClientVer", "maxClientVer", "maxTimeDiff", "mldsa65Seed"} {
 		if _, ok := r[k]; ok {
 			t.Errorf("reality wrote %q when unset", k)
 		}
+	}
+}
+
+// A post-quantum reality inbound carries its ml-dsa-65 seed into the server
+// config; a non-PQ one writes none, so it stays byte-identical to before.
+func TestRealityPostQuantum(t *testing.T) {
+	body, err := Config(stateWith(`{"variant":"vless","transport":"tcp","security":"reality","reality":{"dest":"d:443","serverNames":["d"],"privateKey":"priv","postQuantum":true,"mldsa65Seed":"SEED","mldsa65Verify":"VERIFY"}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served := parse(t, body)
+	r, _ := served["streamSettings"].(map[string]any)["realitySettings"].(map[string]any)
+	if r["mldsa65Seed"] != "SEED" {
+		t.Fatalf("reality mldsa65Seed: %v", r)
+	}
+	// The public verify key is the client's, not the server's: it never reaches
+	// the generated config.
+	if _, ok := r["mldsa65Verify"]; ok {
+		t.Errorf("the verify key leaked into the server config: %v", r)
 	}
 }
 

@@ -1371,6 +1371,8 @@
   "interface.xrayMaxTimeDiffHint": "اختلاف ساعت مجاز میان کلاینت و سرور؛ ۰ یعنی پیش‌فرض xray.",
   "interface.xrayRealityShow": "ثبت دست‌دهی",
   "interface.xrayRealityShowDesc": "دست‌دهی Reality را برای اشکال‌زدایی ثبت کن؛ در محیط واقعی خاموش بگذار.",
+  "interface.xrayRealityPq": "پست‌کوانتوم (ML-DSA-65)",
+  "interface.xrayRealityPqDesc": "دست‌دهی Reality را با کلید ML-DSA-65 هم امضا کن تا در برابر کامپیوتر کوانتومی آینده هم مقاوم باشد. پنل جفت کلید را می‌کشد؛ کلاینت باید به‌قدر کافی جدید باشد تا از پسش بربیاید.",
   "interface.xrayCertMode": "منبع گواهی",
   "interface.xrayCertInline": "چسباندن PEM",
   "interface.xrayCertFile": "مسیر فایل روی سرور",

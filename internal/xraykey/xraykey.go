@@ -7,6 +7,7 @@ package xraykey
 
 import (
 	"crypto/ecdh"
+	"crypto/mldsa"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/binary"
@@ -36,6 +37,24 @@ func NewReality() (private, public string, err error) {
 	}
 	enc := base64.RawURLEncoding
 	return enc.EncodeToString(priv.Bytes()), enc.EncodeToString(priv.PublicKey().Bytes()), nil
+}
+
+// NewRealityMLDSA65 makes a Reality inbound's post-quantum signature pair:
+// ML-DSA-65 (FIPS 204). The seed is the server's -- the 32 random bytes the
+// signing key is grown from -- and the verify key is the public one a client
+// checks a handshake against. Both are base64url without padding, the encoding
+// xray's own `xray mldsa65` writes and reads, matching NewReality's x25519 keys.
+func NewRealityMLDSA65() (seed, verify string, err error) {
+	s := make([]byte, mldsa.PrivateKeySize) // 32: the seed is the private key
+	if _, err := rand.Read(s); err != nil {
+		return "", "", fmt.Errorf("xraykey: %w", err)
+	}
+	sk, err := mldsa.NewPrivateKey(mldsa.MLDSA65(), s)
+	if err != nil {
+		return "", "", fmt.Errorf("xraykey: %w", err)
+	}
+	enc := base64.RawURLEncoding
+	return enc.EncodeToString(s), enc.EncodeToString(sk.PublicKey().Bytes()), nil
 }
 
 // NewShortID is a Reality short id: eight random hex characters, one of the

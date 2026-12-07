@@ -154,6 +154,11 @@ func streamQuery(p model.XrayParams) url.Values {
 		if p.Reality.SpiderX != "" {
 			q.Set("spx", p.Reality.SpiderX)
 		}
+		if p.Reality.MLDSA65Verify != "" {
+			// The post-quantum public key the client verifies the handshake
+			// against; xray reads it from the link's "pqv" parameter.
+			q.Set("pqv", p.Reality.MLDSA65Verify)
+		}
 		q.Set("fp", fingerprint(p))
 	case model.XraySecurityTLS:
 		if sni := tlsSNI(p); sni != "" {
@@ -245,6 +250,9 @@ func vmess(iface *model.Interface, acc *model.Account, name string) string {
 		}
 		if p.Reality.SpiderX != "" {
 			j["spx"] = p.Reality.SpiderX
+		}
+		if p.Reality.MLDSA65Verify != "" {
+			j["pqv"] = p.Reality.MLDSA65Verify
 		}
 		j["fp"] = fingerprint(p)
 	case model.XraySecurityTLS:

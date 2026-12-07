@@ -185,6 +185,20 @@ func TestTlsRealityDetailInLinks(t *testing.T) {
 	if q.Get("fp") != "firefox" || q.Get("spx") != "/x" {
 		t.Fatalf("reality fp/spx: fp=%q spx=%q", q.Get("fp"), q.Get("spx"))
 	}
+	// A non-PQ reality link carries no pqv.
+	if q.Get("pqv") != "" {
+		t.Fatalf("pqv on a non-PQ link: %q", q.Get("pqv"))
+	}
+
+	// A post-quantum reality link carries the verify key in the pqv param.
+	link = VLESS(ifaceWith(model.XrayParams{
+		Variant: model.XrayVLESS, Transport: model.XrayTCP, Security: model.XraySecurityReality,
+		Reality: model.XrayReality{ServerNames: []string{"d"}, PublicKey: "P", PostQuantum: true, MLDSA65Verify: "VERIFYKEY"},
+	}), dev(), "pq")
+	_, q = parseLink(t, link)
+	if q.Get("pqv") != "VERIFYKEY" {
+		t.Fatalf("reality pqv: %q", q.Get("pqv"))
+	}
 
 	// TLS: the chosen fingerprint and ALPN.
 	link = VLESS(ifaceWith(model.XrayParams{

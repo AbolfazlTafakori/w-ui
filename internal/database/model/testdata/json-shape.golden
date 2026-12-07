@@ -265,6 +265,9 @@ XrayReality
 	minClientVer string omitempty
 	maxClientVer string omitempty
 	maxTimeDiff int omitempty
+	postQuantum bool omitempty
+	mldsa65Seed string omitempty
+	mldsa65Verify string omitempty
 XrayVlessEnc
 	on bool omitempty
 	privateKey string omitempty

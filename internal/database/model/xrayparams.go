@@ -109,6 +109,14 @@ func (p *XrayParams) Normalize() {
 	if p.Security == XraySecurityReality && p.Variant != XrayVLESS && p.Variant != XrayTrojan {
 		p.Security = XraySecurityTLS
 	}
+	// Post-quantum is Reality's alone; off any other security it is meaningless,
+	// so it and its pair are cleared rather than carried into a config that would
+	// never read them.
+	if p.Security != XraySecurityReality {
+		p.Reality.PostQuantum = false
+		p.Reality.MLDSA65Seed = ""
+		p.Reality.MLDSA65Verify = ""
+	}
 	// Flow belongs only to VLESS on a real TLS layer; carried anywhere else it
 	// is a client-breaking mismatch, so it is cleared rather than trusted.
 	// Turning flow off explicitly clears it too, so the stored inbound and the
@@ -498,6 +506,10 @@ func (p XrayParams) Validate() error {
 	if p.Security == XraySecurityReality &&
 		(strings.TrimSpace(p.Reality.PrivateKey) == "" || strings.TrimSpace(p.Reality.PublicKey) == "") {
 		return fmt.Errorf("xray: reality needs its key pair")
+	}
+	if p.Security == XraySecurityReality && p.Reality.PostQuantum &&
+		(strings.TrimSpace(p.Reality.MLDSA65Seed) == "" || strings.TrimSpace(p.Reality.MLDSA65Verify) == "") {
+		return fmt.Errorf("xray: reality post-quantum needs its ml-dsa-65 pair")
 	}
 	if p.Variant == XrayShadowsocks && strings.TrimSpace(p.SSPassword) == "" {
 		return fmt.Errorf("xray: shadowsocks needs its server key")

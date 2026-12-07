@@ -107,7 +107,7 @@ const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality',
   certMode: 'inline', cert: '', key: '', certFile: '', keyFile: '', ocspStapling: '', buildChain: false,
   // Reality detail beyond the SNI and spiderX: the handshake log, the PROXY
   // version in front of the target, the client-version bounds and clock skew.
-  realityShow: false, realityXver: '', minClientVer: '', maxClientVer: '', maxTimeDiff: '',
+  realityShow: false, realityPq: false, realityXver: '', minClientVer: '', maxClientVer: '', maxTimeDiff: '',
   // Shadowsocks network and replay check, and the full sniffing policy and
   // multi-fallback list.
   ssNetwork: 'tcp,udp', ivCheck: false, sniffOpts: XRAY_SNIFF_DEFAULTS(), fallbacks: [], raw: XRAY_RAW_DEFAULTS(),
@@ -272,6 +272,7 @@ const xrayForm = (x) =>
         ocspStapling: x.tls?.ocspStapling ? String(x.tls.ocspStapling) : '',
         buildChain: !!x.tls?.buildChain,
         realityShow: !!x.reality?.show,
+        realityPq: !!x.reality?.postQuantum,
         realityXver: x.reality?.xver ? String(x.reality.xver) : '',
         minClientVer: x.reality?.minClientVer || '',
         maxClientVer: x.reality?.maxClientVer || '',
@@ -2030,6 +2031,15 @@ defineExpose({ showError })
                   <div class="arow16">
                     <div class="acol12"><div class="aform-item"><label class="aform-label" for="if-xray-rtd">{{ t('interface.xrayMaxTimeDiff') }}</label><label class="ainput number"><input id="if-xray-rtd" v-model="form.xray.maxTimeDiff" type="number" min="0" class="ltr" placeholder="0" /></label><p class="field-hint">{{ t('interface.xrayMaxTimeDiffHint') }}</p></div></div>
                     <div class="acol12"><div class="aform-item"><div class="opt-card" :class="{ on: form.xray.realityShow }"><div class="opt-text"><div class="opt-title">{{ t('interface.xrayRealityShow') }}</div><div class="opt-desc">{{ t('interface.xrayRealityShowDesc') }}</div></div><Toggle v-model="form.xray.realityShow" :label="t('interface.xrayRealityShow')" /></div></div></div>
+                  </div>
+                  <div class="aform-item">
+                    <div class="opt-card" :class="{ on: form.xray.realityPq }">
+                      <div class="opt-text">
+                        <div class="opt-title">{{ t('interface.xrayRealityPq') }}</div>
+                        <div class="opt-desc">{{ t('interface.xrayRealityPqDesc') }}</div>
+                      </div>
+                      <Toggle v-model="form.xray.realityPq" :label="t('interface.xrayRealityPq')" />
+                    </div>
                   </div>
                   <div class="aalert info slim"><AntIcon name="InfoCircleOutlined" /><span>{{ t('interface.xrayKeysNote') }}</span></div>
                 </template>
