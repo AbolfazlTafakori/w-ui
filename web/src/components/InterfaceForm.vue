@@ -581,6 +581,36 @@ const isMasque = computed(() => form.value.protocol === 'masque')
 // plus MASQUE, which shares the family card and variant selector even though it
 // runs on its own engine for now.
 const isSingboxGroup = computed(() => isSingbox.value || isMasque.value)
+// The sing-box family is a dense form too, so it is tabbed the same way as the
+// native xray inbound: identity and allowance on Basics, the cover layer on
+// Security, the per-protocol tuning on Advanced. Panels stay mounted (v-show),
+// so switching tabs never drops a half-filled field.
+const SINGBOX_TABS = [
+  { key: 'basics', icon: 'ProfileOutlined' },
+  { key: 'security', icon: 'SafetyCertificateOutlined' },
+  { key: 'advanced', icon: 'CodeOutlined' },
+]
+const singboxTab = ref('basics')
+// Which tab owns a field, so a server refusal opens the tab the bad field is on
+// rather than leaving the operator on a panel that looks fine.
+const SINGBOX_FIELD_TAB = {
+  name: 'basics', endpointHost: 'basics', subnet: 'basics', listenPort: 'basics',
+  nodeId: 'basics', dataLimitBytes: 'basics', resetCycle: 'basics', expiresAtMs: 'basics',
+}
+// ShadowTLS and MASQUE carry no per-protocol tuning, so their Advanced tab would
+// be empty: it is dropped rather than shown bare.
+const singboxVisibleTabs = computed(() =>
+  isShadowtls.value || isMasque.value
+    ? SINGBOX_TABS.filter((tb) => tb.key !== 'advanced')
+    : SINGBOX_TABS,
+)
+// A hidden tab never stays selected: switching to a variant that lacks the
+// current tab lands back on Basics.
+watch(() => form.value.protocol, () => {
+  if (!singboxVisibleTabs.value.some((tb) => tb.key === singboxTab.value)) {
+    singboxTab.value = 'basics'
+  }
+})
 // The subscription share address is a custom host, so its field joins the row.
 const shareIsCustom = computed(() => form.value.xray?.shareAddrStrategy === 'custom')
 // The uTLS fingerprints a device may present, so a TLS or Reality handshake
@@ -872,6 +902,7 @@ function showError(err) {
     // On a tabbed xray form the bad field may be on a panel that is not showing;
     // open its tab first, then focus it.
     if (isXrayNative.value && XRAY_FIELD_TAB[err.field]) xrayTab.value = XRAY_FIELD_TAB[err.field]
+    if (isSingboxGroup.value && SINGBOX_FIELD_TAB[err.field]) singboxTab.value = SINGBOX_FIELD_TAB[err.field]
     // Put the operator in the field being complained about, so the fix is one
     // keystroke away rather than a hunt down the form.
     nextTick(() => {
@@ -907,15 +938,15 @@ defineExpose({ showError })
                so the base choices (enabled, server, protocol) move inside the
                Basics tab and this top block is hidden; every other protocol
                keeps it. -->
-          <div v-if="editing && !isXrayNative" class="aform-item enabled-line">
+          <div v-if="editing && !isXrayNative && !isSingboxGroup" class="aform-item enabled-line">
             <Toggle v-model="form.enabled" :label="t('table.enabled')" />
             <span class="enabled-text">{{ t('table.enabled') }}</span>
             <HelpTip :text="t('interface.enabledHint')" />
           </div>
 
-          <div v-if="!isXrayNative" class="section-head"><span>{{ t('interface.sectionBase') }}</span><span class="section-rule"></span></div>
+          <div v-if="!isXrayNative && !isSingboxGroup" class="section-head"><span>{{ t('interface.sectionBase') }}</span><span class="section-rule"></span></div>
 
-          <div v-if="!isXrayNative" class="arow16">
+          <div v-if="!isXrayNative && !isSingboxGroup" class="arow16">
             <!-- The server that terminates this tunnel. Fixed after creation,
                  because moving a live tunnel between machines would strand
                  every customer on it. -->
@@ -951,7 +982,7 @@ defineExpose({ showError })
 
           </div>
 
-          <div class="arow16">
+          <div v-if="!isSingboxGroup" class="arow16">
             <div v-if="!isXray && !isXrayNative" class="acol12">
               <div class="aform-item">
                 <label class="aform-label required" for="if-name">{{ t('interface.name') }}</label>
@@ -2273,337 +2304,423 @@ defineExpose({ showError })
                face (Hysteria2, TUIC, AnyTLS) or a cover handshake (ShadowTLS),
                and the same allowance and lifetime the native xray inbound
                carries. No overlay subnet -- the port is the only address. -->
-          <section v-if="isSingboxGroup" class="l2tp-box" aria-labelledby="if-sb">
-            <div id="if-sb" class="l2tp-head"><AntIcon name="DeploymentUnitOutlined" />{{ t('protocol.singbox') }}</div>
-
-            <!-- The family's variant. Hysteria2, TUIC, AnyTLS and ShadowTLS are
-                 the sing-box engine's; MASQUE is its own engine for now but is
-                 grouped here, to become one with sing-box in a later release.
-                 The stored protocol is the variant, so switching rebuilds the
-                 form for it. Locked once created, like the protocol itself. -->
-            <!-- The variant and the port it listens on sit together: they are
-                 the two choices every protocol in the family shares, MASQUE
-                 included. The port is the whole family's, so it lives here and
-                 not in each body below. -->
-            <div class="arow16">
-              <div class="acol12">
-                <div class="aform-item">
-                  <label class="aform-label required" for="if-sb-variant">{{ t('interface.singboxVariant') }} <HelpTip :text="t('interface.singboxVariantHint')" /></label>
-                  <div class="aselect has-ic" :class="{ disabled: editing }">
-                    <span class="in-ic ok"><AntIcon name="DeploymentUnitOutlined" /></span>
-                    <select id="if-sb-variant" :value="form.protocol" :disabled="editing" @change="chooseProtocol($event.target.value)">
-                      <option v-for="p in sbVariants" :key="p" :value="p">{{ t(`protocol.${p}`) }}</option>
-                    </select>
-                  </div>
-                  <p class="field-hint">{{ t('interface.singboxVariantSub') }}</p>
-                </div>
-              </div>
-              <div class="acol12">
-                <div class="aform-item">
-                  <label class="aform-label required" for="if-sb-port">{{ t('interface.port') }}</label>
-                  <label class="ainput number has-ic" :class="{ invalid: fieldName === 'listenPort' }">
-                    <span class="in-ic"><AntIcon name="ApiOutlined" /></span>
-                    <input id="if-sb-port" v-model="form.listenPort" data-field="listenPort" type="number" min="1" max="65535" class="ltr" required @input="clearError('listenPort')" />
-                  </label>
-                  <p v-if="fieldName === 'listenPort'" class="field-error" role="alert">{{ fieldError }}</p>
-                  <p v-else class="field-hint">{{ t('interface.singboxPortSub') }}</p>
-                </div>
-              </div>
+          <section v-if="isSingboxGroup" class="xray-tabs" aria-labelledby="if-sb">
+            <h3 id="if-sb" class="sr-only">{{ t('protocol.singbox') }}</h3>
+            <div class="tabs" role="tablist" :aria-label="t('protocol.singbox')">
+              <button
+                v-for="tb in singboxVisibleTabs"
+                :key="tb.key"
+                type="button"
+                role="tab"
+                class="tab"
+                :class="{ on: singboxTab === tb.key }"
+                :aria-selected="singboxTab === tb.key"
+                @click="singboxTab = tb.key"
+              >
+                <AntIcon :name="tb.icon" />{{ t(`interface.singboxTab.${tb.key}`) }}
+              </button>
             </div>
 
-            <!-- MASQUE is overlay-addressed like WireGuard: it carries a real
-                 subnet and egress, set here inside the family card, and a TLS
-                 face of its own. Its own engine meters it, so the allowance
-                 below applies the same as for the sing-box protocols. -->
-            <template v-if="isMasque">
-              <div class="aalert info slim"><AntIcon name="InfoCircleOutlined" /><span>{{ t('interface.masqueSub') }}</span></div>
+            <!-- Basics: what it is, where it listens, and the allowance. The base
+                 choices lead the tab, the way the native xray inbound's Basics
+                 does, since the tabs are the form's own navigation. -->
+            <div v-show="singboxTab === 'basics'" class="xray-panel" role="tabpanel">
+              <div v-if="editing" class="aform-item enabled-line">
+                <Toggle v-model="form.enabled" :label="t('table.enabled')" />
+                <span class="enabled-text">{{ t('table.enabled') }}</span>
+                <HelpTip :text="t('interface.enabledHint')" />
+              </div>
+              <div class="arow16">
+                <div v-if="!xrayNode" class="acol12">
+                  <div class="aform-item">
+                    <label class="aform-label" for="if-sb-node">{{ t('interface.node') }} <HelpTip v-if="editing" :text="t('interface.nodeLocked')" /></label>
+                    <div class="aselect has-ic" :class="{ disabled: editing || !canChooseNode, invalid: fieldName === 'nodeId' }">
+                      <span class="in-ic"><AntIcon name="CloudServerOutlined" /></span>
+                      <select id="if-sb-node" v-model="form.nodeId" data-field="nodeId" :disabled="editing || !canChooseNode" @change="clearError('nodeId')">
+                        <option v-for="n in nodes" :key="n.id" :value="n.id">{{ n.name }}{{ n.kind === 'local' ? ` — ${t('interface.thisServer')}` : '' }}</option>
+                      </select>
+                    </div>
+                    <p v-if="fieldName === 'nodeId'" class="field-error" role="alert">{{ fieldError }}</p>
+                    <p v-else class="field-hint">{{ t('interface.serverHint') }}</p>
+                  </div>
+                </div>
+                <div class="acol12">
+                  <div class="aform-item">
+                    <label class="aform-label required proto-label" for="if-sb-proto"><span>{{ t('client.protocol') }}</span></label>
+                    <div class="aselect has-ic" :class="{ disabled: editing, invalid: fieldName === 'protocol' }">
+                      <span class="in-ic ok"><AntIcon name="SafetyCertificateOutlined" /></span>
+                      <select id="if-sb-proto" :value="protocolSelected" data-field="protocol" :disabled="editing" @change="chooseMenu($event.target.value)">
+                        <option v-for="p in protocolMenu" :key="p" :value="p">{{ protocolLabel(p) }}</option>
+                      </select>
+                    </div>
+                    <p v-if="fieldName === 'protocol'" class="field-error" role="alert">{{ fieldError }}</p>
+                    <p v-else class="field-hint">{{ protoHint }}</p>
+                  </div>
+                </div>
+              </div>
               <div class="arow16">
                 <div class="acol12">
                   <div class="aform-item">
-                    <label class="aform-label required" for="if-masq-subnet">{{ t('interface.subnet') }} <HelpTip :text="t('interface.subnetHint')" /></label>
-                    <label class="ainput block has-ic" :class="{ invalid: fieldName === 'subnet' }">
-                      <span class="in-ic"><AntIcon name="DeploymentUnitOutlined" /></span>
-                      <input id="if-masq-subnet" v-model="form.subnet" data-field="subnet" class="ltr" required @input="clearError('subnet')" />
+                    <label class="aform-label required" for="if-sb-name">{{ t('interface.name') }}</label>
+                    <label class="ainput block has-ic" :class="{ invalid: fieldName === 'name' }">
+                      <span class="in-ic mono-ic">#</span>
+                      <input id="if-sb-name" v-model="form.name" data-field="name" class="ltr" required @input="clearError('name')" />
                     </label>
-                    <p v-if="fieldName === 'subnet'" class="field-error" role="alert">{{ fieldError }}</p>
-                    <p v-else class="field-hint">{{ t('interface.subnetSub') }}</p>
+                    <p v-if="fieldName === 'name'" class="field-error" role="alert">{{ fieldError }}</p>
+                    <p v-else class="field-hint">{{ t('interface.nameHint') }}</p>
                   </div>
                 </div>
                 <div class="acol12">
                   <div class="aform-item">
-                    <label class="aform-label" for="if-masq-nat">{{ t('interface.natInterface') }} <HelpTip :text="t('interface.egressHint')" /></label>
-                    <label class="ainput block has-ic"><span class="in-ic"><AntIcon name="GlobalOutlined" /></span><input id="if-masq-nat" v-model="form.natInterface" class="ltr" placeholder="eth0" /></label>
-                    <p class="field-hint">{{ t('interface.egressSub') }}</p>
+                    <label class="aform-label required" for="if-sb-host">{{ t('interface.endpoint') }} <HelpTip :text="t('interface.endpointHint')" /></label>
+                    <label class="ainput block has-ic" :class="{ invalid: fieldName === 'endpointHost' }">
+                      <span class="in-ic"><AntIcon name="LinkOutlined" /></span>
+                      <input id="if-sb-host" v-model="form.endpointHost" data-field="endpointHost" class="ltr" placeholder="vpn.example.com" required @input="clearError('endpointHost')" />
+                    </label>
+                    <p v-if="fieldName === 'endpointHost'" class="field-error" role="alert">{{ fieldError }}</p>
+                    <p v-else class="field-hint">{{ t('interface.endpointSub') }}</p>
                   </div>
                 </div>
               </div>
-              <SingboxTlsFields v-model="form.masque.tls" id-prefix="if-masq-tls" />
-            </template>
 
-            <!-- The four sing-box-engine protocols: a lone listener on the port
-                 above, no overlay subnet, each with its own small sub-form. -->
-            <template v-if="isSingbox">
-            <!-- Hysteria2: a cover TLS face, an optional Salamander obfuscation,
-                 an HTTP masquerade for probes, and the server's bandwidth view. -->
-            <template v-if="isHysteria2">
-              <SingboxTlsFields v-model="form.hysteria2.tls" id-prefix="if-hy2-tls" advanced />
-
-              <div class="section-head"><span>{{ t('interface.hy2ObfsSection') }}</span><span class="section-rule"></span></div>
+              <div class="section-head"><span>{{ t('interface.singboxProtoSection') }}</span><span class="section-rule"></span></div>
+              <!-- The family's variant. Hysteria2, TUIC, AnyTLS and ShadowTLS are
+                   the sing-box engine's; MASQUE is its own engine for now but is
+                   grouped here, to become one with sing-box in a later release.
+                   The stored protocol is the variant, so switching rebuilds the
+                   form for it. Locked once created, like the protocol itself. -->
               <div class="arow16">
                 <div class="acol12">
                   <div class="aform-item">
-                    <label class="aform-label" for="if-hy2-obfs">{{ t('interface.hy2Obfs') }} <HelpTip :text="t('interface.hy2ObfsHint')" /></label>
-                    <div class="aselect">
-                      <select id="if-hy2-obfs" v-model="form.hysteria2.obfs.type">
-                        <option value="">{{ t('interface.hy2ObfsNone') }}</option>
-                        <option value="salamander">{{ t('interface.hy2ObfsSalamander') }}</option>
+                    <label class="aform-label required" for="if-sb-variant">{{ t('interface.singboxVariant') }} <HelpTip :text="t('interface.singboxVariantHint')" /></label>
+                    <div class="aselect has-ic" :class="{ disabled: editing }">
+                      <span class="in-ic ok"><AntIcon name="DeploymentUnitOutlined" /></span>
+                      <select id="if-sb-variant" :value="form.protocol" :disabled="editing" @change="chooseProtocol($event.target.value)">
+                        <option v-for="p in sbVariants" :key="p" :value="p">{{ t(`protocol.${p}`) }}</option>
                       </select>
                     </div>
-                    <p class="field-hint">{{ t('interface.hy2ObfsSub') }}</p>
+                    <p class="field-hint">{{ t('interface.singboxVariantSub') }}</p>
                   </div>
                 </div>
-                <div v-if="form.hysteria2.obfs.type === 'salamander'" class="acol12">
+                <div class="acol12">
                   <div class="aform-item">
-                    <label class="aform-label" for="if-hy2-obfspw">{{ t('interface.hy2ObfsPassword') }} <HelpTip :text="t('interface.hy2ObfsPasswordHint')" /></label>
-                    <label class="ainput block"><input id="if-hy2-obfspw" v-model="form.hysteria2.obfs.password" class="ltr" autocomplete="off" spellcheck="false" :placeholder="t('interface.singboxDrawn')" /></label>
-                    <p class="field-hint">{{ t('interface.hy2ObfsPasswordSub') }}</p>
+                    <label class="aform-label required" for="if-sb-port">{{ t('interface.port') }}</label>
+                    <label class="ainput number has-ic" :class="{ invalid: fieldName === 'listenPort' }">
+                      <span class="in-ic"><AntIcon name="ApiOutlined" /></span>
+                      <input id="if-sb-port" v-model="form.listenPort" data-field="listenPort" type="number" min="1" max="65535" class="ltr" required @input="clearError('listenPort')" />
+                    </label>
+                    <p v-if="fieldName === 'listenPort'" class="field-error" role="alert">{{ fieldError }}</p>
+                    <p v-else class="field-hint">{{ t('interface.singboxPortSub') }}</p>
                   </div>
                 </div>
               </div>
 
-              <div class="section-head"><span>{{ t('interface.hy2MasqSection') }}</span><span class="section-rule"></span></div>
-              <div class="arow16">
-                <div class="acol12">
-                  <div class="aform-item">
-                    <label class="aform-label" for="if-hy2-masq">{{ t('interface.hy2Masq') }} <HelpTip :text="t('interface.hy2MasqHint')" /></label>
-                    <div class="aselect">
-                      <select id="if-hy2-masq" v-model="form.hysteria2.masquerade.type">
-                        <option value="">{{ t('interface.hy2MasqNone') }}</option>
-                        <option value="proxy">{{ t('interface.hy2MasqProxy') }}</option>
-                        <option value="file">{{ t('interface.hy2MasqFile') }}</option>
-                        <option value="string">{{ t('interface.hy2MasqString') }}</option>
-                      </select>
+              <!-- MASQUE is overlay-addressed like WireGuard: it carries a real
+                   subnet and egress, set here inside Basics; its TLS face lives
+                   on the Security tab with the rest of the cover layers. -->
+              <template v-if="isMasque">
+                <div class="aalert info slim"><AntIcon name="InfoCircleOutlined" /><span>{{ t('interface.masqueSub') }}</span></div>
+                <div class="arow16">
+                  <div class="acol12">
+                    <div class="aform-item">
+                      <label class="aform-label required" for="if-masq-subnet">{{ t('interface.subnet') }} <HelpTip :text="t('interface.subnetHint')" /></label>
+                      <label class="ainput block has-ic" :class="{ invalid: fieldName === 'subnet' }">
+                        <span class="in-ic"><AntIcon name="DeploymentUnitOutlined" /></span>
+                        <input id="if-masq-subnet" v-model="form.subnet" data-field="subnet" class="ltr" required @input="clearError('subnet')" />
+                      </label>
+                      <p v-if="fieldName === 'subnet'" class="field-error" role="alert">{{ fieldError }}</p>
+                      <p v-else class="field-hint">{{ t('interface.subnetSub') }}</p>
                     </div>
-                    <p class="field-hint">{{ t('interface.hy2MasqSub') }}</p>
+                  </div>
+                  <div class="acol12">
+                    <div class="aform-item">
+                      <label class="aform-label" for="if-masq-nat">{{ t('interface.natInterface') }} <HelpTip :text="t('interface.egressHint')" /></label>
+                      <label class="ainput block has-ic"><span class="in-ic"><AntIcon name="GlobalOutlined" /></span><input id="if-masq-nat" v-model="form.natInterface" class="ltr" placeholder="eth0" /></label>
+                      <p class="field-hint">{{ t('interface.egressSub') }}</p>
+                    </div>
                   </div>
                 </div>
-                <div v-if="form.hysteria2.masquerade.type === 'proxy'" class="acol12">
-                  <div class="aform-item">
-                    <label class="aform-label required" for="if-hy2-masqurl">{{ t('interface.hy2MasqUrl') }}</label>
-                    <label class="ainput block"><input id="if-hy2-masqurl" v-model="form.hysteria2.masquerade.url" class="ltr" autocomplete="off" spellcheck="false" placeholder="https://news.example.com" /></label>
-                  </div>
-                </div>
-                <div v-if="form.hysteria2.masquerade.type === 'file'" class="acol12">
-                  <div class="aform-item">
-                    <label class="aform-label required" for="if-hy2-masqdir">{{ t('interface.hy2MasqDir') }}</label>
-                    <label class="ainput block"><input id="if-hy2-masqdir" v-model="form.hysteria2.masquerade.directory" class="ltr" autocomplete="off" spellcheck="false" placeholder="/var/www/html" /></label>
-                  </div>
-                </div>
-              </div>
-              <div v-if="form.hysteria2.masquerade.type === 'string'" class="arow16">
+              </template>
+
+              <!-- Allowance & lifetime, the same the self-metered inbounds carry:
+                   every protocol in this card, MASQUE included, meters through the
+                   same self-metered path. -->
+              <div class="section-head"><span>{{ t('interface.xrayLimitsSection') }}</span><span class="section-rule"></span></div>
+              <div class="arow16">
                 <div class="acol8">
                   <div class="aform-item">
-                    <label class="aform-label" for="if-hy2-masqstatus">{{ t('interface.hy2MasqStatus') }}</label>
-                    <label class="ainput number"><input id="if-hy2-masqstatus" v-model="form.hysteria2.masquerade.status" type="number" min="100" max="599" class="ltr" placeholder="404" /></label>
-                  </div>
-                </div>
-                <div class="acol16">
-                  <div class="aform-item">
-                    <label class="aform-label" for="if-hy2-masqcontent">{{ t('interface.hy2MasqContent') }}</label>
-                    <label class="ainput block"><input id="if-hy2-masqcontent" v-model="form.hysteria2.masquerade.content" class="ltr" autocomplete="off" spellcheck="false" placeholder="Not Found" /></label>
-                  </div>
-                </div>
-              </div>
-
-              <div class="section-head"><span>{{ t('interface.hy2BandwidthSection') }}</span><span class="section-rule"></span></div>
-              <div class="aform-item">
-                <div class="opt-card" :class="{ on: form.hysteria2.ignoreClientBandwidth }">
-                  <div class="opt-text">
-                    <div class="opt-title">{{ t('interface.hy2IgnoreBw') }}</div>
-                    <div class="opt-desc">{{ t('interface.hy2IgnoreBwDesc') }}</div>
-                  </div>
-                  <Toggle v-model="form.hysteria2.ignoreClientBandwidth" :label="t('interface.hy2IgnoreBw')" />
-                </div>
-              </div>
-              <div v-if="!form.hysteria2.ignoreClientBandwidth" class="arow16">
-                <div class="acol12">
-                  <div class="aform-item">
-                    <label class="aform-label" for="if-hy2-up">{{ t('interface.hy2Up') }} <HelpTip :text="t('interface.hy2BandwidthHint')" /></label>
-                    <label class="ainput number"><input id="if-hy2-up" v-model="form.hysteria2.upMbps" type="number" min="0" class="ltr" placeholder="0" /></label>
-                  </div>
-                </div>
-                <div class="acol12">
-                  <div class="aform-item">
-                    <label class="aform-label" for="if-hy2-down">{{ t('interface.hy2Down') }} <HelpTip :text="t('interface.hy2BandwidthHint')" /></label>
-                    <label class="ainput number"><input id="if-hy2-down" v-model="form.hysteria2.downMbps" type="number" min="0" class="ltr" placeholder="0" /></label>
-                  </div>
-                </div>
-              </div>
-            </template>
-
-            <!-- TUIC: a cover TLS face and the QUIC tuning the share link states. -->
-            <template v-if="isTuic">
-              <SingboxTlsFields v-model="form.tuic.tls" id-prefix="if-tuic-tls" advanced />
-
-              <div class="section-head"><span>{{ t('interface.tuicTuningSection') }}</span><span class="section-rule"></span></div>
-              <div class="arow16">
-                <div class="acol12">
-                  <div class="aform-item">
-                    <label class="aform-label" for="if-tuic-cc">{{ t('interface.tuicCongestion') }} <HelpTip :text="t('interface.tuicCongestionHint')" /></label>
-                    <div class="aselect">
-                      <select id="if-tuic-cc" v-model="form.tuic.congestionControl">
-                        <option v-for="c in TUIC_CONGESTION" :key="c || 'default'" :value="c">{{ c ? c : t('interface.singboxDefault') }}</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-                <div class="acol12">
-                  <div class="aform-item">
-                    <label class="aform-label" for="if-tuic-relay">{{ t('interface.tuicRelayMode') }} <HelpTip :text="t('interface.tuicRelayModeHint')" /></label>
-                    <div class="aselect">
-                      <select id="if-tuic-relay" v-model="form.tuic.udpRelayMode">
-                        <option v-for="m in TUIC_RELAY_MODES" :key="m || 'default'" :value="m">{{ m ? m : t('interface.singboxDefault') }}</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div class="arow16">
-                <div class="acol12">
-                  <div class="aform-item">
-                    <label class="aform-label" for="if-tuic-hb">{{ t('interface.tuicHeartbeat') }} <HelpTip :text="t('interface.tuicHeartbeatHint')" /></label>
-                    <label class="ainput number"><input id="if-tuic-hb" v-model="form.tuic.heartbeatSeconds" type="number" min="0" class="ltr" placeholder="0" /></label>
-                  </div>
-                </div>
-                <div class="acol12">
-                  <div class="aform-item">
-                    <label class="aform-label" for="if-tuic-auth">{{ t('interface.tuicAuthTimeout') }} <HelpTip :text="t('interface.tuicAuthTimeoutHint')" /></label>
-                    <label class="ainput number"><input id="if-tuic-auth" v-model="form.tuic.authTimeoutSeconds" type="number" min="0" class="ltr" placeholder="3" /></label>
-                  </div>
-                </div>
-              </div>
-              <div class="aform-item">
-                <div class="opt-card" :class="{ on: form.tuic.zeroRttHandshake }">
-                  <div class="opt-text">
-                    <div class="opt-title">{{ t('interface.tuicZeroRtt') }}</div>
-                    <div class="opt-desc">{{ t('interface.tuicZeroRttDesc') }}</div>
-                  </div>
-                  <Toggle v-model="form.tuic.zeroRttHandshake" :label="t('interface.tuicZeroRtt')" />
-                </div>
-              </div>
-            </template>
-
-            <!-- AnyTLS: a cover TLS face and an optional packet-padding scheme. -->
-            <template v-if="isAnytls">
-              <SingboxTlsFields v-model="form.anytls.tls" id-prefix="if-anytls-tls" advanced />
-
-              <div class="section-head"><span>{{ t('interface.anytlsPaddingSection') }}</span><span class="section-rule"></span></div>
-              <div class="aform-item">
-                <label class="aform-label" for="if-anytls-pad">{{ t('interface.anytlsPadding') }} <HelpTip :text="t('interface.anytlsPaddingHint')" /></label>
-                <label class="ainput block area"><textarea id="if-anytls-pad" v-model="form.anytls.paddingScheme" class="ltr" rows="4" autocomplete="off" spellcheck="false" :placeholder="t('interface.anytlsPaddingPlaceholder')"></textarea></label>
-                <p class="field-hint">{{ t('interface.anytlsPaddingSub') }}</p>
-              </div>
-            </template>
-
-            <!-- ShadowTLS: no TLS face of its own -- it relays a real site's
-                 handshake and carries an inner Shadowsocks 2022 proxy beneath. -->
-            <template v-if="isShadowtls">
-              <div class="aalert info slim"><AntIcon name="InfoCircleOutlined" /><span>{{ t('interface.stlsNote') }}</span></div>
-
-              <div class="section-head"><span>{{ t('interface.stlsHandshakeSection') }}</span><span class="section-rule"></span></div>
-              <div class="arow16">
-                <div class="acol16">
-                  <div class="aform-item">
-                    <label class="aform-label" for="if-stls-server">{{ t('interface.stlsServer') }} <HelpTip :text="t('interface.stlsServerHint')" /></label>
-                    <label class="ainput block"><input id="if-stls-server" v-model="form.shadowtls.handshake.server" class="ltr" autocomplete="off" spellcheck="false" placeholder="www.microsoft.com" /></label>
-                    <p class="field-hint">{{ t('interface.stlsServerSub') }}</p>
+                    <label class="aform-label" for="if-sb-limit">{{ t('interface.xrayDataLimit') }} (GB) <HelpTip :text="t('interface.xrayDataLimitHint')" /></label>
+                    <label class="ainput block has-ic">
+                      <span class="in-ic"><AntIcon name="DashboardOutlined" /></span>
+                      <input id="if-sb-limit" v-model="form.dataLimitGb" data-field="dataLimitBytes" type="number" min="0" step="0.1" class="ltr" :placeholder="t('interface.xrayDataLimitNone')" @input="clearError('dataLimitBytes')" />
+                    </label>
+                    <p class="field-hint">{{ t('interface.xrayDataLimitSub') }}</p>
                   </div>
                 </div>
                 <div class="acol8">
                   <div class="aform-item">
-                    <label class="aform-label" for="if-stls-port">{{ t('interface.stlsPort') }}</label>
-                    <label class="ainput number"><input id="if-stls-port" v-model="form.shadowtls.handshake.port" type="number" min="1" max="65535" class="ltr" placeholder="443" /></label>
-                  </div>
-                </div>
-              </div>
-              <div class="arow16">
-                <div class="acol12">
-                  <div class="aform-item">
-                    <label class="aform-label" for="if-stls-wildcard">{{ t('interface.stlsWildcard') }} <HelpTip :text="t('interface.stlsWildcardHint')" /></label>
-                    <div class="aselect">
-                      <select id="if-stls-wildcard" v-model="form.shadowtls.wildcardSni">
-                        <option v-for="w in SHADOWTLS_WILDCARD" :key="w || 'off'" :value="w">{{ w ? w : t('interface.stlsWildcardOff') }}</option>
+                    <label class="aform-label" for="if-sb-reset">{{ t('interface.xrayResetCycle') }} <HelpTip :text="t('interface.xrayResetCycleHint')" /></label>
+                    <div class="aselect has-ic">
+                      <span class="in-ic"><AntIcon name="SyncOutlined" /></span>
+                      <select id="if-sb-reset" v-model="form.resetCycle" data-field="resetCycle" @change="clearError('resetCycle')">
+                        <option value="none">{{ t('interface.xrayResetNone') }}</option>
+                        <option value="hourly">{{ t('interface.xrayResetHourly') }}</option>
+                        <option value="daily">{{ t('interface.xrayResetDaily') }}</option>
+                        <option value="weekly">{{ t('interface.xrayResetWeekly') }}</option>
+                        <option value="monthly">{{ t('interface.xrayResetMonthly') }}</option>
                       </select>
                     </div>
-                    <p class="field-hint">{{ t('interface.stlsWildcardSub') }}</p>
+                    <p class="field-hint">{{ t('interface.xrayResetCycleSub') }}</p>
+                  </div>
+                </div>
+                <div class="acol8">
+                  <div class="aform-item" data-field="expiresAtMs">
+                    <label class="aform-label" for="if-sb-expires">{{ t('interface.xrayExpires') }} <HelpTip :text="t('interface.xrayExpiresHint')" /></label>
+                    <DateField id="if-sb-expires" v-model="form.expiresAt" :min="todayLocal()" :placeholder="t('interface.xrayExpiresNone')" @update:model-value="clearError('expiresAtMs')" />
+                    <p class="field-hint">{{ t('interface.xrayExpiresSub') }}</p>
                   </div>
                 </div>
               </div>
-
-              <div class="section-head"><span>{{ t('interface.stlsInnerSection') }}</span><span class="section-rule"></span></div>
-              <div class="arow16">
-                <div class="acol12">
-                  <div class="aform-item">
-                    <label class="aform-label" for="if-stls-method">{{ t('interface.stlsMethod') }} <HelpTip :text="t('interface.stlsMethodHint')" /></label>
-                    <div class="aselect">
-                      <select id="if-stls-method" v-model="form.shadowtls.method">
-                        <option v-for="m in SHADOWTLS_METHODS" :key="m" :value="m">{{ m }}</option>
-                      </select>
-                    </div>
-                    <p class="field-hint">{{ t('interface.stlsMethodSub') }}</p>
+              <div class="aform-item">
+                <div class="opt-card" :class="{ on: form.preserveClientTraffic }">
+                  <div class="opt-text">
+                    <div class="opt-title">{{ t('interface.xrayPreserveTraffic') }}</div>
+                    <div class="opt-desc">{{ t('interface.xrayPreserveTrafficDesc') }}</div>
                   </div>
-                </div>
-              </div>
-            </template>
-            </template>
-
-            <!-- Allowance & lifetime, the same the self-metered inbounds carry:
-                 every protocol in this card, MASQUE included, meters through the
-                 same self-metered path. -->
-            <div class="section-head"><span>{{ t('interface.xrayLimitsSection') }}</span><span class="section-rule"></span></div>
-            <div class="arow16">
-              <div class="acol8">
-                <div class="aform-item">
-                  <label class="aform-label" for="if-sb-limit">{{ t('interface.xrayDataLimit') }} (GB) <HelpTip :text="t('interface.xrayDataLimitHint')" /></label>
-                  <label class="ainput block has-ic">
-                    <span class="in-ic"><AntIcon name="DashboardOutlined" /></span>
-                    <input id="if-sb-limit" v-model="form.dataLimitGb" data-field="dataLimitBytes" type="number" min="0" step="0.1" class="ltr" :placeholder="t('interface.xrayDataLimitNone')" @input="clearError('dataLimitBytes')" />
-                  </label>
-                  <p class="field-hint">{{ t('interface.xrayDataLimitSub') }}</p>
-                </div>
-              </div>
-              <div class="acol8">
-                <div class="aform-item">
-                  <label class="aform-label" for="if-sb-reset">{{ t('interface.xrayResetCycle') }} <HelpTip :text="t('interface.xrayResetCycleHint')" /></label>
-                  <div class="aselect has-ic">
-                    <span class="in-ic"><AntIcon name="SyncOutlined" /></span>
-                    <select id="if-sb-reset" v-model="form.resetCycle" data-field="resetCycle" @change="clearError('resetCycle')">
-                      <option value="none">{{ t('interface.xrayResetNone') }}</option>
-                      <option value="hourly">{{ t('interface.xrayResetHourly') }}</option>
-                      <option value="daily">{{ t('interface.xrayResetDaily') }}</option>
-                      <option value="weekly">{{ t('interface.xrayResetWeekly') }}</option>
-                      <option value="monthly">{{ t('interface.xrayResetMonthly') }}</option>
-                    </select>
-                  </div>
-                  <p class="field-hint">{{ t('interface.xrayResetCycleSub') }}</p>
-                </div>
-              </div>
-              <div class="acol8">
-                <div class="aform-item" data-field="expiresAtMs">
-                  <label class="aform-label" for="if-sb-expires">{{ t('interface.xrayExpires') }} <HelpTip :text="t('interface.xrayExpiresHint')" /></label>
-                  <DateField id="if-sb-expires" v-model="form.expiresAt" :min="todayLocal()" :placeholder="t('interface.xrayExpiresNone')" @update:model-value="clearError('expiresAtMs')" />
-                  <p class="field-hint">{{ t('interface.xrayExpiresSub') }}</p>
+                  <Toggle v-model="form.preserveClientTraffic" :label="t('interface.xrayPreserveTraffic')" />
                 </div>
               </div>
             </div>
-            <div class="aform-item">
-              <div class="opt-card" :class="{ on: form.preserveClientTraffic }">
-                <div class="opt-text">
-                  <div class="opt-title">{{ t('interface.xrayPreserveTraffic') }}</div>
-                  <div class="opt-desc">{{ t('interface.xrayPreserveTrafficDesc') }}</div>
+
+            <!-- Security: the cover layer each variant wears -- its TLS face, the
+                 obfuscation over it, or the real handshake it relays. -->
+            <div v-show="singboxTab === 'security'" class="xray-panel" role="tabpanel">
+              <template v-if="isMasque">
+                <SingboxTlsFields v-model="form.masque.tls" id-prefix="if-masq-tls" />
+              </template>
+
+              <!-- Hysteria2: a cover TLS face and an optional Salamander obfs. -->
+              <template v-if="isHysteria2">
+                <SingboxTlsFields v-model="form.hysteria2.tls" id-prefix="if-hy2-tls" advanced />
+
+                <div class="section-head"><span>{{ t('interface.hy2ObfsSection') }}</span><span class="section-rule"></span></div>
+                <div class="arow16">
+                  <div class="acol12">
+                    <div class="aform-item">
+                      <label class="aform-label" for="if-hy2-obfs">{{ t('interface.hy2Obfs') }} <HelpTip :text="t('interface.hy2ObfsHint')" /></label>
+                      <div class="aselect">
+                        <select id="if-hy2-obfs" v-model="form.hysteria2.obfs.type">
+                          <option value="">{{ t('interface.hy2ObfsNone') }}</option>
+                          <option value="salamander">{{ t('interface.hy2ObfsSalamander') }}</option>
+                        </select>
+                      </div>
+                      <p class="field-hint">{{ t('interface.hy2ObfsSub') }}</p>
+                    </div>
+                  </div>
+                  <div v-if="form.hysteria2.obfs.type === 'salamander'" class="acol12">
+                    <div class="aform-item">
+                      <label class="aform-label" for="if-hy2-obfspw">{{ t('interface.hy2ObfsPassword') }} <HelpTip :text="t('interface.hy2ObfsPasswordHint')" /></label>
+                      <label class="ainput block"><input id="if-hy2-obfspw" v-model="form.hysteria2.obfs.password" class="ltr" autocomplete="off" spellcheck="false" :placeholder="t('interface.singboxDrawn')" /></label>
+                      <p class="field-hint">{{ t('interface.hy2ObfsPasswordSub') }}</p>
+                    </div>
+                  </div>
                 </div>
-                <Toggle v-model="form.preserveClientTraffic" :label="t('interface.xrayPreserveTraffic')" />
-              </div>
+              </template>
+
+              <!-- TUIC and AnyTLS each wear a plain cover TLS face. -->
+              <template v-if="isTuic">
+                <SingboxTlsFields v-model="form.tuic.tls" id-prefix="if-tuic-tls" advanced />
+              </template>
+              <template v-if="isAnytls">
+                <SingboxTlsFields v-model="form.anytls.tls" id-prefix="if-anytls-tls" advanced />
+              </template>
+
+              <!-- ShadowTLS: no TLS face of its own -- it relays a real site's
+                   handshake and carries an inner Shadowsocks 2022 proxy beneath. -->
+              <template v-if="isShadowtls">
+                <div class="aalert info slim"><AntIcon name="InfoCircleOutlined" /><span>{{ t('interface.stlsNote') }}</span></div>
+
+                <div class="section-head"><span>{{ t('interface.stlsHandshakeSection') }}</span><span class="section-rule"></span></div>
+                <div class="arow16">
+                  <div class="acol16">
+                    <div class="aform-item">
+                      <label class="aform-label" for="if-stls-server">{{ t('interface.stlsServer') }} <HelpTip :text="t('interface.stlsServerHint')" /></label>
+                      <label class="ainput block"><input id="if-stls-server" v-model="form.shadowtls.handshake.server" class="ltr" autocomplete="off" spellcheck="false" placeholder="www.microsoft.com" /></label>
+                      <p class="field-hint">{{ t('interface.stlsServerSub') }}</p>
+                    </div>
+                  </div>
+                  <div class="acol8">
+                    <div class="aform-item">
+                      <label class="aform-label" for="if-stls-port">{{ t('interface.stlsPort') }}</label>
+                      <label class="ainput number"><input id="if-stls-port" v-model="form.shadowtls.handshake.port" type="number" min="1" max="65535" class="ltr" placeholder="443" /></label>
+                    </div>
+                  </div>
+                </div>
+                <div class="arow16">
+                  <div class="acol12">
+                    <div class="aform-item">
+                      <label class="aform-label" for="if-stls-wildcard">{{ t('interface.stlsWildcard') }} <HelpTip :text="t('interface.stlsWildcardHint')" /></label>
+                      <div class="aselect">
+                        <select id="if-stls-wildcard" v-model="form.shadowtls.wildcardSni">
+                          <option v-for="w in SHADOWTLS_WILDCARD" :key="w || 'off'" :value="w">{{ w ? w : t('interface.stlsWildcardOff') }}</option>
+                        </select>
+                      </div>
+                      <p class="field-hint">{{ t('interface.stlsWildcardSub') }}</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="section-head"><span>{{ t('interface.stlsInnerSection') }}</span><span class="section-rule"></span></div>
+                <div class="arow16">
+                  <div class="acol12">
+                    <div class="aform-item">
+                      <label class="aform-label" for="if-stls-method">{{ t('interface.stlsMethod') }} <HelpTip :text="t('interface.stlsMethodHint')" /></label>
+                      <div class="aselect">
+                        <select id="if-stls-method" v-model="form.shadowtls.method">
+                          <option v-for="m in SHADOWTLS_METHODS" :key="m" :value="m">{{ m }}</option>
+                        </select>
+                      </div>
+                      <p class="field-hint">{{ t('interface.stlsMethodSub') }}</p>
+                    </div>
+                  </div>
+                </div>
+              </template>
+            </div>
+
+            <!-- Advanced: the per-protocol tuning. ShadowTLS and MASQUE have none,
+                 so their tab is dropped (singboxVisibleTabs) and this never shows. -->
+            <div v-show="singboxTab === 'advanced'" class="xray-panel" role="tabpanel">
+              <!-- Hysteria2: an HTTP masquerade for probes and the bandwidth view. -->
+              <template v-if="isHysteria2">
+                <div class="section-head"><span>{{ t('interface.hy2MasqSection') }}</span><span class="section-rule"></span></div>
+                <div class="arow16">
+                  <div class="acol12">
+                    <div class="aform-item">
+                      <label class="aform-label" for="if-hy2-masq">{{ t('interface.hy2Masq') }} <HelpTip :text="t('interface.hy2MasqHint')" /></label>
+                      <div class="aselect">
+                        <select id="if-hy2-masq" v-model="form.hysteria2.masquerade.type">
+                          <option value="">{{ t('interface.hy2MasqNone') }}</option>
+                          <option value="proxy">{{ t('interface.hy2MasqProxy') }}</option>
+                          <option value="file">{{ t('interface.hy2MasqFile') }}</option>
+                          <option value="string">{{ t('interface.hy2MasqString') }}</option>
+                        </select>
+                      </div>
+                      <p class="field-hint">{{ t('interface.hy2MasqSub') }}</p>
+                    </div>
+                  </div>
+                  <div v-if="form.hysteria2.masquerade.type === 'proxy'" class="acol12">
+                    <div class="aform-item">
+                      <label class="aform-label required" for="if-hy2-masqurl">{{ t('interface.hy2MasqUrl') }}</label>
+                      <label class="ainput block"><input id="if-hy2-masqurl" v-model="form.hysteria2.masquerade.url" class="ltr" autocomplete="off" spellcheck="false" placeholder="https://news.example.com" /></label>
+                    </div>
+                  </div>
+                  <div v-if="form.hysteria2.masquerade.type === 'file'" class="acol12">
+                    <div class="aform-item">
+                      <label class="aform-label required" for="if-hy2-masqdir">{{ t('interface.hy2MasqDir') }}</label>
+                      <label class="ainput block"><input id="if-hy2-masqdir" v-model="form.hysteria2.masquerade.directory" class="ltr" autocomplete="off" spellcheck="false" placeholder="/var/www/html" /></label>
+                    </div>
+                  </div>
+                </div>
+                <div v-if="form.hysteria2.masquerade.type === 'string'" class="arow16">
+                  <div class="acol8">
+                    <div class="aform-item">
+                      <label class="aform-label" for="if-hy2-masqstatus">{{ t('interface.hy2MasqStatus') }}</label>
+                      <label class="ainput number"><input id="if-hy2-masqstatus" v-model="form.hysteria2.masquerade.status" type="number" min="100" max="599" class="ltr" placeholder="404" /></label>
+                    </div>
+                  </div>
+                  <div class="acol16">
+                    <div class="aform-item">
+                      <label class="aform-label" for="if-hy2-masqcontent">{{ t('interface.hy2MasqContent') }}</label>
+                      <label class="ainput block"><input id="if-hy2-masqcontent" v-model="form.hysteria2.masquerade.content" class="ltr" autocomplete="off" spellcheck="false" placeholder="Not Found" /></label>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="section-head"><span>{{ t('interface.hy2BandwidthSection') }}</span><span class="section-rule"></span></div>
+                <div class="aform-item">
+                  <div class="opt-card" :class="{ on: form.hysteria2.ignoreClientBandwidth }">
+                    <div class="opt-text">
+                      <div class="opt-title">{{ t('interface.hy2IgnoreBw') }}</div>
+                      <div class="opt-desc">{{ t('interface.hy2IgnoreBwDesc') }}</div>
+                    </div>
+                    <Toggle v-model="form.hysteria2.ignoreClientBandwidth" :label="t('interface.hy2IgnoreBw')" />
+                  </div>
+                </div>
+                <div v-if="!form.hysteria2.ignoreClientBandwidth" class="arow16">
+                  <div class="acol12">
+                    <div class="aform-item">
+                      <label class="aform-label" for="if-hy2-up">{{ t('interface.hy2Up') }} <HelpTip :text="t('interface.hy2BandwidthHint')" /></label>
+                      <label class="ainput number"><input id="if-hy2-up" v-model="form.hysteria2.upMbps" type="number" min="0" class="ltr" placeholder="0" /></label>
+                    </div>
+                  </div>
+                  <div class="acol12">
+                    <div class="aform-item">
+                      <label class="aform-label" for="if-hy2-down">{{ t('interface.hy2Down') }} <HelpTip :text="t('interface.hy2BandwidthHint')" /></label>
+                      <label class="ainput number"><input id="if-hy2-down" v-model="form.hysteria2.downMbps" type="number" min="0" class="ltr" placeholder="0" /></label>
+                    </div>
+                  </div>
+                </div>
+              </template>
+
+              <!-- TUIC: the QUIC tuning the share link states. -->
+              <template v-if="isTuic">
+                <div class="section-head"><span>{{ t('interface.tuicTuningSection') }}</span><span class="section-rule"></span></div>
+                <div class="arow16">
+                  <div class="acol12">
+                    <div class="aform-item">
+                      <label class="aform-label" for="if-tuic-cc">{{ t('interface.tuicCongestion') }} <HelpTip :text="t('interface.tuicCongestionHint')" /></label>
+                      <div class="aselect">
+                        <select id="if-tuic-cc" v-model="form.tuic.congestionControl">
+                          <option v-for="c in TUIC_CONGESTION" :key="c || 'default'" :value="c">{{ c ? c : t('interface.singboxDefault') }}</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="acol12">
+                    <div class="aform-item">
+                      <label class="aform-label" for="if-tuic-relay">{{ t('interface.tuicRelayMode') }} <HelpTip :text="t('interface.tuicRelayModeHint')" /></label>
+                      <div class="aselect">
+                        <select id="if-tuic-relay" v-model="form.tuic.udpRelayMode">
+                          <option v-for="m in TUIC_RELAY_MODES" :key="m || 'default'" :value="m">{{ m ? m : t('interface.singboxDefault') }}</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="arow16">
+                  <div class="acol12">
+                    <div class="aform-item">
+                      <label class="aform-label" for="if-tuic-hb">{{ t('interface.tuicHeartbeat') }} <HelpTip :text="t('interface.tuicHeartbeatHint')" /></label>
+                      <label class="ainput number"><input id="if-tuic-hb" v-model="form.tuic.heartbeatSeconds" type="number" min="0" class="ltr" placeholder="0" /></label>
+                    </div>
+                  </div>
+                  <div class="acol12">
+                    <div class="aform-item">
+                      <label class="aform-label" for="if-tuic-auth">{{ t('interface.tuicAuthTimeout') }} <HelpTip :text="t('interface.tuicAuthTimeoutHint')" /></label>
+                      <label class="ainput number"><input id="if-tuic-auth" v-model="form.tuic.authTimeoutSeconds" type="number" min="0" class="ltr" placeholder="3" /></label>
+                    </div>
+                  </div>
+                </div>
+                <div class="aform-item">
+                  <div class="opt-card" :class="{ on: form.tuic.zeroRttHandshake }">
+                    <div class="opt-text">
+                      <div class="opt-title">{{ t('interface.tuicZeroRtt') }}</div>
+                      <div class="opt-desc">{{ t('interface.tuicZeroRttDesc') }}</div>
+                    </div>
+                    <Toggle v-model="form.tuic.zeroRttHandshake" :label="t('interface.tuicZeroRtt')" />
+                  </div>
+                </div>
+              </template>
+
+              <!-- AnyTLS: an optional packet-padding scheme. -->
+              <template v-if="isAnytls">
+                <div class="section-head"><span>{{ t('interface.anytlsPaddingSection') }}</span><span class="section-rule"></span></div>
+                <div class="aform-item">
+                  <label class="aform-label" for="if-anytls-pad">{{ t('interface.anytlsPadding') }} <HelpTip :text="t('interface.anytlsPaddingHint')" /></label>
+                  <label class="ainput block area"><textarea id="if-anytls-pad" v-model="form.anytls.paddingScheme" class="ltr" rows="4" autocomplete="off" spellcheck="false" :placeholder="t('interface.anytlsPaddingPlaceholder')"></textarea></label>
+                  <p class="field-hint">{{ t('interface.anytlsPaddingSub') }}</p>
+                </div>
+              </template>
             </div>
           </section>
 
