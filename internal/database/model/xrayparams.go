@@ -96,6 +96,13 @@ func (p *XrayParams) Normalize() {
 			p.Method = xraySSMethods[0]
 		}
 	}
+	// Reality is VLESS's and Trojan's: the vision flow rides VLESS, and Trojan
+	// is the other protocol the ecosystem pairs Reality with. On VMess (or any
+	// other) it is a mismatch, so fall back to plain TLS rather than carry a
+	// security the variant cannot present.
+	if p.Security == XraySecurityReality && p.Variant != XrayVLESS && p.Variant != XrayTrojan {
+		p.Security = XraySecurityTLS
+	}
 	// Flow belongs only to VLESS on a real TLS layer; carried anywhere else it
 	// is a client-breaking mismatch, so it is cleared rather than trusted.
 	// Turning flow off explicitly clears it too, so the stored inbound and the
@@ -128,8 +135,8 @@ func (p XrayParams) ValidateShape() error {
 	if !slices.Contains(xraySecurities, p.Security) {
 		return fmt.Errorf("xray: unknown security %q", p.Security)
 	}
-	if p.Security == XraySecurityReality && p.Variant != XrayVLESS && p.Variant != XrayVMess {
-		return fmt.Errorf("xray: reality is for vless or vmess, not %q", p.Variant)
+	if p.Security == XraySecurityReality && p.Variant != XrayVLESS && p.Variant != XrayTrojan {
+		return fmt.Errorf("xray: reality is for vless or trojan, not %q", p.Variant)
 	}
 	if p.Security == XraySecurityReality && !slices.Contains(xrayRealityNetworks, p.Transport) {
 		return fmt.Errorf("xray: reality cannot wrap the %q transport", p.Transport)

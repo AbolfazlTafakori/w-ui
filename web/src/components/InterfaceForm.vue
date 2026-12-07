@@ -512,6 +512,27 @@ const XRAY_FIELD_TAB = {
   dataLimitBytes: 'basics', resetCycle: 'basics', expiresAtMs: 'basics',
   xrayNative: 'security',
 }
+// Not every variant needs every tab. Shadowsocks carries its own encryption
+// over plain TCP, so it has no transport-security layer to configure: its
+// Security tab would hold nothing, so it is dropped rather than shown empty.
+const xrayVisibleTabs = computed(() =>
+  form.value.xray?.variant === 'shadowsocks'
+    ? XRAY_TABS.filter((tb) => tb.key !== 'security')
+    : XRAY_TABS,
+)
+// Keep the variant and its security consistent as the operator switches
+// variant: Reality is VLESS's and Trojan's alone, so a VMess (or anything
+// else) left on Reality falls back to plain TLS; and a hidden tab never stays
+// selected, so Shadowsocks leaving its Security tab lands back on Basics.
+watch(() => form.value.xray?.variant, (variant) => {
+  if (!variant) return
+  if (form.value.xray.security === 'reality' && variant !== 'vless' && variant !== 'trojan') {
+    form.value.xray.security = 'tls'
+  }
+  if (!xrayVisibleTabs.value.some((tb) => tb.key === xrayTab.value)) {
+    xrayTab.value = 'basics'
+  }
+})
 // None of this panel's own tunnel sections belongs to an xray node's
 // inbound; going back to a W-UI server starts it as a new tunnel again.
 watch(xrayNode, (x) => {
@@ -1433,7 +1454,7 @@ defineExpose({ showError })
             <h3 id="if-xray" class="sr-only">{{ t('interface.xraySection') }}</h3>
             <div class="tabs" role="tablist" :aria-label="t('interface.xraySection')">
               <button
-                v-for="tb in XRAY_TABS"
+                v-for="tb in xrayVisibleTabs"
                 :key="tb.key"
                 type="button"
                 role="tab"
@@ -1953,14 +1974,12 @@ defineExpose({ showError })
 
             <!-- Security: how the handshake is disguised and encrypted. -->
             <div v-show="xrayTab === 'security'" class="xray-panel" role="tabpanel">
-              <div v-if="form.xray.variant === 'shadowsocks'" class="aalert info slim"><AntIcon name="InfoCircleOutlined" /><span>{{ t('interface.xraySecuritySsNote') }}</span></div>
-              <template v-else>
                 <div class="aform-item">
                   <label class="aform-label" for="if-xray-sec">{{ t('interface.xraySecurity') }}</label>
                   <div class="aselect has-ic">
                     <span class="in-ic ok"><AntIcon name="SafetyCertificateOutlined" /></span>
                     <select id="if-xray-sec" v-model="form.xray.security">
-                      <option v-if="form.xray.variant !== 'trojan'" value="reality">Reality</option>
+                      <option v-if="form.xray.variant === 'vless' || form.xray.variant === 'trojan'" value="reality">Reality</option>
                       <option value="tls">TLS</option>
                       <option value="none">{{ t('interface.xrayNone') }}</option>
                     </select>
@@ -2066,7 +2085,6 @@ defineExpose({ showError })
                     <label class="ainput block"><input id="if-xray-ech-name" v-model="form.xray.echPublicName" class="ltr" autocomplete="off" spellcheck="false" placeholder="cloudflare-ech.com" /></label>
                   </div>
                 </template>
-              </template>
             </div>
 
             <!-- Sniffing: whether xray reads the real destination, and how. -->

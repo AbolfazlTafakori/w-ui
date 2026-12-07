@@ -1305,7 +1305,6 @@
   "interface.xrayExpiresNone": "بدون انقضا",
   "interface.xrayPreserveTraffic": "حفظ مصرف دستگاه‌ها هنگام ریست",
   "interface.xrayPreserveTrafficDesc": "هنگام ریست، به‌جای صفر کردن ارقام هر دستگاه همراه با مجموع inbound، آن‌ها را سر جای خود نگه‌دار.",
-  "interface.xraySecuritySsNote": "Shadowsocks رمزنگاری خودش را دارد، پس امنیت انتقال نمی‌گیرد.",
   "interface.xraySniffingRoutingNote": "برای تطبیق قوانین دامنه در مسیریابی لازم است؛ خاموش، همه چیز را دست‌نخورده عبور می‌دهد.",
   "interface.xrayTransportSsNote": "شدوساکس روی TCP ساده سوار می‌شود، پس فقط گزینه‌های سوکت زیر کاربرد دارند.",
   "interface.xrayProxyProtocol": "پذیرش PROXY protocol",

@@ -1305,7 +1305,6 @@
   "interface.xrayExpiresNone": "Never expires",
   "interface.xrayPreserveTraffic": "Keep device usage on reset",
   "interface.xrayPreserveTrafficDesc": "On a reset, leave each device's own figures where they are instead of zeroing them with the inbound's total.",
-  "interface.xraySecuritySsNote": "Shadowsocks carries its own encryption, so it takes no transport security.",
   "interface.xraySniffingRoutingNote": "Needed for domain rules in Routing to match; off forwards everything untouched.",
   "interface.xrayTransportSsNote": "Shadowsocks rides plain TCP, so only the socket options below apply.",
   "interface.xrayProxyProtocol": "Accept PROXY protocol",

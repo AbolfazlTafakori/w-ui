@@ -1305,7 +1305,6 @@
   "interface.xrayExpiresNone": "Без срока",
   "interface.xrayPreserveTraffic": "Сохранять расход устройств при сбросе",
   "interface.xrayPreserveTrafficDesc": "При сбросе оставлять собственные показатели каждого устройства на месте, не обнуляя их вместе с итогом входа.",
-  "interface.xraySecuritySsNote": "Shadowsocks несёт собственное шифрование и не использует транспортную безопасность.",
   "interface.xraySniffingRoutingNote": "Нужен, чтобы доменные правила в маршрутизации срабатывали; выключенный пропускает всё без изменений.",
   "interface.xrayTransportSsNote": "Shadowsocks работает поверх обычного TCP, поэтому применимы только параметры сокета ниже.",
   "interface.xrayProxyProtocol": "Принимать PROXY protocol",

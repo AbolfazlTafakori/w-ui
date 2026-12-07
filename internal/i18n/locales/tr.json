@@ -1305,7 +1305,6 @@
   "interface.xrayExpiresNone": "Süresiz",
   "interface.xrayPreserveTraffic": "Sıfırlamada cihaz kullanımını koru",
   "interface.xrayPreserveTrafficDesc": "Sıfırlamada her cihazın kendi rakamlarını girişin toplamıyla birlikte sıfırlamak yerine olduğu yerde bırak.",
-  "interface.xraySecuritySsNote": "Shadowsocks kendi şifrelemesini taşır, bu yüzden taşıma güvenliği almaz.",
   "interface.xraySniffingRoutingNote": "Yönlendirmedeki alan adı kurallarının eşleşmesi için gerekir; kapalıyken her şeyi olduğu gibi iletir.",
   "interface.xrayTransportSsNote": "Shadowsocks düz TCP üzerinde çalışır, bu yüzden yalnızca aşağıdaki soket seçenekleri geçerlidir.",
   "interface.xrayProxyProtocol": "PROXY protocol kabul et",

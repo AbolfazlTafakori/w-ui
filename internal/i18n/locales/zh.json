@@ -1305,7 +1305,6 @@
   "interface.xrayExpiresNone": "永不到期",
   "interface.xrayPreserveTraffic": "重置时保留设备用量",
   "interface.xrayPreserveTrafficDesc": "重置时，让每个设备自身的数字保持原样，而不随入站总量一起归零。",
-  "interface.xraySecuritySsNote": "Shadowsocks 自带加密，因此不使用传输层安全。",
   "interface.xraySniffingRoutingNote": "路由中的域名规则需要它才能匹配；关闭时原样转发所有流量。",
   "interface.xrayTransportSsNote": "Shadowsocks 走普通 TCP，因此仅下方的套接字选项生效。",
   "interface.xrayProxyProtocol": "接受 PROXY protocol",
