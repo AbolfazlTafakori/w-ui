@@ -344,7 +344,11 @@ func shadowtlsInbound(iface sbconf.Iface) ([]any, []string, []string, string, er
 		"listen":      "::",
 		"listen_port": iface.Port,
 		"version":     3,
-		"password":    p.CoverPassword,
+		// ShadowTLS v3 carries its cover credential in a users array; the single
+		// "password" field is v2-only and a v3 inbound that uses it fails the
+		// config load. One shared cover user is enough -- the per-user keys live
+		// on the inner Shadowsocks, which is what meters.
+		"users":       []any{map[string]any{"name": outerTag + "-cover", "password": p.CoverPassword}},
 		"strict_mode": true,
 		"handshake": map[string]any{
 			"server":      p.Handshake.Server,

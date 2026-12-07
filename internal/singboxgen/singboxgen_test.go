@@ -342,8 +342,20 @@ func TestShadowTLSPairAndMetering(t *testing.T) {
 	if outer["tag"] != "in-7" || outer["listen_port"].(float64) != 8443 {
 		t.Errorf("cover tag/port wrong: %v / %v", outer["tag"], outer["listen_port"])
 	}
-	if outer["version"].(float64) != 3 || outer["password"] != "cover" || outer["strict_mode"] != true {
-		t.Errorf("cover v3/password/strict wrong: %v", outer)
+	if outer["version"].(float64) != 3 || outer["strict_mode"] != true {
+		t.Errorf("cover v3/strict wrong: %v", outer)
+	}
+	// ShadowTLS v3 carries the cover credential in a users array, not a
+	// v2-only password field.
+	if _, ok := outer["password"]; ok {
+		t.Error("v3 cover must not emit a top-level password (v2-only)")
+	}
+	coverUsers, _ := outer["users"].([]any)
+	if len(coverUsers) != 1 {
+		t.Fatalf("want one cover user, got %d", len(coverUsers))
+	}
+	if cu, _ := coverUsers[0].(map[string]any); cu["name"] != "in-7-cover" || cu["password"] != "cover" {
+		t.Errorf("cover user wrong: %v", coverUsers[0])
 	}
 	if outer["detour"] != "in-7-ss" {
 		t.Errorf("cover detour = %v, want in-7-ss", outer["detour"])
