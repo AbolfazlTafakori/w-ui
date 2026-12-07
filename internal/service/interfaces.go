@@ -1360,13 +1360,15 @@ func drawShadowTLSSecrets(p *model.ShadowTLSParams) error {
 
 // drawSingboxSecrets fills a Hysteria2 inbound's panel-drawn material: a
 // self-signed certificate for the TLS face when the operator supplied none, and
-// the salamander obfs password when that layer is on. A certificate or password
+// the obfs password when that layer is on. A certificate or password
 // already there -- an edit that carried it over -- is kept.
 func drawSingboxSecrets(p *model.Hysteria2Params, endpointHost string) error {
 	if err := drawSingboxCert(&p.TLS, endpointHost); err != nil {
 		return err
 	}
-	if p.Obfs.Type == model.Hysteria2ObfsSalamander && p.Obfs.Password == "" {
+	// Both obfuscators -- salamander and gecko -- are gated by a shared password
+	// sing-box requires; draw one for whichever is on when the inbound has none.
+	if p.Obfs.Type != model.Hysteria2ObfsNone && p.Obfs.Password == "" {
 		pw, err := ovpnconf.NewSecret(16)
 		if err != nil {
 			return err
@@ -1470,7 +1472,7 @@ func (s *Interfaces) updateHysteria2(iface *model.Interface, in UpdateInterfaceI
 	if p.TLS.Cert == "" && p.TLS.Key == "" {
 		p.TLS.Cert, p.TLS.Key = old.TLS.Cert, old.TLS.Key
 	}
-	if p.Obfs.Type == model.Hysteria2ObfsSalamander && p.Obfs.Password == "" {
+	if p.Obfs.Type != model.Hysteria2ObfsNone && p.Obfs.Password == "" {
 		p.Obfs.Password = old.Obfs.Password
 	}
 	if err := p.ValidateShape(); err != nil {
