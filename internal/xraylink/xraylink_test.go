@@ -283,3 +283,62 @@ func TestShareAddressStrategy(t *testing.T) {
 		}
 	}
 }
+
+// Links is the inbound's own link, then one per external-proxy front: each
+// dials the front's address and port, labels itself with the remark, and shows
+// the security the front terminates. An inbound with no fronts returns just its
+// own link, so a subscription is unchanged until the operator adds one.
+func TestLinksFanOutAcrossFronts(t *testing.T) {
+	// No fronts: the inbound's own link, alone and unchanged.
+	one := Links(ifaceWith(model.XrayParams{
+		Variant: model.XrayVLESS, Transport: model.XrayTCP, Security: model.XraySecurityNone,
+	}), dev(), "base")
+	if len(one) != 1 {
+		t.Fatalf("no fronts should give one link, got %d", len(one))
+	}
+
+	links := Links(ifaceWith(model.XrayParams{
+		Variant: model.XrayVLESS, Transport: model.XrayTCP, Security: model.XraySecurityReality,
+		Reality: model.XrayReality{ServerNames: []string{"d.example.com"}, PublicKey: "PUB"},
+		ExternalProxy: []model.XrayExternalProxy{
+			{Dest: "edge.cdn.net", Port: 8443, ForceTls: "tls", Remark: "cdn", SNI: "front.example.com", Fingerprint: "safari", ALPN: []string{"h2"}},
+			{Dest: "relay.example.com"},
+		},
+	}), dev(), "base")
+	if len(links) != 3 {
+		t.Fatalf("one own link plus two fronts, got %d: %v", len(links), links)
+	}
+
+	// The first front terminates TLS: it dials its own address and port, shows a
+	// plain TLS face (not reality), its own sni/fp/alpn, and the remark label.
+	u, q := parseLink(t, links[1])
+	if u.Host != "edge.cdn.net:8443" {
+		t.Errorf("front host: %q", u.Host)
+	}
+	if u.Fragment != "base · cdn" {
+		t.Errorf("front label: %q", u.Fragment)
+	}
+	if q.Get("security") != "tls" || q.Get("pbk") != "" {
+		t.Errorf("tls front still showed reality: %v", q)
+	}
+	if q.Get("sni") != "front.example.com" || q.Get("fp") != "safari" || q.Get("alpn") != "h2" {
+		t.Errorf("tls front face: sni=%q fp=%q alpn=%q", q.Get("sni"), q.Get("fp"), q.Get("alpn"))
+	}
+
+	// The second front keeps the inbound's reality security and port, only
+	// swapping the address.
+	u2, q2 := parseLink(t, links[2])
+	if u2.Host != "relay.example.com:443" {
+		t.Errorf("second front host: %q", u2.Host)
+	}
+	if q2.Get("security") != "reality" || q2.Get("pbk") != "PUB" {
+		t.Errorf("second front should keep reality: %v", q2)
+	}
+
+	// The caller's inbound is untouched: its own link still shows reality at its
+	// own address.
+	own, ownq := parseLink(t, links[0])
+	if own.Host != "vpn.example.com:443" || ownq.Get("security") != "reality" {
+		t.Errorf("own link changed by the fan-out: host=%q sec=%q", own.Host, ownq.Get("security"))
+	}
+}

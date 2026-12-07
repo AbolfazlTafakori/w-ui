@@ -598,6 +598,12 @@ type XrayParams struct {
 	// per-port blocking. A zero XrayAllocate keeps the single fixed port.
 	Allocate XrayAllocate `json:"allocate,omitzero"`
 
+	// ExternalProxy are extra fronts the inbound's share links advertise, each
+	// one more link dialing a reverse proxy, CDN edge or tunnel that forwards
+	// here. Empty makes only the inbound's own link, so an untouched inbound is
+	// unchanged. Link-side only; nothing the server generates depends on it.
+	ExternalProxy []XrayExternalProxy `json:"externalProxy,omitempty"`
+
 	// RoutingMode is where this inbound's traffic policy comes from:
 	//   - "" (the default, and every inbound made before this field): the
 	//     inbound's own Routing below, which is empty unless set -- so an
@@ -940,6 +946,31 @@ type XraySockopt struct {
 	V6Only               bool   `json:"v6only,omitempty"`
 	Interface            string `json:"interface,omitempty"`
 	TCPMaxSeg            int    `json:"tcpMaxSeg,omitempty"`
+}
+
+// XrayExternalProxy is one extra front a share link may advertise instead of
+// the inbound's own address: a reverse proxy, a CDN edge or a tunnel that
+// forwards to this inbound. Each entry makes one more link, carrying the same
+// device and transport but dialing Dest (and Port, when set) and, when the
+// front terminates TLS of its own, overriding the security the link shows. It
+// changes nothing the server generates -- it is purely a link-side fan-out, the
+// way the classic panel's externalProxy behaves.
+type XrayExternalProxy struct {
+	// Dest is the host the link dials -- the front's address. Required.
+	Dest string `json:"dest"`
+	// Port overrides the inbound's listen port; 0 keeps it.
+	Port int `json:"port,omitempty"`
+	// ForceTls is the security the link advertises for this front: "" (same as
+	// the inbound), "none" (the front speaks plain), or "tls" (the front
+	// terminates TLS). A reality inbound reached through a TLS front shows "tls".
+	ForceTls string `json:"forceTls,omitempty"` // "", "none", "tls"
+	// Remark is appended to the link's label, so a client tells the fronts apart.
+	Remark string `json:"remark,omitempty"`
+	// SNI, Fingerprint and ALPN override the TLS face the link shows for this
+	// front, for when it differs from the inbound's. Empty keeps the inbound's.
+	SNI         string   `json:"sni,omitempty"`
+	Fingerprint string   `json:"fp,omitempty"`
+	ALPN        []string `json:"alpn,omitempty"`
 }
 
 // XrayAllocate is xray's inbound port-allocation policy. A zero value writes no

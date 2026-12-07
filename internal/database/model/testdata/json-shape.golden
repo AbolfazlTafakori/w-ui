@@ -215,6 +215,7 @@ XrayParams
 	stream model.XrayStream omitzero
 	raw model.XrayRaw omitzero
 	allocate model.XrayAllocate omitzero
+	externalProxy []model.XrayExternalProxy omitempty
 	routingMode string omitempty
 	routing model.XrayRouting omitzero
 	geo model.XrayGeo omitzero
@@ -307,6 +308,14 @@ XrayAllocate
 	strategy string omitempty
 	refresh int omitempty
 	concurrency int omitempty
+XrayExternalProxy
+	dest string
+	port int omitempty
+	forceTls string omitempty
+	remark string omitempty
+	sni string omitempty
+	fp string omitempty
+	alpn []string omitempty
 XrayRouting
 	domainStrategy string omitempty
 	outbounds []model.XrayOutbound omitempty

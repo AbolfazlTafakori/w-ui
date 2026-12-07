@@ -134,6 +134,26 @@ func TestXrayParamsValidate(t *testing.T) {
 			p.Allocate = XrayAllocate{Strategy: "random", Refresh: -1}
 			return p
 		}(), false},
+		{"external proxy accepted", func() XrayParams {
+			p := validReality()
+			p.ExternalProxy = []XrayExternalProxy{{Dest: "edge.example.com", Port: 8443, ForceTls: "tls", Fingerprint: "safari", ALPN: []string{"h2"}}}
+			return p
+		}(), true},
+		{"external proxy without a dest rejected", func() XrayParams {
+			p := validReality()
+			p.ExternalProxy = []XrayExternalProxy{{Port: 8443}}
+			return p
+		}(), false},
+		{"external proxy bad forceTls rejected", func() XrayParams {
+			p := validReality()
+			p.ExternalProxy = []XrayExternalProxy{{Dest: "e.example.com", ForceTls: "maybe"}}
+			return p
+		}(), false},
+		{"external proxy port out of range rejected", func() XrayParams {
+			p := validReality()
+			p.ExternalProxy = []XrayExternalProxy{{Dest: "e.example.com", Port: 70000}}
+			return p
+		}(), false},
 	}
 	for _, c := range cases {
 		err := c.p.Validate()
@@ -179,6 +199,13 @@ func TestXrayParamsNormalizeDefaultsAndClearsStrayFlow(t *testing.T) {
 	always.Normalize()
 	if always.Allocate.Refresh != 0 || always.Allocate.Concurrency != 0 {
 		t.Errorf("always span not cleared: %+v", always.Allocate)
+	}
+	// An external-proxy front with forceTls "same" is stored as the empty default,
+	// and its fields are trimmed.
+	ep := XrayParams{Variant: XrayVLESS, Transport: XrayTCP, Security: XraySecurityTLS, ExternalProxy: []XrayExternalProxy{{Dest: " edge.example.com ", ForceTls: "same", Remark: " cdn "}}}
+	ep.Normalize()
+	if ep.ExternalProxy[0].ForceTls != "" || ep.ExternalProxy[0].Dest != "edge.example.com" || ep.ExternalProxy[0].Remark != "cdn" {
+		t.Errorf("external proxy not normalized: %+v", ep.ExternalProxy[0])
 	}
 }
 

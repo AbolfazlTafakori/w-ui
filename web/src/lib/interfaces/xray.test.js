@@ -206,4 +206,20 @@ describe('the xray form, folded to the wire', () => {
       xrayPayload({ variant: 'shadowsocks', allocateStrategy: 'random' }).allocate,
     ).toMatchObject({ strategy: 'random' })
   })
+
+  it('folds the external-proxy fronts, dropping rows with no destination and keeping only set fields', () => {
+    expect(xrayPayload({ variant: 'vless', transport: 'tcp', security: 'none' })).not.toHaveProperty('externalProxy')
+    const out = xrayPayload({
+      variant: 'vless', transport: 'tcp', security: 'reality',
+      externalProxy: [
+        { dest: 'edge.cdn.net', port: '8443', forceTls: 'tls', remark: 'cdn', sni: 'front.example.com', fp: 'safari', alpn: 'h2, http/1.1' },
+        { dest: '', port: '2000' },
+        { dest: 'relay.example.com', forceTls: 'same' },
+      ],
+    })
+    expect(out.externalProxy).toEqual([
+      { dest: 'edge.cdn.net', port: 8443, forceTls: 'tls', remark: 'cdn', sni: 'front.example.com', fp: 'safari', alpn: ['h2', 'http/1.1'] },
+      { dest: 'relay.example.com' },
+    ])
+  })
 })

@@ -34,6 +34,70 @@ func Link(iface *model.Interface, acc *model.Account, name string) string {
 	}
 }
 
+// Links is the inbound's own link, then one per external-proxy front: the same
+// device and transport, but dialing the front's address and showing the
+// security that front terminates. An inbound with no fronts returns just its own
+// link, so a subscription is unchanged until the operator adds one.
+func Links(iface *model.Interface, acc *model.Account, name string) []string {
+	out := []string{Link(iface, acc, name)}
+	for _, ep := range iface.Xray.V.ExternalProxy {
+		if strings.TrimSpace(ep.Dest) == "" {
+			continue
+		}
+		out = append(out, Link(frontedIface(iface, ep), acc, frontLabel(name, ep)))
+	}
+	return out
+}
+
+// frontLabel appends the front's remark to the link's label, so a client tells
+// the fronts apart; without a remark the base name stands.
+func frontLabel(name string, ep model.XrayExternalProxy) string {
+	if r := strings.TrimSpace(ep.Remark); r != "" {
+		return name + " · " + r
+	}
+	return name
+}
+
+// frontedIface is the inbound as one external-proxy front advertises it: the
+// front's address and port in place of the inbound's own, the node strategy so
+// shareHost dials that address, and the security face the front terminates. The
+// copy is deep in the one field it rewrites (the params value), so the caller's
+// inbound is untouched.
+func frontedIface(iface *model.Interface, ep model.XrayExternalProxy) *model.Interface {
+	fi := *iface
+	p := iface.Xray.V
+	fi.EndpointHost = strings.TrimSpace(ep.Dest)
+	if ep.Port > 0 {
+		fi.ListenPort = ep.Port
+	}
+	// The front's address wins, so the link advertises it and not the inbound's
+	// own listen address or a custom host meant for the direct path.
+	p.Sub.AddrStrategy = model.XraySubAddrNode
+	switch ep.ForceTls {
+	case "tls":
+		// The front terminates TLS: the link shows a plain TLS face, not the
+		// inbound's reality handshake, which the front has already stripped.
+		p.Security = model.XraySecurityTLS
+		p.Reality = model.XrayReality{}
+	case "none":
+		p.Security = model.XraySecurityNone
+	}
+	if ep.SNI != "" {
+		p.TLS.ServerName = ep.SNI
+		if p.Security == model.XraySecurityReality {
+			p.Reality.ServerNames = []string{ep.SNI}
+		}
+	}
+	if ep.Fingerprint != "" {
+		p.Fingerprint = ep.Fingerprint
+	}
+	if len(ep.ALPN) > 0 {
+		p.TLS.ALPN = append([]string(nil), ep.ALPN...)
+	}
+	fi.Xray.V = p
+	return &fi
+}
+
 // shadowsocks is the device's SIP002 link. For a 2022 inbound the userinfo is
 // base64url(method:serverKey:userKey): the client's key is the inbound's server
 // key joined to the device's own, which is what makes one inbound serve many

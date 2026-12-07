@@ -413,6 +413,24 @@ function fallbacksPayload(x) {
   return rows.length ? rows : undefined
 }
 
+// The external-proxy fronts the form carries, as []model.XrayExternalProxy.
+// Each row keeps only its set fields; a row with no destination is dropped, so a
+// half-filled row never reaches the server.
+function externalProxyPayload(x) {
+  const rows = (x?.externalProxy || []).map((e) => {
+    const out = { dest: (e.dest || '').trim() }
+    if (num(e.port) !== undefined) out.port = num(e.port)
+    if (e.forceTls === 'none' || e.forceTls === 'tls') out.forceTls = e.forceTls
+    if ((e.remark || '').trim()) out.remark = e.remark.trim()
+    if ((e.sni || '').trim()) out.sni = e.sni.trim()
+    if ((e.fp || '').trim()) out.fp = e.fp.trim()
+    const alpn = (e.alpn || '').split(/[,\s]+/).map((s) => s.trim()).filter(Boolean)
+    if (alpn.length) out.alpn = alpn
+    return out
+  }).filter((e) => e.dest)
+  return rows.length ? rows : undefined
+}
+
 // A native xray inbound as the server's model.XrayParams takes it. The panel
 // draws a Reality inbound's keys, so the form sends only the site Reality
 // borrows a handshake from, as the dest and the one server name. A flow is
@@ -467,6 +485,8 @@ export function xrayPayload(x) {
     if (raw) ss.raw = raw
     const alloc = allocatePayload(x)
     if (alloc) ss.allocate = alloc
+    const eps = externalProxyPayload(x)
+    if (eps) ss.externalProxy = eps
     const sub = subPayload(x)
     if (sub) ss.sub = sub
     return ss
@@ -566,6 +586,8 @@ export function xrayPayload(x) {
   if (raw) out.raw = raw
   const alloc = allocatePayload(x)
   if (alloc) out.allocate = alloc
+  const eps = externalProxyPayload(x)
+  if (eps) out.externalProxy = eps
   const sub = subPayload(x)
   if (sub) out.sub = sub
   return out

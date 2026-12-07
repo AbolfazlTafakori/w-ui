@@ -95,6 +95,7 @@ const XRAY_SNIFF_DEFAULTS = () => ({
 })
 // One fallback row as the form holds it.
 const xrayFallbackRow = () => ({ name: '', alpn: '', path: '', dest: '', xver: '' })
+const xrayExternalProxyRow = () => ({ dest: '', port: '', forceTls: '', remark: '', sni: '', fp: '', alpn: '' })
 // The operator's raw per-section overrides as the form holds them: three JSON
 // textareas, each empty by default so an untouched inbound carries no raw block.
 const XRAY_RAW_DEFAULTS = () => ({ settings: '', stream: '', sniffing: '' })
@@ -112,7 +113,10 @@ const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality',
   ssNetwork: 'tcp,udp', ivCheck: false, sniffOpts: XRAY_SNIFF_DEFAULTS(), fallbacks: [], raw: XRAY_RAW_DEFAULTS(),
   // Port allocation: "" the single listen port, "random" a rotating span. The
   // refresh (minutes) and port count apply only to a random span.
-  allocateStrategy: '', allocateRefresh: '', allocateConcurrency: '' }
+  allocateStrategy: '', allocateRefresh: '', allocateConcurrency: '',
+  // External-proxy fronts: extra share links, each dialing a reverse proxy, CDN
+  // edge or tunnel that forwards to this inbound.
+  externalProxy: [] }
 
 // A map of request headers reads back as "Key: Value" lines, and is parsed the
 // same way on the way out. One per line; the first colon splits each.
@@ -156,7 +160,7 @@ const sockoptForm = (so) => {
 }
 // A fresh copy of the defaults, with its own stream/sockopt objects so two
 // forms never share a nested object.
-const freshXray = () => ({ ...XRAY_DEFAULTS, stream: XRAY_STREAM_DEFAULTS(), sockopt: XRAY_SOCKOPT_DEFAULTS(), sniffOpts: XRAY_SNIFF_DEFAULTS(), fallbacks: [], raw: XRAY_RAW_DEFAULTS() })
+const freshXray = () => ({ ...XRAY_DEFAULTS, stream: XRAY_STREAM_DEFAULTS(), sockopt: XRAY_SOCKOPT_DEFAULTS(), sniffOpts: XRAY_SNIFF_DEFAULTS(), fallbacks: [], raw: XRAY_RAW_DEFAULTS(), externalProxy: [] })
 // The sniffing policy as the form holds it. An inbound saved with only the bare
 // Sniffing bool reads back with the default http/tls/quic protocols checked, so
 // re-saving it generates the same config.
@@ -280,6 +284,7 @@ const xrayForm = (x) =>
         allocateStrategy: x.allocate?.strategy || '',
         allocateRefresh: x.allocate?.refresh ? String(x.allocate.refresh) : '',
         allocateConcurrency: x.allocate?.concurrency ? String(x.allocate.concurrency) : '',
+        externalProxy: (x.externalProxy || []).map((e) => ({ dest: e.dest || '', port: e.port ? String(e.port) : '', forceTls: e.forceTls || '', remark: e.remark || '', sni: e.sni || '', fp: e.fp || '', alpn: (e.alpn || []).join(', ') })),
       }
     : freshXray()
 
@@ -2206,6 +2211,27 @@ defineExpose({ showError })
                   <div class="acol8"><div class="aform-item"><label class="aform-label" for="if-xray-alloc-refresh">{{ t('interface.xrayAllocateRefresh') }}</label><label class="ainput number"><input id="if-xray-alloc-refresh" v-model="form.xray.allocateRefresh" type="number" min="0" class="ltr" placeholder="5" /></label></div></div>
                   <div class="acol8"><div class="aform-item"><label class="aform-label" for="if-xray-alloc-conc">{{ t('interface.xrayAllocateConcurrency') }}</label><label class="ainput number"><input id="if-xray-alloc-conc" v-model="form.xray.allocateConcurrency" type="number" min="0" class="ltr" placeholder="3" /></label></div></div>
                 </template>
+              </div>
+
+              <!-- External proxies: extra share links, each dialing a reverse
+                   proxy, CDN edge or tunnel that forwards to this inbound. A
+                   link-side fan-out; the server generates nothing from it. -->
+              <div class="aform-item">
+                <div class="section-head"><span>{{ t('interface.xrayExtProxy') }}</span><span class="section-rule"></span></div>
+                <p class="field-hint fb-intro">{{ t('interface.xrayExtProxyHint') }}</p>
+                <div v-for="(ep, i) in form.xray.externalProxy" :key="i" class="fb-row">
+                  <div class="fb-grid">
+                    <label class="ainput block sm"><input v-model="ep.dest" class="ltr" autocomplete="off" spellcheck="false" :placeholder="t('interface.xrayExtProxyDest')" /></label>
+                    <label class="ainput number sm"><input v-model="ep.port" type="number" min="0" max="65535" class="ltr" :placeholder="t('interface.xrayExtProxyPort')" /></label>
+                    <div class="aselect sm"><select v-model="ep.forceTls" :aria-label="t('interface.xrayExtProxyForceTls')"><option value="">{{ t('interface.xrayExtProxyTlsSame') }}</option><option value="none">none</option><option value="tls">tls</option></select></div>
+                    <label class="ainput block sm"><input v-model="ep.remark" class="ltr" autocomplete="off" spellcheck="false" :placeholder="t('interface.xrayExtProxyRemark')" /></label>
+                    <label class="ainput block sm"><input v-model="ep.sni" class="ltr" autocomplete="off" spellcheck="false" :placeholder="t('interface.xrayExtProxySni')" /></label>
+                    <div class="aselect sm"><select v-model="ep.fp" :aria-label="t('interface.xrayExtProxyFp')"><option value="">fp</option><option v-for="f in xrayFingerprints" :key="f" :value="f">{{ f }}</option></select></div>
+                    <label class="ainput block sm"><input v-model="ep.alpn" class="ltr" autocomplete="off" spellcheck="false" :placeholder="t('interface.xrayExtProxyAlpn')" /></label>
+                  </div>
+                  <button type="button" class="abtn icon ghost" :aria-label="t('action.remove')" @click="form.xray.externalProxy.splice(i, 1)"><AntIcon name="DeleteOutlined" /></button>
+                </div>
+                <button type="button" class="abtn sm add-fb" @click="form.xray.externalProxy.push(xrayExternalProxyRow())"><AntIcon name="PlusOutlined" />{{ t('interface.xrayExtProxyAdd') }}</button>
               </div>
             </div>
           </section>

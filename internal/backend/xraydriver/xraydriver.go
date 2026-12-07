@@ -24,6 +24,7 @@ import (
 	"log/slog"
 	"os"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -328,7 +329,7 @@ func (d *Driver) Render(_ context.Context, acc *model.Account, iface *model.Inte
 	return backend.ClientProfile{
 		Filename: acc.DeviceName + "-vless.txt",
 		MIMEType: "text/plain; charset=utf-8",
-		Body:     []byte(xraylink.Link(iface, acc, iface.Name)),
+		Body:     []byte(strings.Join(xraylink.Links(iface, acc, iface.Name), "\n")),
 	}, nil
 }
 

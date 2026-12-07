@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/abolfazl/w-ui/internal/backend/ikev2driver"
 	"github.com/abolfazl/w-ui/internal/backend/l2tpdriver"
@@ -203,7 +204,7 @@ func renderXray(acc *model.Account, iface *model.Interface, v endpoints.HostVari
 	return &Profile{
 		Filename: fmt.Sprintf("%s.txt", filenameFor(acc)),
 		MIMEType: "text/plain; charset=utf-8",
-		Body:     xraylink.Link(iface, acc, name),
+		Body:     strings.Join(xraylink.Links(iface, acc, name), "\n"),
 	}
 }
 

@@ -42,6 +42,9 @@ var (
 	// The port-allocation strategies an inbound may take: the single fixed port,
 	// or a rotating span of ports.
 	xrayAllocateStrategies = []string{"always", "random"}
+	// What a fronting external proxy may do to the security a link advertises:
+	// keep the inbound's (""), speak plain ("none"), or terminate TLS ("tls").
+	xrayForceTls = []string{"none", "tls"}
 
 	// Routing. The domain-resolution strategies xray routing takes, the DNS
 	// query strategies, the networks a rule may name, the sniffed protocols a
@@ -128,6 +131,17 @@ func (p *XrayParams) Normalize() {
 	case "always", "":
 		p.Allocate.Refresh = 0
 		p.Allocate.Concurrency = 0
+	}
+	// Each external-proxy front is trimmed, and "same" (keep the inbound's
+	// security) is stored as the empty default so the form and the record agree.
+	for i := range p.ExternalProxy {
+		e := &p.ExternalProxy[i]
+		e.Dest = strings.TrimSpace(e.Dest)
+		e.SNI = strings.TrimSpace(e.SNI)
+		e.Remark = strings.TrimSpace(e.Remark)
+		if e.ForceTls == "same" {
+			e.ForceTls = ""
+		}
 	}
 	// A fingerprint is a TLS/Reality handshake's; plain and Shadowsocks have no
 	// handshake to shape, so it is cleared there and defaulted where it applies.
@@ -264,6 +278,11 @@ func (p XrayParams) ValidateShape() error {
 	if err := p.Allocate.validate(); err != nil {
 		return err
 	}
+	for i := range p.ExternalProxy {
+		if err := p.ExternalProxy[i].validate(); err != nil {
+			return fmt.Errorf("xray: external proxy %d: %w", i+1, err)
+		}
+	}
 	// The inbound's own routing is validated whenever it is carried; under
 	// "global" it is ignored at generation but still kept, so a round-trip
 	// through the form does not have to discard it.
@@ -360,6 +379,29 @@ func (a XrayAllocate) validate() error {
 	}
 	if a.Concurrency < 0 {
 		return fmt.Errorf("xray: allocate concurrency cannot be negative")
+	}
+	return nil
+}
+
+// validate checks one external-proxy front: it has a destination to dial, its
+// port is in range, and its security override and TLS face are known values.
+func (e XrayExternalProxy) validate() error {
+	if strings.TrimSpace(e.Dest) == "" {
+		return fmt.Errorf("a front needs a destination to dial")
+	}
+	if e.Port < 0 || e.Port > 65535 {
+		return fmt.Errorf("port %d is out of range", e.Port)
+	}
+	if e.ForceTls != "" && !slices.Contains(xrayForceTls, e.ForceTls) {
+		return fmt.Errorf("unknown forceTls %q", e.ForceTls)
+	}
+	if e.Fingerprint != "" && !slices.Contains(xrayFingerprints, e.Fingerprint) {
+		return fmt.Errorf("unknown fingerprint %q", e.Fingerprint)
+	}
+	for _, a := range e.ALPN {
+		if !slices.Contains(xrayALPNs, a) {
+			return fmt.Errorf("unknown alpn %q", a)
+		}
 	}
 	return nil
 }
