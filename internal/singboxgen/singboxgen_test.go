@@ -231,6 +231,35 @@ func TestTUICUsersAndStatsNames(t *testing.T) {
 	}
 }
 
+// A TUIC inbound must advertise an ALPN for its QUIC/TLS handshake: with none
+// pinned the generator defaults to h3 (real TUIC clients offer h3 and abort if
+// the server selects nothing), and an operator-pinned ALPN is kept as given.
+func TestTUICDefaultsALPNToH3(t *testing.T) {
+	body, _, err := Config(tuicState(`{"tls":{"certMode":"inline","cert":"C","key":"K"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, inbounds := parse(t, body)
+	in, _ := inbounds[0].(map[string]any)
+	tls, _ := in["tls"].(map[string]any)
+	alpn, _ := tls["alpn"].([]any)
+	if len(alpn) != 1 || alpn[0] != "h3" {
+		t.Errorf("default tuic alpn = %v, want [h3]", tls["alpn"])
+	}
+
+	body, _, err = Config(tuicState(`{"tls":{"certMode":"inline","cert":"C","key":"K","alpn":["h3","h2"]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, inbounds = parse(t, body)
+	in, _ = inbounds[0].(map[string]any)
+	tls, _ = in["tls"].(map[string]any)
+	alpn, _ = tls["alpn"].([]any)
+	if len(alpn) != 2 || alpn[0] != "h3" || alpn[1] != "h2" {
+		t.Errorf("operator alpn not kept: %v", tls["alpn"])
+	}
+}
+
 // Congestion control, zero-RTT and heartbeat appear only when set; the client's
 // udp relay mode is never emitted on the inbound.
 func TestTUICOptionalFields(t *testing.T) {

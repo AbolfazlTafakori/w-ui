@@ -251,6 +251,14 @@ func tuicInbound(iface sbconf.Iface) ([]any, []string, []string, string, error) 
 	}
 	tag := InboundTag(iface.ID)
 
+	// TUIC runs over QUIC, whose TLS must agree an ALPN: real TUIC clients offer
+	// "h3" and abort the handshake if the server selects none, so when the
+	// operator pinned no ALPN we default to h3. sing-box's TUIC inbound does not
+	// inject this itself.
+	if len(p.TLS.ALPN) == 0 {
+		p.TLS.ALPN = []string{"h3"}
+	}
+
 	// A TUIC user is a UUID and a password both: the account's Secret is the
 	// UUID, Secret2 the derived password. The udp relay mode is the client's,
 	// so it is not emitted here -- only carried in the share link.
