@@ -58,6 +58,15 @@ type inbound struct {
 	Routing      inboundRoute  `json:"routing"`
 	Geo          inboundGeo    `json:"geo"`
 	Raw          inboundRaw    `json:"raw"`
+	Allocate     inboundAlloc  `json:"allocate"`
+}
+
+// inboundAlloc mirrors model.XrayAllocate: the inbound's port-allocation policy.
+// A zero value writes no allocate block, so the inbound stays on its one port.
+type inboundAlloc struct {
+	Strategy    string `json:"strategy"`
+	Refresh     int    `json:"refresh"`
+	Concurrency int    `json:"concurrency"`
 }
 
 // inboundRaw mirrors model.XrayRaw: the operator's per-section JSON overrides,
@@ -554,14 +563,38 @@ func servedInbound(iface xrayconf.Iface, in inbound) (map[string]any, error) {
 	if in.Listen != "" {
 		listen = in.Listen
 	}
-	return map[string]any{
+	served := map[string]any{
 		"tag":            fmt.Sprintf("inbound-%d", iface.ID),
 		"listen":         listen,
 		"port":           iface.Port,
 		"protocol":       string(in.Variant),
 		"settings":       settings,
 		"streamSettings": stream,
-	}, nil
+	}
+	if alloc := allocateBlock(in.Allocate); alloc != nil {
+		served["allocate"] = alloc
+	}
+	return served, nil
+}
+
+// allocateBlock turns the port-allocation policy into xray's inbound "allocate"
+// object, or nil when the strategy is unset so the inbound keeps its one fixed
+// port and no block is written. "random" carries its span controls; "always"
+// (the explicit single port) carries only the strategy.
+func allocateBlock(a inboundAlloc) map[string]any {
+	if a.Strategy == "" {
+		return nil
+	}
+	block := map[string]any{"strategy": a.Strategy}
+	if a.Strategy == "random" {
+		if a.Refresh > 0 {
+			block["refresh"] = a.Refresh
+		}
+		if a.Concurrency > 0 {
+			block["concurrency"] = a.Concurrency
+		}
+	}
+	return block
 }
 
 // streamSettings is the network and security layer the inbound rides.

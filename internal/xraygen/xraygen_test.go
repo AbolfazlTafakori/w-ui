@@ -251,6 +251,44 @@ func TestStreamExtras(t *testing.T) {
 	}
 }
 
+// A random port span writes the allocate block with its strategy and span
+// controls; an inbound with no allocate strategy writes no block at all, so it
+// stays on its single listen port and byte-identical to before the field.
+func TestAllocate(t *testing.T) {
+	body, err := Config(stateWith(`{"variant":"vless","transport":"kcp","security":"none","allocate":{"strategy":"random","refresh":5,"concurrency":3}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served := parse(t, body)
+	a, ok := served["allocate"].(map[string]any)
+	if !ok {
+		t.Fatalf("allocate missing: %v", served)
+	}
+	if a["strategy"] != "random" || a["refresh"].(float64) != 5 || a["concurrency"].(float64) != 3 {
+		t.Fatalf("allocate: %v", a)
+	}
+
+	body, err = Config(stateWith(`{"variant":"vless","transport":"tcp","security":"none"}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, served = parse(t, body); served["allocate"] != nil {
+		t.Fatalf("no-strategy inbound should carry no allocate block: %v", served["allocate"])
+	}
+
+	// "always" is the explicit single port: it carries the strategy and nothing
+	// of the random span.
+	body, err = Config(stateWith(`{"variant":"vless","transport":"tcp","security":"none","allocate":{"strategy":"always"}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served = parse(t, body)
+	a, _ = served["allocate"].(map[string]any)
+	if a["strategy"] != "always" || a["refresh"] != nil || a["concurrency"] != nil {
+		t.Fatalf("always allocate: %v", a)
+	}
+}
+
 // A plain reality inbound writes show:false and no version knobs, so a stored
 // inbound from before these fields generates exactly as it did.
 func TestRealityZeroExtras(t *testing.T) {

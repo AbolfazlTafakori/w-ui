@@ -192,4 +192,18 @@ describe('the xray form, folded to the wire', () => {
     const off = xrayPayload({ variant: 'vless', transport: 'ws', stream: { xhttpExtra: '{"xmux":{}}' } })
     expect(off.stream || {}).not.toHaveProperty('xhttpExtra')
   })
+
+  it('sends allocate only when a strategy is chosen; random carries its span, always only the strategy', () => {
+    expect(xrayPayload({ variant: 'vless', transport: 'tcp', security: 'none' })).not.toHaveProperty('allocate')
+    expect(
+      xrayPayload({ variant: 'vless', transport: 'kcp', security: 'none', allocateStrategy: 'random', allocateRefresh: '5', allocateConcurrency: '3' }).allocate,
+    ).toEqual({ strategy: 'random', refresh: 5, concurrency: 3 })
+    expect(
+      xrayPayload({ variant: 'vless', transport: 'tcp', security: 'none', allocateStrategy: 'always', allocateRefresh: '9' }).allocate,
+    ).toEqual({ strategy: 'always' })
+    // The shadowsocks branch carries it too.
+    expect(
+      xrayPayload({ variant: 'shadowsocks', allocateStrategy: 'random' }).allocate,
+    ).toMatchObject({ strategy: 'random' })
+  })
 })

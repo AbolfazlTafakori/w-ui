@@ -39,6 +39,9 @@ var (
 	xraySockoptTProxy      = []string{"off", "redirect", "tproxy"}
 	xraySockoptCongestion  = []string{"bbr", "cubic", "reno"}
 	xraySockoptDomainStrat = []string{"AsIs", "UseIP", "UseIPv4", "UseIPv6", "UseIPv6v4", "UseIPv4v6", "ForceIP", "ForceIPv4", "ForceIPv6", "ForceIPv6v4", "ForceIPv4v6"}
+	// The port-allocation strategies an inbound may take: the single fixed port,
+	// or a rotating span of ports.
+	xrayAllocateStrategies = []string{"always", "random"}
 
 	// Routing. The domain-resolution strategies xray routing takes, the DNS
 	// query strategies, the networks a rule may name, the sniffed protocols a
@@ -109,6 +112,22 @@ func (p *XrayParams) Normalize() {
 	// toggle never disagree.
 	if p.Variant != XrayVLESS || p.Security == XraySecurityNone || p.DisableFlow {
 		p.Flow = ""
+	}
+	// A random port span needs a refresh interval and a port count; xray rejects
+	// the strategy without them, so fill the panel's defaults when the operator
+	// turned it on but left the numbers blank. "always" is the single fixed port
+	// and carries neither, so clear any that lingered from a toggle.
+	switch p.Allocate.Strategy {
+	case "random":
+		if p.Allocate.Refresh == 0 {
+			p.Allocate.Refresh = 5
+		}
+		if p.Allocate.Concurrency == 0 {
+			p.Allocate.Concurrency = 3
+		}
+	case "always", "":
+		p.Allocate.Refresh = 0
+		p.Allocate.Concurrency = 0
 	}
 	// A fingerprint is a TLS/Reality handshake's; plain and Shadowsocks have no
 	// handshake to shape, so it is cleared there and defaulted where it applies.
@@ -242,6 +261,9 @@ func (p XrayParams) ValidateShape() error {
 	if err := p.Stream.validate(); err != nil {
 		return err
 	}
+	if err := p.Allocate.validate(); err != nil {
+		return err
+	}
 	// The inbound's own routing is validated whenever it is carried; under
 	// "global" it is ignored at generation but still kept, so a round-trip
 	// through the form does not have to discard it.
@@ -321,6 +343,23 @@ func (s XrayStream) validate() error {
 	}
 	if so.DomainStrategy != "" && !slices.Contains(xraySockoptDomainStrat, so.DomainStrategy) {
 		return fmt.Errorf("xray: unknown sockopt domainStrategy %q", so.DomainStrategy)
+	}
+	return nil
+}
+
+// validate checks the port-allocation policy: the strategy is one of the known
+// ones, and neither the refresh interval nor the port count is negative. A zero
+// XrayAllocate passes without a word, so an inbound on its single fixed port is
+// never held to these.
+func (a XrayAllocate) validate() error {
+	if a.Strategy != "" && !slices.Contains(xrayAllocateStrategies, a.Strategy) {
+		return fmt.Errorf("xray: unknown allocate strategy %q", a.Strategy)
+	}
+	if a.Refresh < 0 {
+		return fmt.Errorf("xray: allocate refresh cannot be negative")
+	}
+	if a.Concurrency < 0 {
+		return fmt.Errorf("xray: allocate concurrency cannot be negative")
 	}
 	return nil
 }

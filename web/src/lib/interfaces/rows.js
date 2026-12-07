@@ -435,6 +435,21 @@ function subPayload(x) {
   return Object.keys(sub).length ? sub : null
 }
 
+// The port-allocation policy the form carries, as model.XrayAllocate. Emitted
+// only when a strategy is chosen; "random" carries its span controls, "always"
+// (the explicit single port) carries only the strategy. The server fills the
+// panel's defaults for a random span left blank.
+function allocatePayload(x) {
+  const strat = (x?.allocateStrategy || '').trim()
+  if (strat !== 'always' && strat !== 'random') return undefined
+  const out = { strategy: strat }
+  if (strat === 'random') {
+    if (num(x?.allocateRefresh) !== undefined) out.refresh = num(x.allocateRefresh)
+    if (num(x?.allocateConcurrency) !== undefined) out.concurrency = num(x.allocateConcurrency)
+  }
+  return out
+}
+
 export function xrayPayload(x) {
   const variant = x?.variant || 'vless'
   // Shadowsocks carries its own encryption over plain TCP: no transport
@@ -450,6 +465,8 @@ export function xrayPayload(x) {
     if (sniff) ss.sniffingOpts = sniff
     const raw = rawPayload(x)
     if (raw) ss.raw = raw
+    const alloc = allocatePayload(x)
+    if (alloc) ss.allocate = alloc
     const sub = subPayload(x)
     if (sub) ss.sub = sub
     return ss
@@ -547,6 +564,8 @@ export function xrayPayload(x) {
   }
   const raw = rawPayload(x)
   if (raw) out.raw = raw
+  const alloc = allocatePayload(x)
+  if (alloc) out.allocate = alloc
   const sub = subPayload(x)
   if (sub) out.sub = sub
   return out

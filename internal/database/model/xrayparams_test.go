@@ -119,6 +119,21 @@ func TestXrayParamsValidate(t *testing.T) {
 			p.Sub = XraySub{SortIndex: -1}
 			return p
 		}(), false},
+		{"allocate random accepted", func() XrayParams {
+			p := validReality()
+			p.Allocate = XrayAllocate{Strategy: "random", Refresh: 5, Concurrency: 3}
+			return p
+		}(), true},
+		{"allocate unknown strategy rejected", func() XrayParams {
+			p := validReality()
+			p.Allocate = XrayAllocate{Strategy: "sometimes"}
+			return p
+		}(), false},
+		{"allocate negative refresh rejected", func() XrayParams {
+			p := validReality()
+			p.Allocate = XrayAllocate{Strategy: "random", Refresh: -1}
+			return p
+		}(), false},
 	}
 	for _, c := range cases {
 		err := c.p.Validate()
@@ -150,6 +165,20 @@ func TestXrayParamsNormalizeDefaultsAndClearsStrayFlow(t *testing.T) {
 	off.Normalize()
 	if off.Flow != "" {
 		t.Errorf("disableFlow did not clear the flow: %q", off.Flow)
+	}
+	// A random port span left blank is filled with the panel's defaults, since
+	// xray rejects the strategy without them.
+	rand := XrayParams{Variant: XrayVLESS, Transport: XrayKCP, Security: XraySecurityNone, Allocate: XrayAllocate{Strategy: "random"}}
+	rand.Normalize()
+	if rand.Allocate.Refresh == 0 || rand.Allocate.Concurrency == 0 {
+		t.Errorf("random span not defaulted: %+v", rand.Allocate)
+	}
+	// "always" is the single fixed port and carries no span controls, so any that
+	// linger from a toggle are cleared.
+	always := XrayParams{Variant: XrayVLESS, Transport: XrayTCP, Security: XraySecurityTLS, Allocate: XrayAllocate{Strategy: "always", Refresh: 9, Concurrency: 9}}
+	always.Normalize()
+	if always.Allocate.Refresh != 0 || always.Allocate.Concurrency != 0 {
+		t.Errorf("always span not cleared: %+v", always.Allocate)
 	}
 }
 

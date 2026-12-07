@@ -109,7 +109,10 @@ const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality',
   realityShow: false, realityXver: '', minClientVer: '', maxClientVer: '', maxTimeDiff: '',
   // Shadowsocks network and replay check, and the full sniffing policy and
   // multi-fallback list.
-  ssNetwork: 'tcp,udp', ivCheck: false, sniffOpts: XRAY_SNIFF_DEFAULTS(), fallbacks: [], raw: XRAY_RAW_DEFAULTS() }
+  ssNetwork: 'tcp,udp', ivCheck: false, sniffOpts: XRAY_SNIFF_DEFAULTS(), fallbacks: [], raw: XRAY_RAW_DEFAULTS(),
+  // Port allocation: "" the single listen port, "random" a rotating span. The
+  // refresh (minutes) and port count apply only to a random span.
+  allocateStrategy: '', allocateRefresh: '', allocateConcurrency: '' }
 
 // A map of request headers reads back as "Key: Value" lines, and is parsed the
 // same way on the way out. One per line; the first colon splits each.
@@ -274,6 +277,9 @@ const xrayForm = (x) =>
         sniffOpts: sniffForm(x),
         fallbacks: (x.fallbacks || []).map((f) => ({ name: f.name || '', alpn: f.alpn || '', path: f.path || '', dest: f.dest || '', xver: f.xver ? String(f.xver) : '' })),
         raw: rawForm(x.raw),
+        allocateStrategy: x.allocate?.strategy || '',
+        allocateRefresh: x.allocate?.refresh ? String(x.allocate.refresh) : '',
+        allocateConcurrency: x.allocate?.concurrency ? String(x.allocate.concurrency) : '',
       }
     : freshXray()
 
@@ -2183,6 +2189,23 @@ defineExpose({ showError })
                 <label class="aform-label" for="if-xray-xhttp-extra">{{ t('interface.xrayXhttpExtra') }}</label>
                 <label class="ainput block area"><textarea id="if-xray-xhttp-extra" v-model="form.xray.stream.xhttpExtra" class="ltr" rows="4" spellcheck="false" placeholder='{ "xmux": {} }'></textarea></label>
                 <p class="field-hint">{{ t('interface.xrayXhttpExtraHint') }}</p>
+              </div>
+
+              <!-- Port allocation: the single listen port, or a rotating span
+                   that outlasts per-port blocking (mKCP above all). -->
+              <div class="section-head"><span>{{ t('interface.xrayAllocate') }}</span><span class="section-rule"></span></div>
+              <div class="arow16">
+                <div class="acol8">
+                  <div class="aform-item">
+                    <label class="aform-label" for="if-xray-alloc-strat">{{ t('interface.xrayAllocateStrategy') }}</label>
+                    <div class="aselect"><select id="if-xray-alloc-strat" v-model="form.xray.allocateStrategy"><option value="">{{ t('interface.xrayAllocateSingle') }}</option><option value="always">always</option><option value="random">random</option></select></div>
+                    <p class="field-hint">{{ t('interface.xrayAllocateHint') }}</p>
+                  </div>
+                </div>
+                <template v-if="form.xray.allocateStrategy === 'random'">
+                  <div class="acol8"><div class="aform-item"><label class="aform-label" for="if-xray-alloc-refresh">{{ t('interface.xrayAllocateRefresh') }}</label><label class="ainput number"><input id="if-xray-alloc-refresh" v-model="form.xray.allocateRefresh" type="number" min="0" class="ltr" placeholder="5" /></label></div></div>
+                  <div class="acol8"><div class="aform-item"><label class="aform-label" for="if-xray-alloc-conc">{{ t('interface.xrayAllocateConcurrency') }}</label><label class="ainput number"><input id="if-xray-alloc-conc" v-model="form.xray.allocateConcurrency" type="number" min="0" class="ltr" placeholder="3" /></label></div></div>
+                </template>
               </div>
             </div>
           </section>

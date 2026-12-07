@@ -214,6 +214,7 @@ XrayParams
 	vlessEnc model.XrayVlessEnc omitzero
 	stream model.XrayStream omitzero
 	raw model.XrayRaw omitzero
+	allocate model.XrayAllocate omitzero
 	routingMode string omitempty
 	routing model.XrayRouting omitzero
 	geo model.XrayGeo omitzero
@@ -302,6 +303,10 @@ XrayRaw
 	settings jsontext.Value omitempty
 	stream jsontext.Value omitempty
 	sniffing jsontext.Value omitempty
+XrayAllocate
+	strategy string omitempty
+	refresh int omitempty
+	concurrency int omitempty
 XrayRouting
 	domainStrategy string omitempty
 	outbounds []model.XrayOutbound omitempty

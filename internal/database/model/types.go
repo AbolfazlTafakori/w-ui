@@ -592,6 +592,12 @@ type XrayParams struct {
 	// Empty merges nothing, so an untouched inbound is unchanged.
 	Raw XrayRaw `json:"raw,omitzero"`
 
+	// Allocate is the inbound's port-allocation policy: "always" (the default,
+	// the one listen port) or "random" (rotate across a span of ports, refreshed
+	// on an interval), which spreads a mKCP inbound over many ports to shake off
+	// per-port blocking. A zero XrayAllocate keeps the single fixed port.
+	Allocate XrayAllocate `json:"allocate,omitzero"`
+
 	// RoutingMode is where this inbound's traffic policy comes from:
 	//   - "" (the default, and every inbound made before this field): the
 	//     inbound's own Routing below, which is empty unless set -- so an
@@ -934,4 +940,15 @@ type XraySockopt struct {
 	V6Only               bool   `json:"v6only,omitempty"`
 	Interface            string `json:"interface,omitempty"`
 	TCPMaxSeg            int    `json:"tcpMaxSeg,omitempty"`
+}
+
+// XrayAllocate is xray's inbound port-allocation policy. A zero value writes no
+// allocate block, so the inbound stays on its single listen port. Strategy
+// "always" is the default single port; "random" has xray listen on a rotating
+// span of Concurrency ports, each reshuffled every Refresh minutes, which spreads
+// a port-blocked inbound (mKCP above all) across many ports to outlast blocking.
+type XrayAllocate struct {
+	Strategy    string `json:"strategy,omitempty"` // "", "always", "random"
+	Refresh     int    `json:"refresh,omitempty"`  // minutes between reshuffles (random)
+	Concurrency int    `json:"concurrency,omitempty"`
 }
