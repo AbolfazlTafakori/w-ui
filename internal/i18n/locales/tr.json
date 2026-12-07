@@ -1256,6 +1256,7 @@
   "interface.xrayTab.routing": "Yönlendirme",
   "interface.xrayTab.advanced": "Gelişmiş",
   "interface.xrayRawIntro": "Bu formda yer almayan bir seçenek için, üretilen inbound üzerine birleştirilen ham JSON. Her kutu bir JSON nesnesi olmalıdır; hiçbir şeyi değiştirmemek için boş bırakın. Bir anahtar çakıştığında ham değer kazanır.",
+  "interface.xrayRawSection": "Ham geçersiz kılmalar",
   "interface.xrayRawSettings": "Protokol settings geçersiz kılma",
   "interface.xrayRawSettingsHint": "Bu inbound'un \"settings\" bloğu üzerine derin birleştirilir.",
   "interface.xrayRawStream": "Stream settings geçersiz kılma",

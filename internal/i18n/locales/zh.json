@@ -1256,6 +1256,7 @@
   "interface.xrayTab.routing": "路由",
   "interface.xrayTab.advanced": "高级",
   "interface.xrayRawIntro": "合并到所生成入站之上的原始 JSON，用于本表单未提供的选项。每个框必须是 JSON 对象；留空则不作任何更改。键冲突时以原始值为准。",
+  "interface.xrayRawSection": "原始覆盖",
   "interface.xrayRawSettings": "协议 settings 覆盖",
   "interface.xrayRawSettingsHint": "深度合并到该入站的“settings”块。",
   "interface.xrayRawStream": "Stream settings 覆盖",

@@ -1256,6 +1256,7 @@
   "interface.xrayTab.routing": "Маршрутизация",
   "interface.xrayTab.advanced": "Расширенное",
   "interface.xrayRawIntro": "Сырой JSON, накладываемый на сгенерированный inbound, для опции, которой нет в этой форме. Каждое поле должно быть объектом JSON; оставьте пустым, чтобы ничего не менять. При совпадении ключа побеждает сырое значение.",
+  "interface.xrayRawSection": "Сырые переопределения",
   "interface.xrayRawSettings": "Переопределение settings протокола",
   "interface.xrayRawSettingsHint": "Глубокое слияние с блоком «settings» этого inbound.",
   "interface.xrayRawStream": "Переопределение streamSettings",

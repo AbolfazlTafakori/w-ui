@@ -1256,6 +1256,7 @@
   "interface.xrayTab.routing": "Routing",
   "interface.xrayTab.advanced": "Advanced",
   "interface.xrayRawIntro": "Raw JSON merged onto the generated inbound, for an option this form does not surface. Each box must be a JSON object; leave it empty to change nothing. Where a key overlaps, the raw value wins.",
+  "interface.xrayRawSection": "Raw overrides",
   "interface.xrayRawSettings": "Protocol settings override",
   "interface.xrayRawSettingsHint": "Deep-merged onto the inbound's \"settings\" block.",
   "interface.xrayRawStream": "Stream settings override",

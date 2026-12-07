@@ -1256,6 +1256,7 @@
   "interface.xrayTab.routing": "مسیریابی",
   "interface.xrayTab.advanced": "پیشرفته",
   "interface.xrayRawIntro": "JSON خام که روی inbound تولیدشده ادغام می‌شود، برای گزینه‌ای که این فرم نمایش نمی‌دهد. هر کادر باید یک شیء JSON باشد؛ خالی بگذارید تا چیزی تغییر نکند. در صورت هم‌پوشانی کلید، مقدار خام اولویت دارد.",
+  "interface.xrayRawSection": "بازنویسی‌های خام",
   "interface.xrayRawSettings": "بازنویسی تنظیمات پروتکل",
   "interface.xrayRawSettingsHint": "به‌صورت عمیق روی بلوک «settings» این inbound ادغام می‌شود.",
   "interface.xrayRawStream": "بازنویسی تنظیمات استریم",

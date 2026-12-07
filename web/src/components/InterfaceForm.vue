@@ -2174,7 +2174,8 @@ defineExpose({ showError })
             </div>
 
             <div v-show="xrayTab === 'advanced'" class="xray-panel" role="tabpanel">
-              <p class="field-hint">{{ t('interface.xrayRawIntro') }}</p>
+              <div class="section-head"><span>{{ t('interface.xrayRawSection') }}</span><span class="section-rule"></span></div>
+              <p class="field-hint fb-intro">{{ t('interface.xrayRawIntro') }}</p>
               <div class="aform-item">
                 <label class="aform-label" for="if-xray-raw-settings">{{ t('interface.xrayRawSettings') }}</label>
                 <label class="ainput block area"><textarea id="if-xray-raw-settings" v-model="form.xray.raw.settings" class="ltr" rows="4" spellcheck="false" placeholder='{ "clients": [] }'></textarea></label>
@@ -2220,7 +2221,7 @@ defineExpose({ showError })
                 <div class="section-head"><span>{{ t('interface.xrayExtProxy') }}</span><span class="section-rule"></span></div>
                 <p class="field-hint fb-intro">{{ t('interface.xrayExtProxyHint') }}</p>
                 <div v-for="(ep, i) in form.xray.externalProxy" :key="i" class="fb-row">
-                  <div class="fb-grid">
+                  <div class="ep-grid">
                     <label class="ainput block sm"><input v-model="ep.dest" class="ltr" autocomplete="off" spellcheck="false" :placeholder="t('interface.xrayExtProxyDest')" /></label>
                     <label class="ainput number sm"><input v-model="ep.port" type="number" min="0" max="65535" class="ltr" :placeholder="t('interface.xrayExtProxyPort')" /></label>
                     <div class="aselect sm"><select v-model="ep.forceTls" :aria-label="t('interface.xrayExtProxyForceTls')"><option value="">{{ t('interface.xrayExtProxyTlsSame') }}</option><option value="none">none</option><option value="tls">tls</option></select></div>
@@ -2656,11 +2657,20 @@ defineExpose({ showError })
 .fb-intro { margin-top: -4px; margin-bottom: 8px; }
 .fb-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .fb-grid { flex: 1; display: grid; grid-template-columns: 1.2fr 0.8fr 1fr 1fr 0.6fr; gap: 6px; min-width: 0; }
+/* The external-proxy row carries more fields than a fallback: address, port,
+   security, remark, sni, fingerprint, alpn. Its own column track keeps each one
+   legible, and the selects align to the inputs' height. */
+.ep-grid { flex: 1; display: grid; grid-template-columns: 1.4fr 0.7fr 0.9fr 1fr 1.1fr 0.9fr 0.9fr; gap: 6px; min-width: 0; align-items: stretch; }
+/* Inputs and selects share one row height, so a mixed row stays on one baseline. */
+.ep-grid .ainput.sm { min-width: 0; height: 32px; padding-top: 0; padding-bottom: 0; display: flex; align-items: center; }
+.ep-grid .aselect.sm { min-width: 0; }
+.ep-grid .aselect.sm select { height: 32px; padding: 4px 24px 4px 10px; }
 .ainput.sm { padding: 6px 10px; }
 .abtn.sm { height: 32px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; }
 .abtn.icon.ghost { background: transparent; border-color: transparent; color: var(--faint); flex: none; }
 .abtn.icon.ghost:hover { color: var(--bad); background: var(--surface); }
 .add-fb { margin-top: 4px; }
+@media (max-width: 760px) { .ep-grid { grid-template-columns: 1fr 1fr 1fr; } }
 @media (max-width: 640px) { .fb-grid { grid-template-columns: 1fr 1fr; } }
 
 .ainput.invalid, .ainput.invalid:hover, .aselect.invalid { border-color: var(--bad); }
