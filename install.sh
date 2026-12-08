@@ -1067,7 +1067,10 @@ install_proxy_cores() {
   # 1.14.7 reports the same version but lacks the stats service, so it is
   # replaced. The version banner's Tags line is what tells them apart.
   local sbv
-  sbv="$(sing-box version 2>/dev/null)"
+  # `|| true` inside the substitution: with sing-box not yet on the server
+  # the command is not found and exits non-zero, which under `set -e` would
+  # otherwise abort the whole install here, before sing-box is even fetched.
+  sbv="$(sing-box version 2>/dev/null || true)"
   if have sing-box && grep -q "version ${SINGBOX_VERSION}$" <<<"$sbv" && grep -q "with_v2ray_api" <<<"$sbv"; then
     ok "sing-box ${SINGBOX_VERSION} already here"
   elif fetch_checked "https://github.com/AbolfazlTafakori/w-ui/releases/download/${SINGBOX_RELEASE}/${sa}.tar.gz" "$ssum" "$tmp/sb.tgz" &&
