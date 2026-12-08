@@ -92,8 +92,8 @@ func TestRealSingboxClientConnects(t *testing.T) {
 			iface: sbconf.Iface{
 				ID: 72, Name: "tuic", Protocol: "tuic", Port: freePort(t),
 				Inbound: raw(model.TUICParams{
-					TLS:                tls,
-					CongestionControl:  "bbr",
+					TLS:               tls,
+					CongestionControl: "bbr",
 				}),
 				Accounts: []sbconf.Account{{ID: 1, Name: "acct-1",
 					Secret:  "11111111-1111-1111-1111-111111111111",
@@ -107,7 +107,7 @@ func TestRealSingboxClientConnects(t *testing.T) {
 			name: "anytls",
 			iface: sbconf.Iface{
 				ID: 73, Name: "anytls", Protocol: "anytls", Port: freePort(t),
-				Inbound: raw(model.AnyTLSParams{TLS: tls}),
+				Inbound:  raw(model.AnyTLSParams{TLS: tls}),
 				Accounts: []sbconf.Account{{ID: 1, Name: "acct-1", Secret: "anytlspw"}},
 			},
 			outbound: func(port int) string {

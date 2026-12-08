@@ -2,6 +2,8 @@ module github.com/abolfazl/w-ui
 
 go 1.27.0
 
+toolchain go1.27.4
+
 require (
 	github.com/glebarez/sqlite v1.11.0
 	github.com/golang-jwt/jwt/v5 v5.3.1

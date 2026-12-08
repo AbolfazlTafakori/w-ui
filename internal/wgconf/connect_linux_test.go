@@ -49,7 +49,7 @@ func TestWireGuardClientConnects(t *testing.T) {
 	}
 
 	const (
-		wgPort  = "51899"
+		wgPort   = "51899"
 		httpPort = "8899"
 		srvUnder = "10.90.0.1"
 		cliUnder = "10.90.0.2"

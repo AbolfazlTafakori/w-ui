@@ -65,6 +65,9 @@ func openPGSchema(t *testing.T, name string) *gorm.DB {
 //	WUI_TEST_PG_DSN='postgres://wui:wui@127.0.0.1:5434/wui?sslmode=disable' WUI_SVC_SCALE=20000 \
 //	  go test ./internal/service/ -run TestServiceAtHighUserCountOnPostgres -v -timeout 40m
 func TestServiceAtHighUserCountOnPostgres(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds tens of thousands of customers; skipped under -short (the race run)")
+	}
 	db := openPGSchema(t, "scale")
 
 	n := 20000

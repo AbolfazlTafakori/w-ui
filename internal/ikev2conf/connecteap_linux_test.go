@@ -42,13 +42,13 @@ func TestIKEv2EAPClientConnects(t *testing.T) {
 	}
 
 	const (
-		srvUnder = "10.90.0.1"
-		cliUnder = "10.90.0.2"
-		originIP = "10.70.0.1"
-		httpPort = "8899"
-		serverID = "server.wui"
-		username = "user1"
-		password = "eappassword"
+		srvUnder     = "10.90.0.1"
+		cliUnder     = "10.90.0.2"
+		originIP     = "10.70.0.1"
+		httpPort     = "8899"
+		serverID     = "server.wui"
+		username     = "user1"
+		password     = "eappassword"
 		radiusSecret = "radtestsecret"
 	)
 

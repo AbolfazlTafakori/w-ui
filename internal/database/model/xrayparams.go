@@ -55,7 +55,7 @@ var (
 	xrayRuleProtocols    = []string{"http", "tls", "quic", "bittorrent"}
 	// The protocols an inbound's sniffer may inspect.
 	xraySniffDestOverride = []string{"http", "tls", "quic", "fakedns"}
-	xrayOutboundProtos   = []string{"freedom", "blackhole", "dns", "vless", "vmess", "trojan", "shadowsocks", "socks", "http", "wireguard", "loopback"}
+	xrayOutboundProtos    = []string{"freedom", "blackhole", "dns", "vless", "vmess", "trojan", "shadowsocks", "socks", "http", "wireguard", "loopback"}
 	// Tags the generated config reserves, so an operator outbound cannot shadow
 	// the control inbound's outbound or the two built-ins a rule may always name.
 	xrayReservedTags = []string{"api", "direct", "block"}

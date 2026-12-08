@@ -3,15 +3,11 @@ package singboxagent
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/binary"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"time"
-
-	"golang.org/x/net/http2"
 )
 
 // sing-box exposes per-user byte counters through a V2Ray-compatible stats gRPC
@@ -63,18 +59,15 @@ func queryStats(ctx context.Context, addr string) (map[string]int64, error) {
 	return parseQueryResponse(msg)
 }
 
-// statsTransport is an HTTP/2 transport that speaks cleartext to the loopback
-// stats listener, which serves gRPC over h2c with no TLS. AllowHTTP with a
-// plain dialer is the standard way to do h2c with prior knowledge; the config
-// the dialer is handed is ignored.
-func statsTransport() *http2.Transport {
-	return &http2.Transport{
-		AllowHTTP: true,
-		DialTLSContext: func(ctx context.Context, network, addr string, _ *tls.Config) (net.Conn, error) {
-			var d net.Dialer
-			return d.DialContext(ctx, network, addr)
-		},
-	}
+// statsTransport speaks HTTP/2 cleartext (h2c) to the loopback stats listener,
+// which serves gRPC over h2c with no TLS. Go's own transport does h2c with
+// prior knowledge once UnencryptedHTTP2 is turned on: no TLS, no HTTP/1
+// upgrade, the plain dialer it already has.
+func statsTransport() *http.Transport {
+	t := &http.Transport{}
+	t.Protocols = new(http.Protocols)
+	t.Protocols.SetUnencryptedHTTP2(true)
+	return t
 }
 
 // --- gRPC length-prefixed framing -------------------------------------------

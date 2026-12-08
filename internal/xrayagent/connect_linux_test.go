@@ -3,11 +3,10 @@
 package xrayagent
 
 import (
-	"context"
 	"bufio"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"strings"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/pem"
@@ -19,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -65,9 +65,9 @@ func TestRealXrayClientConnects(t *testing.T) {
 	}
 
 	cases := []struct {
-		name            string
-		inbound         string // server params (xrayconf Inbound)
-		clientOutbound  string // xray client outbound JSON, %d is server port
+		name           string
+		inbound        string // server params (xrayconf Inbound)
+		clientOutbound string // xray client outbound JSON, %d is server port
 	}{
 		{
 			"vless/tcp/none",

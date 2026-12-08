@@ -236,7 +236,7 @@ func masqBlock(m hy2Masq) any {
 
 // tuicParams mirrors model.TUICParams' JSON shape.
 type tuicParams struct {
-	TLS               sbTLS  `json:"tls"`
+	TLS                sbTLS  `json:"tls"`
 	CongestionControl  string `json:"congestionControl"`
 	UDPRelayMode       string `json:"udpRelayMode"`
 	ZeroRTTHandshake   bool   `json:"zeroRttHandshake"`
@@ -338,11 +338,11 @@ type shadowtlsParams struct {
 		Server string `json:"server"`
 		Port   int    `json:"port"`
 	} `json:"handshake"`
-	CoverPassword string `json:"coverPassword"`
-	Method        string `json:"method"`
-	ServerKey     string `json:"serverKey"`
-	WildcardSNI   string `json:"wildcardSni"`
-	RelaxedMode   bool   `json:"relaxedMode"`
+	CoverPassword          string `json:"coverPassword"`
+	Method                 string `json:"method"`
+	ServerKey              string `json:"serverKey"`
+	WildcardSNI            string `json:"wildcardSni"`
+	RelaxedMode            bool   `json:"relaxedMode"`
 	HandshakeForServerName []struct {
 		ServerName string `json:"serverName"`
 		Server     string `json:"server"`

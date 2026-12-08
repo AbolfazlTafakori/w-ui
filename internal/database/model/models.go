@@ -396,7 +396,7 @@ type Interface struct {
 	// otherwise hourly/daily/weekly/monthly zeroes UsedBytes at each boundary and
 	// brings a capped tunnel back. Counted from LastResetAt, or CreatedAt before
 	// the first reset, the same way a customer's plan renews.
-	ResetCycle ResetCycle `gorm:"size:16;not null;default:none" json:"resetCycle"`
+	ResetCycle  ResetCycle `gorm:"size:16;not null;default:none" json:"resetCycle"`
 	LastResetAt *time.Time `json:"lastResetAt"`
 
 	// PreserveClientTraffic keeps each device's own usage figures when the

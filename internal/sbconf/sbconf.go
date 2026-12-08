@@ -54,7 +54,7 @@ type State struct {
 
 // Iface is one sing-box inbound.
 type Iface struct {
-	ID   uint `json:"id"`
+	ID uint `json:"id"`
 	// Name is the inbound's panel name, for logs and notices only.
 	Name string `json:"name"`
 	// Protocol is the sing-box protocol this inbound serves: "hysteria2",

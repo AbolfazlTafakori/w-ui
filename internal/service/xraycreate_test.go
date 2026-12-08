@@ -201,8 +201,8 @@ func TestUpdateNativeXrayKeepsDrawnKeys(t *testing.T) {
 	// Change the borrowed site and turn sniffing on; the form never resends keys.
 	edit := &model.XrayParams{
 		Variant: model.XrayVLESS, Transport: model.XrayTCP, Security: model.XraySecurityReality,
-		Flow:    "xtls-rprx-vision",
-		Reality: model.XrayReality{Dest: "www.apple.com:443", ServerNames: []string{"www.apple.com"}},
+		Flow:         "xtls-rprx-vision",
+		Reality:      model.XrayReality{Dest: "www.apple.com:443", ServerNames: []string{"www.apple.com"}},
 		SniffingOpts: model.XraySniffing{Enabled: true, DestOverride: []string{"tls"}},
 	}
 	got, err := svc.Update(ctx, iface.ID, UpdateInterfaceInput{XrayNative: edit})

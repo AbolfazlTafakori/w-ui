@@ -64,7 +64,7 @@ jobs:
       # run. Moved forward deliberately, in a change of its own.
       - name: staticcheck
         run: |
-          go install honnef.co/go/tools/cmd/staticcheck@v0.8.1
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
           staticcheck ./...
       - name: govulncheck
         run: |
