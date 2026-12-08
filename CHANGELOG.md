@@ -4,7 +4,7 @@ All notable changes to W-UI are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [3.4.0] — 2026-12-08
 
 ### Added
 - **Four proxy protocols on a new sing-box engine: Hysteria2, TUIC, AnyTLS and ShadowTLS.** They join the interface's protocol menu under one **Sing-box** entry with a variant selector, each with its own create/edit form. The panel writes a `state.json`; a root agent generates sing-box's configuration, runs it under a unit of its own, and reloads it only when the user set or the configuration actually changes — sessions carry across untouched otherwise. Each device is metered per protocol through sing-box's V2Ray stats API, so quota, expiry and billing run through the very same path every other protocol does; W-UI ships its own `with_v2ray_api` sing-box build so that count is there. ShadowTLS is its v3 cover over an inner Shadowsocks-2022 inbound, generated as one unit, the way clients expect. All keys and passwords are drawn by the panel on create. Customer's app: any Hysteria2, TUIC, AnyTLS or ShadowTLS client, or W-UI's own.
@@ -1111,7 +1111,9 @@ The first public release.
   server's own address, renews it unattended, and a `w-ui` management menu.
 - English and Persian, with dark, ultra-dark and light themes.
 
-[Unreleased]: https://github.com/AbolfazlTafakori/w-ui/compare/v3.1.2...HEAD
+[3.4.0]: https://github.com/AbolfazlTafakori/w-ui/compare/v3.3.0...v3.4.0
+[3.3.0]: https://github.com/AbolfazlTafakori/w-ui/compare/v3.2.0...v3.3.0
+[3.2.0]: https://github.com/AbolfazlTafakori/w-ui/compare/v3.1.2...v3.2.0
 [3.1.2]: https://github.com/AbolfazlTafakori/w-ui/compare/v3.1.1...v3.1.2
 [3.1.1]: https://github.com/AbolfazlTafakori/w-ui/compare/v3.1.0...v3.1.1
 [3.1.0]: https://github.com/AbolfazlTafakori/w-ui/compare/v3.0.0...v3.1.0
