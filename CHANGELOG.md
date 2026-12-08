@@ -6,6 +6,21 @@ All notable changes to W-UI are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Four proxy protocols on a new sing-box engine: Hysteria2, TUIC, AnyTLS and ShadowTLS.** They join the interface's protocol menu under one **Sing-box** entry with a variant selector, each with its own create/edit form. The panel writes a `state.json`; a root agent generates sing-box's configuration, runs it under a unit of its own, and reloads it only when the user set or the configuration actually changes — sessions carry across untouched otherwise. Each device is metered per protocol through sing-box's V2Ray stats API, so quota, expiry and billing run through the very same path every other protocol does; W-UI ships its own `with_v2ray_api` sing-box build so that count is there. ShadowTLS is its v3 cover over an inner Shadowsocks-2022 inbound, generated as one unit, the way clients expect. All keys and passwords are drawn by the panel on create. Customer's app: any Hysteria2, TUIC, AnyTLS or ShadowTLS client, or W-UI's own.
+- **MASQUE (CONNECT-IP over HTTP/3) as an engine of its own.** An IP tunnel carried in HTTP/3 CONNECT-IP, with an HTTP masquerade for its TLS face; a device signs in by password. It is a separate engine beside sing-box, with its own agent, configuration and share link, and is metered and enforced like the rest.
+- **Native post-quantum Reality for xray (ML-DSA-65).** A Reality inbound can be pinned to a post-quantum signature, with the key pair drawn in the panel from the Go standard library — no external tool, no new dependency. The field is additive: existing Reality inbounds are untouched and upgrade byte-for-byte.
+- **xray advertises extra fronts through external proxies**, so one inbound can be reached at more than one address, and **an inbound port-allocation policy** for the ports xray hands out.
+
+### Changed
+- **The xray and sing-box forms are tabbed** — Basics, Security and Advanced — with the sing-box protocols grouped under one family card and a variant selector, MASQUE folded into it, and the advanced TLS fields exposed where a protocol takes them.
+- **Every protocol's rendered configuration is now checked end to end against a real server and a real client** — each VPN protocol (WireGuard, OpenVPN, IKEv2 by PSK and by EAP, OpenConnect, L2TP/IPsec) and each proxy (the xray transports and the sing-box family) is built from the panel's own output, connected to, and watched carry real traffic. Backup and restore are verified on PostgreSQL at fifty thousand customers, byte-for-byte, with heap held flat.
+
+### Fixed
+- **A TUIC inbound now agrees an ALPN.** TUIC runs over QUIC, whose TLS must settle on one; a real client offers `h3` and aborts when the server selects none, so an inbound left without one now defaults to `h3` rather than failing every connection.
+- **The obfuscation password is drawn for the `gecko` obfuscator**, not for `salamander` alone.
+- **A ShadowTLS v3 inbound takes a users array**, not a single password, as the protocol requires.
+
 ## [3.3.0] — 2026-11-24
 
 ### Added
