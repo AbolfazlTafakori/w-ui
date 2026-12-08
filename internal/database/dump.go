@@ -221,6 +221,17 @@ func pkOrder(sch *schema.Schema, drv config.Driver) string {
 	return b.String()
 }
 
+// readErr reports a read failure, but prefers the context's own error when the
+// dump was cancelled: SQLite surfaces a cancel that lands mid-query as its own
+// "interrupted" error rather than context.Canceled, and callers test the
+// returned error with errors.Is(err, context.Canceled).
+func readErr(ctx context.Context, table string, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	return fmt.Errorf("read %s: %w", table, err)
+}
+
 func dumpTable(ctx context.Context, tx *gorm.DB, drv config.Driver, m any, w *bufio.Writer) (*DumpTable, error) {
 	sch, err := parseSchema(m)
 	if err != nil {
@@ -243,7 +254,7 @@ func dumpTable(ctx context.Context, tx *gorm.DB, drv config.Driver, m any, w *bu
 	}
 	rows, err := q.Rows()
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", sch.Table, err)
+		return nil, readErr(ctx, sch.Table, err)
 	}
 	defer rows.Close()
 
@@ -255,7 +266,7 @@ func dumpTable(ctx context.Context, tx *gorm.DB, drv config.Driver, m any, w *bu
 	for rows.Next() {
 		rv := reflect.New(elem)
 		if err := tx.ScanRows(rows, rv.Interface()); err != nil {
-			return nil, fmt.Errorf("read %s: %w", sch.Table, err)
+			return nil, readErr(ctx, sch.Table, err)
 		}
 		for i, f := range cols {
 			v, err := dumpValue(ctx, f, rv.Elem())
@@ -281,7 +292,7 @@ func dumpTable(ctx context.Context, tx *gorm.DB, drv config.Driver, m any, w *bu
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read %s: %w", sch.Table, err)
+		return nil, readErr(ctx, sch.Table, err)
 	}
 	t := &DumpTable{Name: sch.Table, Rows: n, SHA256: hex.EncodeToString(h.Sum(nil))}
 	if err := writeLine(w, dumpTableEnd{End: t.Name, Rows: t.Rows, SHA256: t.SHA256}); err != nil {
