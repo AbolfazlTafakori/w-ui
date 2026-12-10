@@ -55,6 +55,19 @@ func dueRenewal(cycle model.ResetCycle, anchor, now time.Time) (time.Time, bool)
 	if !ok || next.After(now) {
 		return time.Time{}, false
 	}
+	// An hourly plan steps by a fixed hour (period adds time.Hour, not a
+	// calendar unit), so the last boundary at or before now can be computed in
+	// one division instead of stepped. An anchor left years back -- a tunnel
+	// created long ago and never reset -- would otherwise loop once per elapsed
+	// hour, thousands of times, every tick. This is exactly the loop's result:
+	// now-anchor >= one hour here, so the count is at least one.
+	if cycle == model.ResetHourly {
+		n := now.Sub(anchor) / time.Hour
+		return anchor.Add(n * time.Hour), true
+	}
+	// The calendar cycles (daily/weekly/monthly) use AddDate, whose length
+	// varies with the month and across a DST change, so they are stepped to
+	// keep that calendar meaning; the count stays small even over years.
 	last := next
 	for {
 		after, _ := period(cycle, last)

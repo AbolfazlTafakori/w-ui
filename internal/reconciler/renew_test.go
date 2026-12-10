@@ -11,6 +11,29 @@ import (
 // The boundaries a plan renews on: counted from its anchor, one period at a
 // time, so a renewal noticed late -- or after the panel was down for weeks --
 // keeps the plan's own day rather than drifting.
+// An hourly plan whose anchor is years back is resolved by one division, not by
+// stepping once per elapsed hour. This checks the fast path lands on exactly the
+// boundary the stepped loop would have, and within the last hour before now.
+func TestHourlyRenewalWithAnOldAnchorMatchesStepping(t *testing.T) {
+	anchor := time.Date(2020, 1, 1, 0, 30, 0, 0, time.UTC)
+	now := time.Date(2026, 12, 10, 9, 45, 0, 0, time.UTC)
+
+	got, due := dueRenewal(model.ResetHourly, anchor, now)
+	if !due {
+		t.Fatal("an hourly plan years past its anchor should be due")
+	}
+	ref := anchor.Add(time.Hour)
+	for !ref.Add(time.Hour).After(now) {
+		ref = ref.Add(time.Hour)
+	}
+	if !got.Equal(ref) {
+		t.Errorf("hourly boundary = %s, want %s (the stepped result)", got, ref)
+	}
+	if d := now.Sub(got); d < 0 || d >= time.Hour {
+		t.Errorf("boundary %s is not within the hour before %s", got, now)
+	}
+}
+
 func TestRenewalsFallOnThePlansOwnBoundaries(t *testing.T) {
 	jan31 := time.Date(2026, 1, 31, 10, 0, 0, 0, time.UTC)
 	day := time.Date(2026, 5, 10, 8, 0, 0, 0, time.UTC)

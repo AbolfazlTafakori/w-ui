@@ -485,6 +485,20 @@ func (s *Interfaces) validate(in *CreateInterfaceInput, checkPort bool) error {
 // one is set on another. shared is a protocol whose ports are held on
 // purpose by a daemon the panel already runs, so not checked as free.
 func checkProtocolSettings(in *CreateInterfaceInput) (shared bool, err error) {
+	shared, err = checkVPNTunnelSettings(in)
+	if err != nil {
+		return false, err
+	}
+	if err := checkProxyTunnelSettings(in); err != nil {
+		return false, err
+	}
+	return shared, nil
+}
+
+// checkVPNTunnelSettings validates and defaults the address-based VPN tunnels
+// (L2TP, PPTP, IKEv2, OpenConnect) and refuses their settings on other
+// protocols. It reports whether the tunnel shares strongSwan, which IKEv2 does.
+func checkVPNTunnelSettings(in *CreateInterfaceInput) (shared bool, err error) {
 	if in.Protocol == model.ProtocolL2TP {
 		// The clients built into Windows, macOS and iOS use 1701 inside
 		// IPsec on 500 and 4500, with no setting for any of them; another
@@ -560,7 +574,15 @@ func checkProtocolSettings(in *CreateInterfaceInput) (shared bool, err error) {
 	} else if in.Protocol != model.ProtocolL2TP && in.L2TPPlain {
 		return false, invalidField("l2tpPlain", "L2TP without IPsec applies to L2TP tunnels only")
 	}
+	return shared, nil
+}
 
+// checkProxyTunnelSettings validates, defaults and normalizes the
+// sing-box-family proxy tunnels (native xray, Hysteria2, TUIC, AnyTLS,
+// ShadowTLS, MASQUE), and refuses each one's settings on any other protocol.
+// Only the shape is checked here; the panel draws the keys and certificates in
+// Create.
+func checkProxyTunnelSettings(in *CreateInterfaceInput) error {
 	if in.Protocol == model.ProtocolXrayNative {
 		// Any port: 443 by default, where a VLESS inbound behind Reality or
 		// TLS looks like the web.
@@ -574,10 +596,10 @@ func checkProtocolSettings(in *CreateInterfaceInput) (shared bool, err error) {
 		// The shape only: a Reality inbound's key pair is the panel's to
 		// generate in Create, not the operator's to supply.
 		if err := in.XrayNative.ValidateShape(); err != nil {
-			return false, invalidField("xrayNative", "%s", err)
+			return invalidField("xrayNative", "%s", err)
 		}
 	} else if in.XrayNative != nil {
-		return false, invalidField("xrayNative", "native xray settings apply to an xray tunnel only")
+		return invalidField("xrayNative", "native xray settings apply to an xray tunnel only")
 	}
 
 	if in.Protocol == model.ProtocolHysteria2 {
@@ -593,10 +615,10 @@ func checkProtocolSettings(in *CreateInterfaceInput) (shared bool, err error) {
 		// The shape only: the certificate and obfs password are the panel's to
 		// draw in Create.
 		if err := in.Hysteria2.ValidateShape(); err != nil {
-			return false, invalidField("hysteria2", "%s", err)
+			return invalidField("hysteria2", "%s", err)
 		}
 	} else if in.Hysteria2 != nil {
-		return false, invalidField("hysteria2", "Hysteria2 settings apply to a Hysteria2 tunnel only")
+		return invalidField("hysteria2", "Hysteria2 settings apply to a Hysteria2 tunnel only")
 	}
 
 	if in.Protocol == model.ProtocolTUIC {
@@ -611,10 +633,10 @@ func checkProtocolSettings(in *CreateInterfaceInput) (shared bool, err error) {
 		in.TUIC.Normalize()
 		// The shape only: the certificate is the panel's to draw in Create.
 		if err := in.TUIC.ValidateShape(); err != nil {
-			return false, invalidField("tuic", "%s", err)
+			return invalidField("tuic", "%s", err)
 		}
 	} else if in.TUIC != nil {
-		return false, invalidField("tuic", "TUIC settings apply to a TUIC tunnel only")
+		return invalidField("tuic", "TUIC settings apply to a TUIC tunnel only")
 	}
 
 	if in.Protocol == model.ProtocolAnyTLS {
@@ -629,10 +651,10 @@ func checkProtocolSettings(in *CreateInterfaceInput) (shared bool, err error) {
 		in.AnyTLS.Normalize()
 		// The shape only: the certificate is the panel's to draw in Create.
 		if err := in.AnyTLS.ValidateShape(); err != nil {
-			return false, invalidField("anytls", "%s", err)
+			return invalidField("anytls", "%s", err)
 		}
 	} else if in.AnyTLS != nil {
-		return false, invalidField("anytls", "AnyTLS settings apply to an AnyTLS tunnel only")
+		return invalidField("anytls", "AnyTLS settings apply to an AnyTLS tunnel only")
 	}
 
 	if in.Protocol == model.ProtocolShadowTLS {
@@ -648,10 +670,10 @@ func checkProtocolSettings(in *CreateInterfaceInput) (shared bool, err error) {
 		// The shape only: the cover password and server key are the panel's to
 		// draw in Create.
 		if err := in.ShadowTLS.ValidateShape(); err != nil {
-			return false, invalidField("shadowtls", "%s", err)
+			return invalidField("shadowtls", "%s", err)
 		}
 	} else if in.ShadowTLS != nil {
-		return false, invalidField("shadowtls", "ShadowTLS settings apply to a ShadowTLS tunnel only")
+		return invalidField("shadowtls", "ShadowTLS settings apply to a ShadowTLS tunnel only")
 	}
 
 	if in.Protocol == model.ProtocolMASQUE {
@@ -666,12 +688,12 @@ func checkProtocolSettings(in *CreateInterfaceInput) (shared bool, err error) {
 		in.MASQUE.Normalize()
 		// The shape only: the certificate is the panel's to draw in Create.
 		if err := in.MASQUE.ValidateShape(); err != nil {
-			return false, invalidField("masque", "%s", err)
+			return invalidField("masque", "%s", err)
 		}
 	} else if in.MASQUE != nil {
-		return false, invalidField("masque", "MASQUE settings apply to a MASQUE tunnel only")
+		return invalidField("masque", "MASQUE settings apply to a MASQUE tunnel only")
 	}
-	return shared, nil
+	return nil
 }
 
 // checkListenPort checks the tunnel's port and transport, and, on this

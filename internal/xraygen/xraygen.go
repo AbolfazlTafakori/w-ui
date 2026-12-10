@@ -601,6 +601,22 @@ func allocateBlock(a inboundAlloc) map[string]any {
 // streamSettings is the network and security layer the inbound rides.
 func streamSettings(in inbound) (map[string]any, error) {
 	s := map[string]any{"network": in.Transport}
+	if err := addTransportSettings(s, in); err != nil {
+		return nil, err
+	}
+	if err := addSecuritySettings(s, in); err != nil {
+		return nil, err
+	}
+	if so := sockoptBlock(in.Stream.Sockopt); so != nil {
+		s["sockopt"] = so
+	}
+	return s, nil
+}
+
+// addTransportSettings writes the per-transport block (wsSettings, grpcSettings
+// and the rest) onto s for in.Transport, or returns an error for a transport
+// this generator does not serve.
+func addTransportSettings(s map[string]any, in inbound) error {
 	st := in.Stream
 
 	switch in.Transport {
@@ -691,9 +707,15 @@ func streamSettings(in inbound) (map[string]any, error) {
 		}
 		s["kcpSettings"] = kcp
 	default:
-		return nil, fmt.Errorf("xraygen: transport %q is not served yet", in.Transport)
+		return fmt.Errorf("xraygen: transport %q is not served yet", in.Transport)
 	}
+	return nil
+}
 
+// addSecuritySettings writes the security block -- "security" plus tlsSettings
+// or realitySettings -- onto s for in.Security, or returns an error for a
+// security this generator does not serve.
+func addSecuritySettings(s map[string]any, in inbound) error {
 	switch in.Security {
 	case "none", "":
 		s["security"] = "none"
@@ -776,13 +798,9 @@ func streamSettings(in inbound) (map[string]any, error) {
 		}
 		s["realitySettings"] = reality
 	default:
-		return nil, fmt.Errorf("xraygen: security %q is not served yet", in.Security)
+		return fmt.Errorf("xraygen: security %q is not served yet", in.Security)
 	}
-
-	if so := sockoptBlock(in.Stream.Sockopt); so != nil {
-		s["sockopt"] = so
-	}
-	return s, nil
+	return nil
 }
 
 // tcpSettings builds the raw-tcp streamSettings.tcpSettings, or nil when the

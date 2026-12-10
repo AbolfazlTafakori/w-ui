@@ -107,6 +107,59 @@ func TestSelfMeteredUsageIsBilledWithoutTheKernel(t *testing.T) {
 	}
 }
 
+// closedDB is a database handle whose connection is shut: every query on it
+// returns an error, so a test can make a read fail without racing anything.
+func closedDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db := newTestDB(t)
+	raw, err := db.DB()
+	if err != nil {
+		t.Fatalf("underlying db: %v", err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatalf("close db: %v", err)
+	}
+	return db
+}
+
+// Self-metered usage is read-and-zero: once a driver reports it, those bytes
+// are gone from the driver and cannot be re-read. So if the account->client
+// read fails on the tick they arrive, they must be held and charged on a later
+// tick, never dropped -- or a customer could run traffic a database hiccup
+// leaves uncharged, past their quota, uncut.
+func TestSelfMeteredUsageIsCarriedWhenTheClientReadFails(t *testing.T) {
+	r, db, _, drv := newSelfMeteredRig(t)
+	ctx := context.Background()
+	id := seed(t, db, model.Client{Name: "Ali", QuotaBytes: 1 << 30}, "")
+	acc := fileOf(t, r, id)
+
+	drv.report(backend.AccountUsage{Account: acc, Up: 300, Down: 700})
+
+	// Tick 1: the account->client read fails. The driver has already zeroed the
+	// bytes, so dropping them would lose them for good.
+	good := r.db
+	r.db = closedDB(t)
+	r.Tick(ctx)
+	r.db = good
+
+	if got := used(t, r, id); got != 0 {
+		t.Fatalf("usage charged despite a failed client read: used %d, want 0", got)
+	}
+	if len(r.pendingSM) == 0 {
+		t.Fatal("self-metered usage was dropped instead of held for the next tick")
+	}
+
+	// Tick 2: the read succeeds and the held bytes are charged -- none lost.
+	r.Tick(ctx)
+	r.writer.flush(ctx)
+	if got := used(t, r, id); got != 1000 {
+		t.Fatalf("held self-metered usage was not charged on recovery: used %d, want 1000", got)
+	}
+	if len(r.pendingSM) != 0 {
+		t.Errorf("pending buffer not cleared after charging: %d entries", len(r.pendingSM))
+	}
+}
+
 // A customer who reaches their allowance on a self-metered protocol is cut off
 // by the same sweep that cuts off everyone else: the driver's reported bytes
 // raise their stored usage to meet the quota, the exhausted sweep marks them,

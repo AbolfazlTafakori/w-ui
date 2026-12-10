@@ -187,6 +187,14 @@ type Reconciler struct {
 
 	// problems is what is going wrong now, for the panel's pages.
 	problems problems
+
+	// pendingSM is self-metered usage drained from a driver but not yet charged
+	// to a customer because the account->client read failed this tick. Driver
+	// usage is read-and-zero, so these bytes are gone from the driver and would
+	// be lost if dropped; they are carried here and charged on a later tick once
+	// the read succeeds. Touched only by the single reconcile loop (collect), so
+	// it needs no lock.
+	pendingSM map[uint]usageDelta
 }
 
 // New builds a reconciler.
@@ -412,43 +420,67 @@ func (r *Reconciler) Tick(ctx context.Context) {
 }
 
 func (r *Reconciler) reconcile(ctx context.Context) error {
-	// 1. Collect first. Usage decides who is still allowed to be online, so
-	//    counting before evaluating means a client who ran out during this
-	//    interval is cut off in the same tick rather than the next one.
+	// The three steps run in order -- collect, evaluate, apply -- but are
+	// decoupled on failure: a transient collect or evaluate error must not
+	// skip apply. apply is the only step that enforces expiry, suspension and
+	// account changes down into the data plane (quota alone is held by the
+	// kernel counter), so returning early on an upstream error is exactly how
+	// enforcement "dies silently" -- an expired customer whose status was
+	// flipped on an earlier tick would keep their peer and keep connecting
+	// until collect and evaluate both recover.
+	//
+	// What apply cannot recover on its own is a *new* expiry or quota
+	// crossing: flipping a client to expired/exhausted is evaluate's database
+	// write, so while evaluate fails nobody is newly cut off. But apply still
+	// enforces every cutoff already recorded, fresh reseller suspension (which
+	// readDesired computes itself, not from evaluate) and every account and
+	// interface change -- most of enforcement, instead of none.
+	var errs []error
+
+	// Collect first. Usage decides who is still allowed to be online, so
+	// counting before evaluating means a client who ran out during this
+	// interval is cut off in the same tick rather than the next one.
 	counted, err := r.collect(ctx)
 	if err != nil {
-		return fmt.Errorf("collect: %w", err)
+		errs = append(errs, fmt.Errorf("collect: %w", err))
+	} else {
+		// What this machine itself carried, against its own host's allowance.
+		// Nodes are accounted for by the syncer as their usage arrives; this
+		// is the same thing for the panel's own server, which is a server like
+		// any other. Skipped when collect failed: counted is then zero and
+		// nothing crossed the meter to record.
+		if err := fleet.RecordNodeTraffic(ctx, r.db, r.localNodeID, counted, time.Now().UTC()); err != nil {
+			r.log.Warn("could not record what this server carried", "error", err)
+		}
 	}
 
-	// What this machine itself carried, against its own host's allowance.
-	// Nodes are accounted for by the syncer as their usage arrives; this is the
-	// same thing for the panel's own server, which is a server like any other.
-	if err := fleet.RecordNodeTraffic(ctx, r.db, r.localNodeID, counted, time.Now().UTC()); err != nil {
-		r.log.Warn("could not record what this server carried", "error", err)
+	// Evaluate limits in one statement rather than looping in Go. With ten
+	// thousand clients this is the difference between a query and a stampede
+	// of round trips.
+	exhausted, expired, evalErr := r.evaluate(ctx)
+	if evalErr != nil {
+		errs = append(errs, fmt.Errorf("evaluate: %w", evalErr))
 	}
 
-	// 2. Evaluate limits in one statement rather than looping in Go. With ten
-	//    thousand clients this is the difference between a query and a stampede
-	//    of round trips.
-	exhausted, expired, err := r.evaluate(ctx)
-	if err != nil {
-		return fmt.Errorf("evaluate: %w", err)
-	}
-
-	// 3. Push the resulting desired state down.
-	clients, accounts, err := r.apply(ctx)
-	if err != nil {
-		return fmt.Errorf("apply: %w", err)
+	// Push the resulting desired state down -- always, even if collect or
+	// evaluate failed above.
+	clients, accounts, applyErr := r.apply(ctx)
+	if applyErr != nil {
+		errs = append(errs, fmt.Errorf("apply: %w", applyErr))
 	}
 
 	r.mu.Lock()
 	r.stats.BytesCounted += counted
-	r.stats.Clients = clients
-	r.stats.Accounts = accounts
-	r.stats.Exhausted = exhausted
-	r.stats.Expired = expired
+	if evalErr == nil {
+		r.stats.Exhausted = exhausted
+		r.stats.Expired = expired
+	}
+	if applyErr == nil {
+		r.stats.Clients = clients
+		r.stats.Accounts = accounts
+	}
 	r.mu.Unlock()
-	return nil
+	return errors.Join(errs...)
 }
 
 // collect drains the kernel counters and folds them into stored usage.
@@ -900,11 +932,21 @@ func (r *Reconciler) apply(ctx context.Context) (int, int, error) {
 	// The enforcer goes first. If a client just ran out, the kernel should stop
 	// their traffic before the driver gets round to removing the peer, not
 	// after.
+	//
+	// A failure here is recorded but not fatal to the rest of the tick. The
+	// kernel drop is the fast cutoff, but the drivers remove an expired
+	// customer's peer themselves -- the thorough cutoff for address-based
+	// protocols, independent of the kernel ruleset. Returning here would skip
+	// that driver sync and leave an expired customer connected at exactly the
+	// moment the kernel drop also failed. So press on and return the error at
+	// the end of the tick instead.
+	var enforceErr error
 	if err := r.enforcer.Apply(ctx, d.rules); err != nil {
 		r.problems.set(ProblemEnforceFailed, Problem{Code: ProblemEnforceFailed, Detail: err.Error()})
-		return 0, 0, fmt.Errorf("enforcer: %w", err)
+		enforceErr = fmt.Errorf("enforcer: %w", err)
+	} else {
+		r.problems.clear(ProblemEnforceFailed)
 	}
-	r.problems.clear(ProblemEnforceFailed)
 
 	// Shaping comes after the ruleset, because the nftables chain is what
 	// stamps a packet with the class the hierarchy below is built from. A class
@@ -966,7 +1008,7 @@ func (r *Reconciler) apply(ctx context.Context) (int, int, error) {
 	// The gateways last: they stand beside tunnels that are up by now, and
 	// carry the devices the tunnels were just given.
 	r.keepStealth(d)
-	return d.clients, d.accounts, nil
+	return d.clients, d.accounts, enforceErr
 }
 
 // ApplyRouting does the routing part of a tick now, for the Save button on
@@ -1373,9 +1415,16 @@ func (r *Reconciler) desireClient(d *desired, c *model.Client, accs []model.Acco
 	if !serviceable {
 		return
 	}
-	// A device held off -- by this server or by the panel that owns the
-	// customer -- is left out of the desired set: a WireGuard peer is
-	// removed by Sync, an OpenVPN session was ended when the hold began.
+	r.desireLocalDevices(d, c, accs, byCert, now)
+}
+
+// desireLocalDevices adds a serviceable customer's devices on this server to
+// the per-interface desired set, with their per-session rate. A device held
+// off -- by this server or by the panel that owns the customer -- is left out:
+// a WireGuard peer is removed by Sync, an OpenVPN session was ended when the
+// hold began.
+func (r *Reconciler) desireLocalDevices(d *desired, c *model.Client, accs []model.Account,
+	byCert map[uint]bool, now time.Time) {
 	for _, a := range accs {
 		if !a.Enabled || r.conc.heldOff(a.ID, now) {
 			continue
