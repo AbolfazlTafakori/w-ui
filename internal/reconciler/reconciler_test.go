@@ -346,6 +346,39 @@ func TestApplyRunsWhenCollectFails(t *testing.T) {
 	}
 }
 
+// TestDriversSyncWhenTheEnforcerFails guards the second half of the same
+// decoupling: an enforcer (nftables) failure must not skip the driver sync.
+// The kernel drop is the fast cutoff, but removing the peer is the thorough one
+// and is independent of the kernel ruleset, so skipping it when the enforcer
+// fails would leave an expired customer connected at exactly the wrong moment.
+func TestDriversSyncWhenTheEnforcerFails(t *testing.T) {
+	r, db, enf, drv := newRig(t)
+	id := seed(t, db, model.Client{Name: "Ali", QuotaBytes: 1000}, "10.66.0.2")
+
+	r.Tick(context.Background())
+	if len(drv.Accounts()) != 1 {
+		t.Fatalf("driver holds %d peers after a healthy tick, want 1", len(drv.Accounts()))
+	}
+
+	// The customer is cut off, and now the kernel ruleset cannot be written.
+	if err := db.Model(&model.Client{}).Where("id = ?", id).
+		Update("status", model.StatusExpired).Error; err != nil {
+		t.Fatalf("expire client: %v", err)
+	}
+	enf.applyErr = errors.New("nft: Could not process rule: No such file or directory")
+
+	r.Tick(context.Background())
+
+	// The driver removed the expired peer even though the enforcer failed.
+	if n := len(drv.Accounts()); n != 0 {
+		t.Errorf("expired peer survived an enforcer failure: driver holds %d peers, want 0", n)
+	}
+	// And the failure was surfaced.
+	if le := r.Health().LastError; !strings.Contains(le, "enforcer") {
+		t.Errorf("enforcer failure not reported: LastError = %q", le)
+	}
+}
+
 func TestClientOverQuotaIsCutOffInTheSameTick(t *testing.T) {
 	r, db, enf, drv := newRig(t)
 	id := seed(t, db, model.Client{Name: "Ali", QuotaBytes: 1000}, "10.66.0.2")

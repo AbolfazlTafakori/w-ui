@@ -932,11 +932,21 @@ func (r *Reconciler) apply(ctx context.Context) (int, int, error) {
 	// The enforcer goes first. If a client just ran out, the kernel should stop
 	// their traffic before the driver gets round to removing the peer, not
 	// after.
+	//
+	// A failure here is recorded but not fatal to the rest of the tick. The
+	// kernel drop is the fast cutoff, but the drivers remove an expired
+	// customer's peer themselves -- the thorough cutoff for address-based
+	// protocols, independent of the kernel ruleset. Returning here would skip
+	// that driver sync and leave an expired customer connected at exactly the
+	// moment the kernel drop also failed. So press on and return the error at
+	// the end of the tick instead.
+	var enforceErr error
 	if err := r.enforcer.Apply(ctx, d.rules); err != nil {
 		r.problems.set(ProblemEnforceFailed, Problem{Code: ProblemEnforceFailed, Detail: err.Error()})
-		return 0, 0, fmt.Errorf("enforcer: %w", err)
+		enforceErr = fmt.Errorf("enforcer: %w", err)
+	} else {
+		r.problems.clear(ProblemEnforceFailed)
 	}
-	r.problems.clear(ProblemEnforceFailed)
 
 	// Shaping comes after the ruleset, because the nftables chain is what
 	// stamps a packet with the class the hierarchy below is built from. A class
@@ -998,7 +1008,7 @@ func (r *Reconciler) apply(ctx context.Context) (int, int, error) {
 	// The gateways last: they stand beside tunnels that are up by now, and
 	// carry the devices the tunnels were just given.
 	r.keepStealth(d)
-	return d.clients, d.accounts, nil
+	return d.clients, d.accounts, enforceErr
 }
 
 // ApplyRouting does the routing part of a tick now, for the Save button on
