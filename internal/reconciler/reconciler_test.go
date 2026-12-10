@@ -2,6 +2,7 @@ package reconciler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -31,6 +32,9 @@ type fakeEnforcer struct {
 	quotas     []enforce.Usage   // each quota's tally, as the kernel would say
 	// applyErr is what Apply fails with, when set.
 	applyErr error
+	// drainErr is what DrainCounters and DrainFiles fail with, when set, so a
+	// test can make collect fail without touching the database.
+	drainErr error
 }
 
 func (f *fakeEnforcer) Usage(context.Context) ([]enforce.Usage, error) { return f.quotas, nil }
@@ -60,6 +64,9 @@ func (f *fakeEnforcer) Apply(ctx context.Context, rules []enforce.Rule) error {
 func (f *fakeEnforcer) DrainCounters(context.Context) ([]enforce.Usage, error) {
 	f.drains++
 	f.fullDrains++
+	if f.drainErr != nil {
+		return nil, f.drainErr
+	}
 	out := f.drain
 	f.drain = nil // draining is read-and-zero
 	return out, nil
@@ -69,6 +76,9 @@ func (f *fakeEnforcer) DrainCounters(context.Context) ([]enforce.Usage, error) {
 // other files hold stays in their counters for a later drain.
 func (f *fakeEnforcer) DrainFiles(_ context.Context, files []enforce.FileRef) ([]enforce.Usage, error) {
 	f.drains++
+	if f.drainErr != nil {
+		return nil, f.drainErr
+	}
 	want := make(map[uint]bool, len(files))
 	keys := make(map[string]bool, len(files))
 	for _, fr := range files {
@@ -298,6 +308,41 @@ func TestUsageIsAccumulatedFromDrainedCounters(t *testing.T) {
 	db.First(&got, id)
 	if got.UsedBytes != 750 {
 		t.Errorf("used = %d, want 750 (400 + 350)", got.UsedBytes)
+	}
+}
+
+// TestApplyRunsWhenCollectFails guards the decoupling in reconcile: a transient
+// collect failure (the kernel counters cannot be drained) must not skip apply.
+// apply is the only step that carries expiry and suspension down into the data
+// plane, so skipping it would let an already-expired customer keep their peer
+// and keep connecting until collect recovered -- "enforcement dies silently".
+func TestApplyRunsWhenCollectFails(t *testing.T) {
+	r, db, enf, drv := newRig(t)
+	id := seed(t, db, model.Client{Name: "Ali", QuotaBytes: 1000}, "10.66.0.2")
+
+	// A healthy tick first: the active client's peer is on the driver.
+	r.Tick(context.Background())
+	if len(drv.Accounts()) != 1 {
+		t.Fatalf("driver holds %d peers after a healthy tick, want 1", len(drv.Accounts()))
+	}
+
+	// The customer is cut off (flipped on an earlier tick), and now the kernel
+	// counters cannot be drained, so collect fails.
+	if err := db.Model(&model.Client{}).Where("id = ?", id).
+		Update("status", model.StatusExpired).Error; err != nil {
+		t.Fatalf("expire client: %v", err)
+	}
+	enf.drainErr = errors.New("nft: counters unavailable")
+
+	r.Tick(context.Background())
+
+	// apply still ran: the expired customer's peer is gone from the driver.
+	if n := len(drv.Accounts()); n != 0 {
+		t.Errorf("expired client's peer survived a tick whose collect failed: driver holds %d peers, want 0", n)
+	}
+	// And the failure was surfaced, not swallowed.
+	if le := r.Health().LastError; !strings.Contains(le, "collect") {
+		t.Errorf("collect failure not reported: LastError = %q", le)
 	}
 }
 
