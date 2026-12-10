@@ -1405,9 +1405,16 @@ func (r *Reconciler) desireClient(d *desired, c *model.Client, accs []model.Acco
 	if !serviceable {
 		return
 	}
-	// A device held off -- by this server or by the panel that owns the
-	// customer -- is left out of the desired set: a WireGuard peer is
-	// removed by Sync, an OpenVPN session was ended when the hold began.
+	r.desireLocalDevices(d, c, accs, byCert, now)
+}
+
+// desireLocalDevices adds a serviceable customer's devices on this server to
+// the per-interface desired set, with their per-session rate. A device held
+// off -- by this server or by the panel that owns the customer -- is left out:
+// a WireGuard peer is removed by Sync, an OpenVPN session was ended when the
+// hold began.
+func (r *Reconciler) desireLocalDevices(d *desired, c *model.Client, accs []model.Account,
+	byCert map[uint]bool, now time.Time) {
 	for _, a := range accs {
 		if !a.Enabled || r.conc.heldOff(a.ID, now) {
 			continue
