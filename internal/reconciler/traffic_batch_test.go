@@ -1,6 +1,7 @@
 package reconciler
 
 import (
+	"context"
 	"fmt"
 	"math/rand"
 	"os"
@@ -99,6 +100,33 @@ func writeRowByRow(tx *gorm.DB, usage, devices map[uint]usageDelta, liveness map
 
 // seedFlushDB gives two databases the same customers, files, resellers and
 // earlier samples.
+// Two liveness updates for one account can land in the same flush window: a
+// handshake read from the counter drain, then an endpoint-only reading from a
+// node report. The later one must not blank out the real handshake the earlier
+// one carried, or the account flickers offline for that window.
+func TestLivenessHandshakeSurvivesEndpointOnlyUpdateInSameWindow(t *testing.T) {
+	r, db, _, _ := newRig(t)
+	id := seed(t, db, model.Client{Name: "Ali", QuotaBytes: 1 << 30}, "10.66.0.2")
+	acc := fileOf(t, r, id)
+	hs := time.Now().UTC().Truncate(time.Second)
+
+	// A real handshake, then an endpoint-only update with no handshake.
+	r.writer.submit(trafficUpdate{AccountID: acc, Handshake: hs, Endpoint: "1.1.1.1:51820", At: hs})
+	r.writer.submit(trafficUpdate{AccountID: acc, Endpoint: "2.2.2.2:51820", At: hs.Add(time.Second)})
+	r.writer.flush(context.Background())
+
+	var a model.Account
+	if err := db.First(&a, acc).Error; err != nil {
+		t.Fatal(err)
+	}
+	if a.LastHandshake == nil || !a.LastHandshake.Equal(hs) {
+		t.Errorf("handshake lost when an endpoint-only update followed it: got %v, want %v", a.LastHandshake, hs)
+	}
+	if a.LastEndpoint != "2.2.2.2:51820" {
+		t.Errorf("newer endpoint not applied: got %q, want 2.2.2.2:51820", a.LastEndpoint)
+	}
+}
+
 func seedFlushDB(t *testing.T, db *gorm.DB, customers int) {
 	t.Helper()
 	// r1 (id 1) and r2 (id 2) are resellers; a1 (id 3) is the admin above

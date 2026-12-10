@@ -152,6 +152,25 @@ func (w *trafficWriter) absorbLocked(u trafficUpdate) {
 		w.devices[u.AccountID] = w.devices[u.AccountID].add(usageDelta{Up: u.DevUp, Down: u.DevDown})
 		return
 	}
+	// Merge rather than overwrite, mirroring in memory the COALESCE the flush
+	// does across flushes (writeLiveness): a report that omits a field means
+	// "nothing new", not "clear it". Two liveness updates for one account can
+	// land in the same flush window -- a handshake from the counter drain and
+	// an endpoint-only reading from a node report -- and a plain overwrite would
+	// let the later one blank out a real handshake the earlier one carried, so
+	// the account would flicker offline for that window. Keep the most recent
+	// handshake and endpoint heard, and the latest moment seen.
+	if prev, ok := w.liveness[u.AccountID]; ok {
+		if u.Handshake.IsZero() || (!prev.Handshake.IsZero() && prev.Handshake.After(u.Handshake)) {
+			u.Handshake = prev.Handshake
+		}
+		if u.Endpoint == "" {
+			u.Endpoint = prev.Endpoint
+		}
+		if prev.At.After(u.At) {
+			u.At = prev.At
+		}
+	}
 	w.liveness[u.AccountID] = u
 }
 
