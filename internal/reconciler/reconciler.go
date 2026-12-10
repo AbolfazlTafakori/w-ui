@@ -187,6 +187,14 @@ type Reconciler struct {
 
 	// problems is what is going wrong now, for the panel's pages.
 	problems problems
+
+	// pendingSM is self-metered usage drained from a driver but not yet charged
+	// to a customer because the account->client read failed this tick. Driver
+	// usage is read-and-zero, so these bytes are gone from the driver and would
+	// be lost if dropped; they are carried here and charged on a later tick once
+	// the read succeeds. Touched only by the single reconcile loop (collect), so
+	// it needs no lock.
+	pendingSM map[uint]usageDelta
 }
 
 // New builds a reconciler.

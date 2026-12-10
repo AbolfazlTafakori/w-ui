@@ -53,31 +53,63 @@ func (r *Reconciler) collectSelfMetered(ctx context.Context, now time.Time) uint
 			reported = append(reported, acctBytes{u.Account, u.Up, u.Down})
 		}
 	}
-	if len(reported) == 0 {
-		return 0
-	}
-
-	// Which customer each reported account belongs to, read authoritatively
-	// from the database rather than inferred: a customer's bill must not depend
-	// on whether the account happened to be observed live this tick, or a byte
-	// that crossed the quota would go uncharged and never cut anyone off.
-	ids := make([]uint, 0, len(reported))
-	for _, a := range reported {
-		ids = append(ids, a.account)
-	}
-	clientOf := r.clientsOfAccounts(ctx, ids)
-
+	// The device's own row in the per-user table is measured on its own, just
+	// as the kernel counts each file, and is written now -- it is keyed by
+	// account and needs no client lookup, so it is durable even if the lookup
+	// below fails. total is this tick's throughput: the fresh driver bytes
+	// alone, never the carried-over ones, which were counted in their own tick.
 	var total uint64
-	perClient := map[uint]usageDelta{}
 	for _, a := range reported {
 		total += a.up + a.down
-		// The device's own row in the per-user table, measured on its own just
-		// as the kernel counts each file.
 		r.writer.submit(trafficUpdate{AccountID: a.account, DevUp: a.up, DevDown: a.down, At: now})
-		if cid, ok := clientOf[a.account]; ok {
-			perClient[cid] = perClient[cid].add(usageDelta{Up: a.up, Down: a.down})
+	}
+
+	// What each account owes its customer's quota: this tick's fresh bytes plus
+	// anything an earlier tick drained but could not charge because the read
+	// failed. Device rows for the carried-over bytes were already written in
+	// their own tick, so only the client charge is carried here.
+	owed := make(map[uint]usageDelta, len(reported)+len(r.pendingSM))
+	for _, a := range reported {
+		owed[a.account] = owed[a.account].add(usageDelta{Up: a.up, Down: a.down})
+	}
+	for acc, d := range r.pendingSM {
+		owed[acc] = owed[acc].add(d)
+	}
+	if len(owed) == 0 {
+		r.pendingSM = nil
+		return total
+	}
+
+	// Which customer each account belongs to, read authoritatively from the
+	// database rather than inferred: a customer's bill must not depend on
+	// whether the account happened to be observed live this tick, or a byte
+	// that crossed the quota would go uncharged and never cut anyone off.
+	ids := make([]uint, 0, len(owed))
+	for acc := range owed {
+		ids = append(ids, acc)
+	}
+	clientOf, readErr := r.clientsOfAccounts(ctx, ids)
+
+	perClient := map[uint]usageDelta{}
+	var pending map[uint]usageDelta
+	for acc, d := range owed {
+		if cid, ok := clientOf[acc]; ok {
+			perClient[cid] = perClient[cid].add(d)
+			continue
+		}
+		// Unresolved. If the read failed, the account's row was simply not seen
+		// and its bytes must be charged on a later tick, so carry them. If the
+		// read succeeded and the account is still absent, it has been deleted --
+		// there is no customer to charge, so the bytes are dropped on purpose.
+		if readErr != nil {
+			if pending == nil {
+				pending = map[uint]usageDelta{}
+			}
+			pending[acc] = d
 		}
 	}
+	r.pendingSM = pending
+
 	for cid, d := range perClient {
 		r.writer.submit(trafficUpdate{
 			Key:   enforce.Key(cid),
@@ -91,10 +123,14 @@ func (r *Reconciler) collectSelfMetered(ctx context.Context, now time.Time) uint
 }
 
 // clientsOfAccounts reads which customer each account belongs to, in batches
-// no statement is too small to name.
-func (r *Reconciler) clientsOfAccounts(ctx context.Context, ids []uint) map[uint]uint {
+// no statement is too small to name. The error is non-nil if any chunk failed
+// to read, so the caller can tell an account that is genuinely gone (absent
+// from a successful read) from one it could not look up (read failed) and must
+// not drop.
+func (r *Reconciler) clientsOfAccounts(ctx context.Context, ids []uint) (map[uint]uint, error) {
 	out := make(map[uint]uint, len(ids))
 	db := r.db.WithContext(ctx)
+	var readErr error
 	for _, part := range idset.Chunks(ids, idset.Batch) {
 		var rows []struct {
 			ID       uint
@@ -103,11 +139,14 @@ func (r *Reconciler) clientsOfAccounts(ctx context.Context, ids []uint) map[uint
 		if err := db.Model(&model.Account{}).Select("id, client_id").
 			Where("id IN ?", part).Scan(&rows).Error; err != nil {
 			r.log.Warn("could not read which customers these self-metered accounts belong to", "error", err)
+			if readErr == nil {
+				readErr = err
+			}
 			continue
 		}
 		for _, row := range rows {
 			out[row.ID] = row.ClientID
 		}
 	}
-	return out
+	return out, readErr
 }
