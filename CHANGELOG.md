@@ -4,6 +4,11 @@ All notable changes to W-UI are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [3.4.2] — 2026-12-16
+
+### Fixed
+- **The customer page's QR code opens centred over a dimmed backdrop.** It had been pinned to the QR button and ran half off the edge of a phone screen; now it opens in the middle of the screen and closes when the backdrop around it is tapped.
+
 ## [3.4.1] — 2026-12-16
 
 ### Security

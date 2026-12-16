@@ -43,7 +43,7 @@ const groups = computed(() => {
   }
   return out
 })
-const qrFor = ref(null) // { key, value, remark, x, y }
+const qrFor = ref(null) // { key, value, remark }
 const devicesOpen = ref(false)
 const loading = ref(false)
 
@@ -153,14 +153,11 @@ async function rotateUser(u) {
     rotating.value = 0
   }
 }
-function toggleQr(key, value, remark, e) {
-  if (qrFor.value?.key === key) {
-    qrFor.value = null
-    return
-  }
-  const r = e.currentTarget.getBoundingClientRect()
-  // Their Popover placement="left": beside the button, to its start.
-  qrFor.value = { key, value, remark, x: r.left - 8, y: r.top + r.height / 2 }
+function toggleQr(key, value, remark) {
+  // Shown centred over a dimmed backdrop, not pinned to the button, so the
+  // code is whole and in the middle of the screen on a phone; the backdrop
+  // closes it, and the button toggles it off.
+  qrFor.value = qrFor.value?.key === key ? null : { key, value, remark }
 }
 function toggleCfg(key) {
   const next = new Set(openCfg.value)
@@ -306,7 +303,7 @@ const expiryText = computed(() => {
             <div class="link-row-actions" @click.stop>
               <button class="abtn small icon" :title="t('action.copy')" :aria-label="t('action.copy')" @click="copy(sub.link)"><AntIcon name="CopyOutlined" /></button>
               <button class="abtn small icon" :title="t('action.download')" :aria-label="t('action.download')" @click="downloadSub"><AntIcon name="DownloadOutlined" /></button>
-              <button class="abtn small icon" :title="t('client.qrCode')" :aria-label="t('client.qrCode')" @click="toggleQr('sub', sub.link, `${c.name} — ${t('client.subscriptionTitle')}`, $event)"><AntIcon name="QrcodeOutlined" /></button>
+              <button class="abtn small icon" :title="t('client.qrCode')" :aria-label="t('client.qrCode')" @click="toggleQr('sub', sub.link, `${c.name} — ${t('client.subscriptionTitle')}`)"><AntIcon name="QrcodeOutlined" /></button>
             </div>
           </div>
         </template>
@@ -329,7 +326,7 @@ const expiryText = computed(() => {
               </div>
               <div class="link-row-actions">
                 <button class="abtn small icon" :title="t('action.copy')" :aria-label="t('action.copy')" @click="copy(u.link)"><AntIcon name="CopyOutlined" /></button>
-                <button class="abtn small icon" :title="t('client.qrCode')" :aria-label="t('client.qrCode')" @click="toggleQr(`user-${u.user}`, u.link, `${c.name} — ${t('client.userN', { n: u.user })}`, $event)"><AntIcon name="QrcodeOutlined" /></button>
+                <button class="abtn small icon" :title="t('client.qrCode')" :aria-label="t('client.qrCode')" @click="toggleQr(`user-${u.user}`, u.link, `${c.name} — ${t('client.userN', { n: u.user })}`)"><AntIcon name="QrcodeOutlined" /></button>
                 <button class="abtn small icon" :title="t('client.rotateUserLink')" :aria-label="t('client.rotateUserLink')" :disabled="rotating === u.user" @click="rotateUser(u)"><AntIcon name="ReloadOutlined" /></button>
               </div>
             </div>
@@ -355,7 +352,7 @@ const expiryText = computed(() => {
                     <div class="config-block-actions">
                       <button class="abtn small icon" :title="t('action.copy')" :aria-label="t('action.copy')" @click="copy(cf.body)"><AntIcon name="CopyOutlined" /></button>
                       <button class="abtn small icon" :title="t('action.download')" :aria-label="t('action.download')" @click="downloadText(cf.body, cf.filename)"><AntIcon name="DownloadOutlined" /></button>
-                      <button v-if="cf.protocol === 'wireguard'" class="abtn small icon" :title="t('client.qrCode')" :aria-label="t('client.qrCode')" @click="toggleQr(`cfg-${cf.key}`, cf.body, `${c.name} — ${cf.device.deviceName}${cf.hostName ? ' — ' + cf.hostName : ''}`, $event)"><AntIcon name="QrcodeOutlined" /></button>
+                      <button v-if="cf.protocol === 'wireguard'" class="abtn small icon" :title="t('client.qrCode')" :aria-label="t('client.qrCode')" @click="toggleQr(`cfg-${cf.key}`, cf.body, `${c.name} — ${cf.device.deviceName}${cf.hostName ? ' — ' + cf.hostName : ''}`)"><AntIcon name="QrcodeOutlined" /></button>
                       <button class="abtn small icon cfg-show" :title="t('client.show')" :aria-label="t('client.show')" :aria-expanded="openCfg.has(cf.key)" @click="toggleCfg(cf.key)"><AntIcon name="RightOutlined" /></button>
                     </div>
                   </div>
@@ -381,10 +378,13 @@ const expiryText = computed(() => {
       </div>
     </div>
 
-    <!-- Their Popover with a 220px QrPanel, to the left of the button. -->
+    <!-- The QR, centred over a dimmed backdrop. Clicking the backdrop (but not
+         the card) closes it; so does the QR button that opened it. -->
     <Teleport to="body">
-      <div v-if="qrFor" class="apopover qr-popover" :style="{ top: qrFor.y + 'px', left: qrFor.x + 'px', transform: 'translate(-100%, -50%)' }" @click.stop>
-        <QrPanel :value="qrFor.value" :remark="qrFor.remark" :size="220" />
+      <div v-if="qrFor" class="qr-overlay" @click.self="qrFor = null">
+        <div class="qr-overlay-card" @click.stop>
+          <QrPanel :value="qrFor.value" :remark="qrFor.remark" :size="280" />
+        </div>
       </div>
     </Teleport>
 
@@ -447,13 +447,34 @@ const expiryText = computed(() => {
 .config-block { margin-bottom: 8px; }
 .config-block-actions { display: flex; gap: 4px; }
 .config-block-text { display: block; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; white-space: pre-wrap; word-break: break-all; direction: ltr; text-align: left; }
-/* Grows with the code: a short profile stays this narrow, a dense AmneziaWG
-   one widens so its modules stay large enough to scan. */
-/* Opened from inside the info dialog (a body-level .amodal-backdrop at
-   z 1150) and teleported to body beside it, so it must sit above that
-   dialog -- and the phone drawer's scrim (1200) -- or the code hides
-   behind the form. The toast (1400) still clears it. */
-.qr-popover { width: max-content; max-width: min(92vw, 440px); z-index: 1250; }
+/* The QR backdrop: teleported to body, so it sits above the info dialog it
+   opens from (.amodal-backdrop at z 1150) and the phone drawer's scrim
+   (1200); the toast (1400) still clears it. Full screen and centred, so the
+   code is whole in the middle of the screen rather than clipped at an edge. */
+.qr-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1250;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background: rgba(0, 0, 0, 0.45);
+}
+.qr-overlay-card {
+  width: max-content;
+  max-width: min(92vw, 360px);
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--surface-elev);
+  box-shadow:
+    0 6px 16px 0 rgba(0, 0, 0, 0.08),
+    0 3px 6px -4px rgba(0, 0, 0, 0.12),
+    0 9px 28px 8px rgba(0, 0, 0, 0.05);
+}
+/* The card wraps QrPanel, which already draws its own bordered panel; drop
+   that inner panel's margin and double border so the card is one clean box. */
+.qr-overlay-card .qr-panel { margin: 0; border: 0; padding: 0; }
 .ip-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--line-soft); font-size: 13px; }
 .ip-row:last-child { border-bottom: 0; }
 .ip-name { font-weight: 500; }
