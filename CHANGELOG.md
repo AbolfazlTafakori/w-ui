@@ -6,6 +6,9 @@ All notable changes to W-UI are recorded here. The format follows
 
 ## [3.4.1] — 2026-12-16
 
+### Security
+- **The HTTP/2 client that reads sing-box's stats is patched.** Bumped the Go toolchain to 1.27.5 and `golang.org/x/net` to 0.64.0, closing GO-2026-7049/7051/7052 (net/http and x/net HTTP/2 advisories) reachable from the panel's stats poller.
+
 ### Fixed
 - **A QR code opens in front of the form that calls it.** On the customer page and the subscription page, a code shown from inside a dialog sat behind it on a phone and never appeared; it now layers above the dialog so the camera can read it.
 - **Enforcement holds through a partial cycle.** The reconciler keeps syncing drivers when the enforcer fails, still runs apply when collect or evaluate fails, no longer drops self-metered usage on a failed client read, merges liveness updates instead of overwriting them within a flush window, and lands an hourly renewal on its exact boundary.
