@@ -449,7 +449,11 @@ const expiryText = computed(() => {
 .config-block-text { display: block; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; white-space: pre-wrap; word-break: break-all; direction: ltr; text-align: left; }
 /* Grows with the code: a short profile stays this narrow, a dense AmneziaWG
    one widens so its modules stay large enough to scan. */
-.qr-popover { width: max-content; max-width: min(92vw, 440px); }
+/* Opened from inside the info dialog (a body-level .amodal-backdrop at
+   z 1150) and teleported to body beside it, so it must sit above that
+   dialog -- and the phone drawer's scrim (1200) -- or the code hides
+   behind the form. The toast (1400) still clears it. */
+.qr-popover { width: max-content; max-width: min(92vw, 440px); z-index: 1250; }
 .ip-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--line-soft); font-size: 13px; }
 .ip-row:last-child { border-bottom: 0; }
 .ip-name { font-weight: 500; }

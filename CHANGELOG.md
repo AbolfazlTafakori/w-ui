@@ -4,6 +4,12 @@ All notable changes to W-UI are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [3.4.1] — 2026-12-16
+
+### Fixed
+- **A QR code opens in front of the form that calls it.** On the customer page and the subscription page, a code shown from inside a dialog sat behind it on a phone and never appeared; it now layers above the dialog so the camera can read it.
+- **Enforcement holds through a partial cycle.** The reconciler keeps syncing drivers when the enforcer fails, still runs apply when collect or evaluate fails, no longer drops self-metered usage on a failed client read, merges liveness updates instead of overwriting them within a flush window, and lands an hourly renewal on its exact boundary.
+
 ## [3.4.0] — 2026-12-08
 
 ### Added
