@@ -6,7 +6,7 @@
 // tunnel the user to show -- as segments while there are few, as a select
 // once there are many -- over one QrPanel. Whatever the count, the dialog
 // is one screen tall and the code is always in view.
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../lib/api.js'
 import { userNumbers } from '../lib/users.js'
 import { t, notify } from '../lib/store.js'
@@ -143,6 +143,94 @@ watch(tab, (k) => {
   if (tn && !picked.value[tn.key] && tn.entries[0]) picked.value = { ...picked.value, [tn.key]: tn.entries[0].key }
 })
 
+// The tunnel row scrolls sideways when its tabs outgrow the dialog, and a hidden
+// scrollbar alone left the ones past the edge out of reach on a desktop: a mouse
+// wheel scrolls vertically, and nothing said there was more. So the row turns the
+// wheel into sideways motion, can be dragged with the mouse (a touch swipe is
+// native), shows an arrow at each end that has more behind it, and keeps the
+// chosen tab in view.
+const tabsEl = ref(null)
+const canLeft = ref(false)
+const canRight = ref(false)
+let resizeObs = null
+
+function updateOverflow() {
+  const el = tabsEl.value
+  if (!el) return
+  // A pixel of slack: scrollLeft is fractional on a scaled screen.
+  canLeft.value = el.scrollLeft > 1
+  canRight.value = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+}
+// Arrows are for a mouse and hidden from assistive tech: the tabs themselves are
+// focusable and the browser scrolls a focused one into view.
+function nudge(dir) {
+  const el = tabsEl.value
+  if (!el) return
+  el.scrollBy({ left: dir * Math.max(120, el.clientWidth * 0.6), behavior: 'smooth' })
+}
+function onTabsWheel(e) {
+  const el = tabsEl.value
+  // Only a mostly vertical wheel is borrowed, and only while there is somewhere
+  // to go; a trackpad's own sideways swipe and a row that fits are left alone.
+  if (!el || el.scrollWidth <= el.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return
+  e.preventDefault()
+  el.scrollLeft += e.deltaY
+}
+// Dragging with a mouse. Window listeners rather than pointer capture: capture
+// would retarget the click to the row and the tab under the pointer would never
+// get it. A drag past a few pixels swallows the click that ends it, so letting
+// go over a tab does not also pick it.
+let drag = null
+function onTabsDown(e) {
+  const el = tabsEl.value
+  if (e.pointerType !== 'mouse' || e.button !== 0 || !el || el.scrollWidth <= el.clientWidth) return
+  drag = { x: e.clientX, left: el.scrollLeft, moved: false }
+  window.addEventListener('pointermove', onTabsMove)
+  window.addEventListener('pointerup', onTabsUp)
+}
+function onTabsMove(e) {
+  if (!drag) return
+  const dx = e.clientX - drag.x
+  if (!drag.moved && Math.abs(dx) < 5) return
+  drag.moved = true
+  tabsEl.value.scrollLeft = drag.left - dx
+}
+function onTabsUp() {
+  window.removeEventListener('pointermove', onTabsMove)
+  window.removeEventListener('pointerup', onTabsUp)
+  if (drag?.moved) {
+    const stop = (ev) => ev.stopPropagation()
+    window.addEventListener('click', stop, { capture: true, once: true })
+    // The click, if any, follows at once; do not leave the guard behind for the next one.
+    setTimeout(() => window.removeEventListener('click', stop, true), 0)
+  }
+  drag = null
+}
+function revealActive() {
+  const on = tabsEl.value?.querySelector('.qr-tab.active')
+  // block: nearest, so the dialog or page is not nudged up and down as well.
+  on?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
+}
+// The row exists only once the files are in, and again whenever the tab or the
+// tunnels change, so both the element and its contents are watched.
+watch([tab, tabsEl, () => tunnels.value.length], async () => {
+  await nextTick()
+  revealActive()
+  updateOverflow()
+})
+watch(tabsEl, (el, old) => {
+  if (old) resizeObs?.disconnect()
+  if (el && typeof ResizeObserver !== 'undefined') {
+    resizeObs = new ResizeObserver(updateOverflow)
+    resizeObs.observe(el)
+  }
+})
+onBeforeUnmount(() => {
+  resizeObs?.disconnect()
+  window.removeEventListener('pointermove', onTabsMove)
+  window.removeEventListener('pointerup', onTabsUp)
+})
+
 async function copy(text) {
   try {
     await copyText(String(text))
@@ -167,14 +255,18 @@ async function copy(text) {
         <div v-else-if="!subEntry && !tunnels.length" class="aempty">{{ t('client.noLinks') }}</div>
         <template v-else>
           <!-- Level one: which thing. Hidden when there is only one. -->
-          <div v-if="(subEntry ? 1 : 0) + tunnels.length > 1" class="qr-tabs" role="tablist">
-            <button v-if="subEntry" type="button" class="qr-tab" role="tab" :class="{ active: tab === 'sub' }" :aria-selected="tab === 'sub'" @click="tab = 'sub'">
-              <AntIcon name="LinkOutlined" /><span>{{ t('client.subscriptionTitle') }}</span>
-            </button>
-            <button v-for="tn in tunnels" :key="tn.key" type="button" class="qr-tab" role="tab" :class="{ active: tab === tn.key }" :aria-selected="tab === tn.key" @click="tab = tn.key">
-              <i class="qr-dot" :class="{ openvpn: 'orange', l2tp: 'purple' }[tn.protocol] || 'cyan'"></i><span>{{ tn.name }}</span>
-              <span v-if="tn.entries.length > 1" class="qr-tab-count">{{ tn.entries.length }}</span>
-            </button>
+          <div v-if="(subEntry ? 1 : 0) + tunnels.length > 1" class="qr-tabs-wrap">
+            <button v-show="canLeft" type="button" class="qr-tabs-nav left" tabindex="-1" aria-hidden="true" @click="nudge(-1)"><AntIcon name="LeftOutlined" /></button>
+            <div ref="tabsEl" class="qr-tabs" role="tablist" @wheel="onTabsWheel" @pointerdown="onTabsDown" @scroll.passive="updateOverflow">
+              <button v-if="subEntry" type="button" class="qr-tab" role="tab" :class="{ active: tab === 'sub' }" :aria-selected="tab === 'sub'" @click="tab = 'sub'">
+                <AntIcon name="LinkOutlined" /><span>{{ t('client.subscriptionTitle') }}</span>
+              </button>
+              <button v-for="tn in tunnels" :key="tn.key" type="button" class="qr-tab" role="tab" :class="{ active: tab === tn.key }" :aria-selected="tab === tn.key" @click="tab = tn.key">
+                <i class="qr-dot" :class="{ openvpn: 'orange', l2tp: 'purple' }[tn.protocol] || 'cyan'"></i><span>{{ tn.name }}</span>
+                <span v-if="tn.entries.length > 1" class="qr-tab-count">{{ tn.entries.length }}</span>
+              </button>
+            </div>
+            <button v-show="canRight" type="button" class="qr-tabs-nav right" tabindex="-1" aria-hidden="true" @click="nudge(1)"><AntIcon name="RightOutlined" /></button>
           </div>
 
           <!-- Level two: which user, when the tunnel holds several. -->
@@ -221,8 +313,22 @@ async function copy(text) {
 <style scoped>
 /* The tunnel row: text tabs with a protocol mark, an underline on the
    chosen one, scrolling sideways on a phone rather than wrapping. */
-.qr-tabs { display: flex; gap: 4px; margin: 0 0 12px; box-shadow: inset 0 -1px 0 var(--line); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.qr-tabs-wrap { position: relative; margin: 0 0 12px; }
+/* No touch-action here: a swipe has to stay the browser's own. The grab cursor
+   tells a mouse the row can be dragged. */
+.qr-tabs { display: flex; gap: 4px; box-shadow: inset 0 -1px 0 var(--line); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; cursor: grab; }
+.qr-tabs:active { cursor: grabbing; }
 .qr-tabs::-webkit-scrollbar { display: none; }
+/* An arrow, over a fade, at each end that has more behind it: the sign that the
+   row goes on, and a target for a mouse that cannot swipe. */
+.qr-tabs-nav {
+  position: absolute; top: 0; bottom: 2px; z-index: 1; width: 32px;
+  display: flex; align-items: center; border: 0; padding: 0; cursor: pointer;
+  color: var(--muted); font-size: 12px; transition: color 0.2s;
+}
+.qr-tabs-nav:hover { color: var(--ink); }
+.qr-tabs-nav.left { left: 0; justify-content: flex-start; padding-left: 4px; background: linear-gradient(to right, var(--surface) 55%, transparent); }
+.qr-tabs-nav.right { right: 0; justify-content: flex-end; padding-right: 4px; background: linear-gradient(to left, var(--surface) 55%, transparent); }
 .qr-tab {
   display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto;
   height: 38px; padding: 0 10px;

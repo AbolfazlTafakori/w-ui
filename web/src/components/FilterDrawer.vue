@@ -42,14 +42,11 @@ const serverOptions = computed(() =>
 
 const groupOptions = computed(() => props.groups.map((g) => ({ value: g, label: g })))
 
-const protocolOptions = [
-  { value: 'wireguard', label: t('protocol.wireguard') },
-  { value: 'openvpn', label: t('protocol.openvpn') },
-  { value: 'l2tp', label: t('protocol.l2tp') },
-  { value: 'pptp', label: t('protocol.pptp') },
-  { value: 'ikev2', label: t('protocol.ikev2') },
-  { value: 'openconnect', label: t('protocol.openconnect') },
-]
+// A computed, not a constant: the labels are read when the language changes, so
+// a list built once at setup kept the language the drawer was first opened in.
+const protocolOptions = computed(() =>
+  ['wireguard', 'openvpn', 'l2tp', 'pptp', 'ikev2', 'openconnect'].map((p) => ({ value: p, label: t(`protocol.${p}`) })),
+)
 
 // Three-state rows: All, then the two answers. Their Radio.Group with
 // optionType="button" is a segmented control, so this is one.

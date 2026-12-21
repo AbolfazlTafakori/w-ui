@@ -8,7 +8,7 @@ import { api } from '../lib/api.js'
 import { waitForRestart } from '../lib/restart.js'
 import { useDelayed } from '../lib/live.js'
 import { useLeaveGuard } from '../lib/leaveGuard.js'
-import { store, t, loadMessages, loadPanelSettings, notify } from '../lib/store.js'
+import { t, loadPanelSettings, notify, setLocale } from '../lib/store.js'
 import AntIcon from '../components/AntIcon.vue'
 import ErrorState from '../components/ErrorState.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -136,6 +136,10 @@ async function save() {
   try {
     if (panelDirty.value) {
       const f = form.value
+      // Whether this save changes the language. Only a changed one is applied
+      // to the page: any other save used to reload the panel's default
+      // language over the one the operator had switched to on the rail.
+      const localeChanged = f.defaultLocale !== saved.value.defaultLocale
       const res = await api.put('/api/settings', {
         ...f,
         webPort: num(f.webPort),
@@ -159,7 +163,10 @@ async function save() {
       defaults.value = res.defaults
       form.value = clone(res.settings)
       loadPanelSettings()
-      if (res.settings.defaultLocale !== store.locale) await loadMessages(res.settings.defaultLocale)
+      // This page is the one place the language waits for Save. It is written to
+      // the account as well (setLocale), or the account's language would win
+      // again at the next load and the saved choice would look ignored.
+      if (localeChanged) await setLocale(res.settings.defaultLocale)
     }
     if (subDirty.value) {
       const s = sub.value

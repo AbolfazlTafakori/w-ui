@@ -7,9 +7,11 @@ package web
 
 import (
 	"bytes"
+	"compress/gzip"
 	"embed"
 	"html"
 	"io/fs"
+	"mime"
 	"net/http"
 	"path"
 	"strings"
@@ -17,6 +19,93 @@ import (
 
 //go:embed all:dist
 var dist embed.FS
+
+// compressed is one asset precompressed once at startup: its content type and
+// its gzip-encoded bytes. The panel's script and style are tens to hundreds of
+// kilobytes of text, and on the throttled links the panel is often reached
+// over, sending them raw is the difference between the page coming up and the
+// page seeming not to. Compressed once here, not per request, so a busy panel
+// spends no CPU on it; the fonts and images are already compressed formats and
+// are left as they are.
+type compressed struct {
+	ctype string
+	gz    []byte
+}
+
+// gzipMinBytes is the size below which gzip's own framing costs more than it
+// saves, so a tiny file is served as it is.
+const gzipMinBytes = 512
+
+// compressible reports whether an asset is worth gzipping by its extension.
+// Only text does: JavaScript, CSS, the app shell, SVG, and the JSON/source-map
+// odds and ends. woff2, png and the like are already compressed.
+func compressible(name string) bool {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".js", ".mjs", ".css", ".html", ".svg", ".json", ".map", ".txt", ".webmanifest", ".xml":
+		return true
+	}
+	return false
+}
+
+// typeByName is the content type to send with a precompressed asset. We write
+// those bytes ourselves rather than through http.FileServer, so the type it
+// would have inferred from the extension has to be set by hand.
+func typeByName(name string) string {
+	if t := mime.TypeByExtension(path.Ext(name)); t != "" {
+		return t
+	}
+	switch strings.ToLower(path.Ext(name)) {
+	case ".js", ".mjs":
+		return "text/javascript; charset=utf-8"
+	case ".css":
+		return "text/css; charset=utf-8"
+	case ".svg":
+		return "image/svg+xml"
+	case ".map", ".json":
+		return "application/json"
+	case ".html":
+		return "text/html; charset=utf-8"
+	}
+	return "application/octet-stream"
+}
+
+// gzipBytes compresses b at the best ratio. Startup cost only.
+func gzipBytes(b []byte) []byte {
+	var buf bytes.Buffer
+	zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+	_, _ = zw.Write(b)
+	_ = zw.Close()
+	return buf.Bytes()
+}
+
+// acceptsGzip reports whether the caller said it takes gzip.
+func acceptsGzip(r *http.Request) bool {
+	return strings.Contains(r.Header.Get("Accept-Encoding"), "gzip")
+}
+
+// precompress gzips every compressible asset once, keyed by the same cleaned
+// path the request handler looks a file up by.
+func precompress(client fs.FS) map[string]*compressed {
+	out := map[string]*compressed{}
+	_ = fs.WalkDir(client, ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || name == "index.html" || !compressible(name) {
+			return nil
+		}
+		raw, err := fs.ReadFile(client, name)
+		if err != nil || len(raw) < gzipMinBytes {
+			return nil
+		}
+		gz := gzipBytes(raw)
+		// A file that does not actually shrink (already dense) is left to the
+		// plain file server rather than carrying a useless encoding.
+		if len(gz) >= len(raw) {
+			return nil
+		}
+		out[name] = &compressed{ctype: typeByName(name), gz: gz}
+		return nil
+	})
+	return out
+}
 
 // Handler serves the built frontend, falling back to index.html so that client
 // side routes survive a page reload.
@@ -36,6 +125,14 @@ func Handler(base string) (http.Handler, error) {
 	// Rewritten once at startup, not per request: it is the same bytes every
 	// time, and index.html is the one file served on nearly every navigation.
 	index, indexErr := readIndex(client, base)
+	// The shell too is served compressed to a caller that takes it; it is the
+	// first thing every visit downloads.
+	var indexGz []byte
+	if indexErr == nil && len(index) >= gzipMinBytes {
+		indexGz = gzipBytes(index)
+	}
+
+	assets := precompress(client)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
@@ -44,7 +141,7 @@ func Handler(base string) (http.Handler, error) {
 		}
 
 		if name == "index.html" {
-			serveIndex(w, index, indexErr)
+			serveIndex(w, r, index, indexGz, indexErr)
 			return
 		}
 
@@ -60,7 +157,7 @@ func Handler(base string) (http.Handler, error) {
 			}
 			// Not a real file: this is a client-side route, so hand back the
 			// app shell and let the router work out what to render.
-			serveIndex(w, index, indexErr)
+			serveIndex(w, r, index, indexGz, indexErr)
 			return
 		}
 		f.Close()
@@ -72,17 +169,37 @@ func Handler(base string) (http.Handler, error) {
 		} else {
 			w.Header().Set("Cache-Control", "no-cache")
 		}
+
+		// The precompressed copy, when there is one and the caller takes it.
+		// Everything else goes to the file server unchanged, so range
+		// requests and conditional gets keep working as before.
+		if a := assets[name]; a != nil && acceptsGzip(r) {
+			h := w.Header()
+			h.Set("Content-Type", a.ctype)
+			h.Set("Content-Encoding", "gzip")
+			h.Add("Vary", "Accept-Encoding")
+			w.Write(a.gz)
+			return
+		}
 		server.ServeHTTP(w, r)
 	}), nil
 }
 
-func serveIndex(w http.ResponseWriter, index []byte, err error) {
+func serveIndex(w http.ResponseWriter, r *http.Request, index, indexGz []byte, err error) {
 	if err != nil {
 		http.Error(w, "frontend not built: run npm run build in web/", http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
+	if indexGz != nil && acceptsGzip(r) {
+		h := w.Header()
+		h.Set("Content-Encoding", "gzip")
+		h.Add("Vary", "Accept-Encoding")
+		w.WriteHeader(http.StatusOK)
+		w.Write(indexGz)
+		return
+	}
 	w.WriteHeader(http.StatusOK)
 	w.Write(index)
 }

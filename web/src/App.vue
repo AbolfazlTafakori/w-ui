@@ -189,26 +189,52 @@ const visibleNav = computed(() => {
   return items.filter((item, i) => !item.divider || (i > 0 && !items[i - 1].divider && i < items.length - 1))
 })
 
-// Which collapsible groups are open. A group containing the current page opens
-// itself, so arriving by URL never leaves the menu pointing somewhere else.
+// Which collapsible groups are open. openGroups is the whole truth: what is in
+// it is drawn open, and nothing else forces a group open behind its back.
+//
+// A group containing the current page is added to it when the page is arrived
+// at (a deep link, a reload, a click elsewhere), so the menu never points
+// somewhere else. But the operator may fold it again by hand -- holding it open
+// was the bug, the dropdown stayed put after a pick. That fold is remembered in
+// `folded`, so the route watcher does not reopen what was just closed; the
+// memory is dropped once the page leaves the group, so coming back opens it.
 const openGroups = ref(new Set())
+const folded = new Set()
 
 function groupHasActive(item) {
   return !!item.children?.some((c) => route.path.startsWith(c.to))
 }
 function isGroupOpen(item) {
-  return openGroups.value.has(item.key) || groupHasActive(item)
+  return openGroups.value.has(item.key)
 }
 function toggleGroup(item) {
   const next = new Set(openGroups.value)
-  if (next.has(item.key)) next.delete(item.key)
-  else next.add(item.key)
-  // A group holding the current page cannot be closed by clicking it -- the
-  // page would stay open with its own entry hidden, which reads as the menu
-  // having lost track of where you are.
-  if (groupHasActive(item)) next.add(item.key)
+  if (next.has(item.key)) {
+    next.delete(item.key)
+    folded.add(item.key)
+  } else {
+    next.add(item.key)
+    folded.delete(item.key)
+  }
   openGroups.value = next
 }
+watch(
+  () => route.path,
+  () => {
+    let next = null
+    for (const item of nav) {
+      if (!item.children) continue
+      if (!groupHasActive(item)) {
+        folded.delete(item.key)
+      } else if (!folded.has(item.key) && !openGroups.value.has(item.key)) {
+        next = next || new Set(openGroups.value)
+        next.add(item.key)
+      }
+    }
+    if (next) openGroups.value = next
+  },
+  { immediate: true },
+)
 
 const REPO_URL = 'https://github.com/AbolfazlTafakori/w-ui'
 const PINNED_KEY = 'wui.sidebar.pinned'

@@ -84,8 +84,16 @@ export function tn(key, n) {
   return text.replace('{n}', Number(n || 0).toLocaleString(store.locale))
 }
 
+// Which loadMessages call is the latest. Two switches close together (a click on
+// the rail while sign-in is still fetching its own catalog) can answer in either
+// order, and the slower, older one used to land last and put the language back.
+let loadSeq = 0
+
 export async function loadMessages(locale) {
+  const seq = ++loadSeq
   const res = await api.messages(locale)
+  if (seq !== loadSeq) return
+  if (!res?.messages || typeof res.messages !== 'object') throw new Error(`no messages for ${locale}`)
   store.locale = locale
   store.messages = res.messages
 
@@ -137,19 +145,37 @@ export async function pickLoginLocale(locale) {
 
 export async function bootstrap() {
   store.meta = await api.meta()
-  await loadMessages(store.locale)
+  // The first catalog is the browser's remembered language. Failing to fetch it
+  // must not stop the account being read: the account's own language is applied
+  // below, and the panel is better in English than not started at all.
+  try {
+    await loadMessages(store.locale)
+  } catch {
+    /* settled below, once the account is known */
+  }
 
   if (getToken()) {
     try {
       store.admin = await api.me()
-      // The account's own language is authoritative once signed in, so a
-      // reload lands on the language the operator chose, on any browser.
-      if (store.admin?.locale && store.admin.locale !== store.locale) {
-        await loadMessages(store.admin.locale)
-      }
-      loadPanelSettings()
     } catch {
       store.admin = null
+    }
+    if (store.admin) {
+      loadPanelSettings()
+      // The account's own language is authoritative once signed in, so a
+      // reload lands on the language the operator chose, on any browser. It is
+      // applied apart from reading the account: a failed catalog fetch used to
+      // fall into the same catch as a failed sign-in check, which signed the
+      // operator out and left the panel on whichever language had loaded first.
+      // Also applied when nothing loaded at all, even if the tags agree.
+      const want = store.admin.locale
+      if (want && (want !== store.locale || !Object.keys(store.messages).length)) {
+        try {
+          await loadMessages(want)
+        } catch {
+          /* keep what is showing; the next switch or reload tries again */
+        }
+      }
     }
   }
   store.ready = true
@@ -179,7 +205,12 @@ export async function signIn(username, password, code) {
       /* the local choice stands even if the account write did not */
     }
   } else if (res.admin?.locale && res.admin.locale !== store.locale) {
-    await loadMessages(res.admin.locale)
+    // They are in already; a catalog that will not load is not a failed sign-in.
+    try {
+      await loadMessages(res.admin.locale)
+    } catch {
+      /* keep the language showing */
+    }
   }
   localePicked = false
   return res.admin
