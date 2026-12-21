@@ -89,6 +89,49 @@ func TestArchiveCarriesWhatCannotBeRegenerated(t *testing.T) {
 	}
 }
 
+// An OpenVPN interface's log grows for as long as the server runs, and it is
+// not data: a backup carries the interface's configuration and keys, never the
+// log, the status file or the scratch directory beside them.
+func TestAnArchiveLeavesOutOpenVPNRuntimeFiles(t *testing.T) {
+	s, data := newService(t, 0)
+	write := func(name, body string) {
+		path := filepath.Join(data, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("openvpn/tun0/openvpn.log", "the whole history of the server")
+	write("openvpn/tun0/status", "CLIENT_LIST\tnobody\t10.8.0.2")
+	write("openvpn/tun0/openvpn.pid", "1234")
+	write("openvpn/tun0/tmp/auth-user-pass", "user\nsecret")
+	write("openvpn/tun0/server.conf", "dev tun0")
+	write("openvpn/tun0/ccd/customer", "ifconfig-push 10.8.0.2 255.255.255.0")
+
+	a, err := s.Create(context.Background())
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	got := entries(t, filepath.Join(s.Dir(), a.Name))
+	for _, gone := range []string{
+		"openvpn/tun0/openvpn.log",
+		"openvpn/tun0/status",
+		"openvpn/tun0/openvpn.pid",
+		"openvpn/tun0/tmp/",
+	} {
+		if _, ok := got[gone]; ok {
+			t.Errorf("the archive carries %s; it holds %v", gone, keys(got))
+		}
+	}
+	for _, want := range []string{"openvpn/tun0/server.conf", "openvpn/tun0/ccd/customer"} {
+		if _, ok := got[want]; !ok {
+			t.Errorf("the archive is missing %s; it holds %v", want, keys(got))
+		}
+	}
+}
+
 // A backup carries nothing that opens the panel it was taken on: its keys
 // (keyfile) stay on the server.
 func TestABackupCarriesNoKeyOfThePanels(t *testing.T) {
