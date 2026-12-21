@@ -106,6 +106,7 @@ func TestAnArchiveLeavesOutOpenVPNRuntimeFiles(t *testing.T) {
 	write("openvpn/tun0/openvpn.log", "the whole history of the server")
 	write("openvpn/tun0/status", "CLIENT_LIST\tnobody\t10.8.0.2")
 	write("openvpn/tun0/openvpn.pid", "1234")
+	write("openvpn/tun0/management.sock", "")
 	write("openvpn/tun0/tmp/auth-user-pass", "user\nsecret")
 	write("openvpn/tun0/server.conf", "dev tun0")
 	write("openvpn/tun0/ccd/customer", "ifconfig-push 10.8.0.2 255.255.255.0")
@@ -119,6 +120,7 @@ func TestAnArchiveLeavesOutOpenVPNRuntimeFiles(t *testing.T) {
 		"openvpn/tun0/openvpn.log",
 		"openvpn/tun0/status",
 		"openvpn/tun0/openvpn.pid",
+		"openvpn/tun0/management.sock",
 		"openvpn/tun0/tmp/",
 	} {
 		if _, ok := got[gone]; ok {
