@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/abolfazl/w-ui/internal/backend"
+	"github.com/abolfazl/w-ui/internal/backend/agentkit"
 	"github.com/abolfazl/w-ui/internal/database/model"
 	"github.com/abolfazl/w-ui/internal/xrayconf"
 )
@@ -264,5 +265,49 @@ func TestCustomModeIgnoresGlobal(t *testing.T) {
 	p := readInboundParams(t, d)
 	if len(p.Routing.Rules) != 1 || p.Routing.Rules[0].Domain[0] != "mine.only" {
 		t.Fatalf("custom mode must use the inbound's own routing: %+v", p.Routing)
+	}
+}
+
+// An agent that never writes its report costs an operator's open the wait it
+// is given, and costs the reconciler's retry nothing -- the state is written
+// either way, since that is what starts the agent. Run with the real OpenWait:
+// the bug was ten seconds a tick.
+func TestOpenOnTheReconcilersRetryDoesNotWaitForAReport(t *testing.T) {
+	backend.DataDir = t.TempDir()
+	if agentkit.OpenWait < 5*time.Second {
+		t.Fatalf("OpenWait = %v; this test is about the real one", agentkit.OpenWait)
+	}
+
+	d := New()
+	d.SetLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	start := time.Now()
+	err := d.Open(backend.WithNoReportWait(context.Background()), inbound())
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("a no-wait Open took %v", took)
+	}
+	if !errors.Is(err, ErrNoAgent) {
+		t.Fatalf("Open = %v, want ErrNoAgent", err)
+	}
+	if !fileExists(d.paths.State()) {
+		t.Fatal("the state was not written, so the agent was never started")
+	}
+}
+
+// The first open of a new interface, with an operator waiting, still waits for
+// the agent -- up to what its context allows.
+func TestOpenWaitsForAReportWhenAnOperatorIsWaiting(t *testing.T) {
+	backend.DataDir = t.TempDir()
+	d := New()
+	d.SetLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	err := d.Open(ctx, inbound())
+	if took := time.Since(start); took < 500*time.Millisecond || took > 3*time.Second {
+		t.Fatalf("an operator's Open took %v, want about the 600ms its context allows", took)
+	}
+	if !errors.Is(err, ErrNoAgent) {
+		t.Fatalf("Open = %v, want ErrNoAgent", err)
 	}
 }

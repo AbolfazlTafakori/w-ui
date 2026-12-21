@@ -107,7 +107,9 @@ func (d *Driver) Open(ctx context.Context, iface *model.Interface) error {
 	if _, err := d.write(ctx, iface, kept); err != nil {
 		return err
 	}
-	if starts {
+	// Not on the reconciler's retry: nobody is watching, and an agent that never
+	// reports would cost the whole wait on every tick.
+	if starts && !backend.ReportWaitDisabled(ctx) {
 		awaitReport(ctx, paths.Report(), agentkit.OpenWait)
 	}
 	return d.agentError(true)

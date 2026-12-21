@@ -2,11 +2,14 @@ package singboxdriver
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/abolfazl/w-ui/internal/backend"
+	"github.com/abolfazl/w-ui/internal/backend/agentkit"
 	"github.com/abolfazl/w-ui/internal/database/model"
 	"github.com/abolfazl/w-ui/internal/sbconf"
 )
@@ -179,5 +182,42 @@ func TestRenderHysteria2Link(t *testing.T) {
 	}
 	if !strings.Contains(link, "insecure=1") || !strings.Contains(link, "sni=vpn.example") {
 		t.Errorf("link missing sni/insecure: %q", link)
+	}
+}
+
+// An agent that never writes its report costs an operator's open the wait it
+// is given and the reconciler's retry nothing; the state is written either way.
+// With the real OpenWait: the bug was ten seconds a tick.
+func TestOpenOnTheReconcilersRetryDoesNotWaitForAReport(t *testing.T) {
+	paths := reset(t)
+	if agentkit.OpenWait < 5*time.Second {
+		t.Fatalf("OpenWait = %v; this test is about the real one", agentkit.OpenWait)
+	}
+	d := New(model.ProtocolHysteria2)
+	start := time.Now()
+	err := d.Open(backend.WithNoReportWait(context.Background()), hy2Iface())
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("a no-wait Open took %v", took)
+	}
+	if err == nil {
+		t.Fatal("Open succeeded with no agent")
+	}
+	if _, serr := os.Stat(paths.State()); serr != nil {
+		t.Fatalf("the state was not written, so the agent was never started: %v", serr)
+	}
+}
+
+func TestOpenWaitsForAReportWhenAnOperatorIsWaiting(t *testing.T) {
+	reset(t)
+	d := New(model.ProtocolHysteria2)
+	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	err := d.Open(ctx, hy2Iface())
+	if took := time.Since(start); took < 500*time.Millisecond || took > 3*time.Second {
+		t.Fatalf("an operator's Open took %v, want about the 600ms its context allows", took)
+	}
+	if err == nil || errors.Is(err, context.Canceled) {
+		t.Fatalf("Open = %v, want the agent error", err)
 	}
 }

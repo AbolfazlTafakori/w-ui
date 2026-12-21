@@ -313,6 +313,16 @@ func (s *Server) handleDeleteInterface(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// openWaitInRequest bounds how long a request that opens a tunnel waits for it.
+//
+// A driver that hands the tunnel to an agent waits for the agent's first report
+// (agentkit.OpenWait, ten seconds), which is the right patience for a service
+// starting but far too long to hold an operator's request -- and, when the
+// engine never answers, it held it for the whole ten. Past this the tunnel is
+// left starting: the reconciler carries on from there and the panel shows it
+// as it stands.
+const openWaitInRequest = 4 * time.Second
+
 func (s *Server) handleCreateInterface(w http.ResponseWriter, r *http.Request) {
 	var in service.CreateInterfaceInput
 	if !decode(w, r, &in) {
@@ -334,7 +344,9 @@ func (s *Server) handleCreateInterface(w http.ResponseWriter, r *http.Request) {
 	// and its failure to open would be reported as a fault on a server that is
 	// working. The sync loop carries it to the node that owns it instead.
 	if s.pool != nil && iface.NodeID == s.localNodeID {
-		if err := s.pool.Open(r.Context(), iface); err != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), openWaitInRequest)
+		defer cancel()
+		if err := s.pool.Open(ctx, iface); err != nil {
 			s.log.Warn("a new interface would not come up",
 				"interface", iface.Name, "error", err)
 			out["warning"] = humanMessage(err)
@@ -1271,7 +1283,9 @@ func (s *Server) handleRestartInterface(w http.ResponseWriter, r *http.Request) 
 	// use. Building a driver here and keeping it to ourselves is what the old
 	// version did, and it left the interface looking restarted while nothing
 	// was actually pushing peers to it.
-	if err := s.pool.Open(r.Context(), iface); err != nil {
+	ctx, cancel := context.WithTimeout(r.Context(), openWaitInRequest)
+	defer cancel()
+	if err := s.pool.Open(ctx, iface); err != nil {
 		// Reported rather than hidden: the reason a tunnel will not come up is
 		// the whole content of this request.
 		s.log.Warn("interface restart failed", "interface", iface.Name, "error", err)
@@ -1308,7 +1322,9 @@ func (s *Server) handleCloneInterface(w http.ResponseWriter, r *http.Request) {
 	// Opened straight away, so an operator does not have to wait a tick to find
 	// out whether the port they chose was free.
 	if s.pool != nil && iface.NodeID == s.localNodeID {
-		if err := s.pool.Open(r.Context(), iface); err != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), openWaitInRequest)
+		defer cancel()
+		if err := s.pool.Open(ctx, iface); err != nil {
 			s.log.Warn("the copy was created but would not start",
 				"interface", iface.Name, "error", err)
 		}

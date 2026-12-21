@@ -23,6 +23,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gorm.io/gorm"
@@ -179,6 +180,8 @@ type Reconciler struct {
 	gws gateways
 	// certWake has the certificate worker look at once (wakeCertificates).
 	certWake chan struct{}
+	// ticking is set while a pass runs, so a second cannot start beside it.
+	ticking atomic.Bool
 
 	// near is the customers close to their allowance as of the last pass:
 	// their usage is written every tick (writeNearLimit).
@@ -395,6 +398,16 @@ func (r *Reconciler) Health() Health {
 // Tick runs one full reconciliation. Exported so tests can drive it directly
 // rather than waiting on wall-clock time.
 func (r *Reconciler) Tick(ctx context.Context) {
+	// One pass at a time. The loop's own timer and a pass an operator's button
+	// asks for (tickNow) both land here; two at once would race over the same
+	// kernel, pool and counters, and a pass that is already running is about
+	// to do exactly what the second one would. Skipped rather than queued: the
+	// next tick reads the database afresh anyway.
+	if !r.ticking.CompareAndSwap(false, true) {
+		return
+	}
+	defer r.ticking.Store(false)
+
 	started := time.Now()
 	err := r.reconcile(ctx)
 

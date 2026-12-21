@@ -107,7 +107,9 @@ func (d *Driver) Open(ctx context.Context, iface *model.Interface) error {
 		d.written = time.Now()
 	}
 	d.mu.Unlock()
-	if starts || started {
+	// Not on the reconciler's retry: nobody is watching, and an agent that never
+	// reports would cost the whole wait on every tick.
+	if (starts || started) && !backend.ReportWaitDisabled(ctx) {
 		awaitReport(ctx, paths.Report(), agentkit.OpenWait)
 	}
 	return d.agentError(true)

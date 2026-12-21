@@ -281,6 +281,11 @@ func (p *Pool) openLocked(ctx context.Context, iface *model.Interface, loud bool
 		withLogger.SetLogger(p.log)
 	}
 
+	if !loud {
+		// No operator is waiting on the reconciler's retry: a driver must not
+		// spend its report wait on every broken interface every tick.
+		ctx = WithNoReportWait(ctx)
+	}
 	if err := drv.Open(ctx, iface); err != nil {
 		p.record(iface.ID, nil, "", err)
 		if !loud {

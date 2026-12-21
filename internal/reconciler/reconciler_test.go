@@ -707,3 +707,29 @@ func TestAnInterfaceOverItsAllowanceOrExpiredIsTakenDown(t *testing.T) {
 		})
 	}
 }
+
+// A pass that is already running is not joined by another: the loop's timer
+// and an operator's button (tickNow) both call Tick, and two at once would
+// race over the same kernel and counters. The second returns without running
+// the body -- which, on a reconciler with nothing behind it, would panic.
+func TestTickSkipsWhileAnotherIsRunning(t *testing.T) {
+	r := &Reconciler{}
+	r.ticking.Store(true)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.Tick(context.Background())
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("an overlapping Tick did not return")
+	}
+	if r.stats.Ticks != 0 {
+		t.Fatalf("the overlapping Tick ran its body (%d ticks)", r.stats.Ticks)
+	}
+	if !r.ticking.Load() {
+		t.Fatal("the skipped Tick cleared the running pass's flag")
+	}
+}
