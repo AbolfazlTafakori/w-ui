@@ -33,27 +33,52 @@ func inbound() *model.Interface {
 	}
 }
 
+// reset points the coordinator and the data directory at a fresh temp dir, so
+// tests do not share the package's one state file. The coordinator writes to
+// backend.DataDir, so the driver's paths are taken from there too.
+func reset(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	backend.DataDir = dir
+	coord = &coordinator{ifaces: map[uint]xrayconf.Iface{}}
+}
+
 // opened is a driver as Open leaves it, its files in a directory of the test's
 // own, with no agent behind it.
 func opened(t *testing.T) *Driver {
 	t.Helper()
+	reset(t)
 	d := New()
 	d.SetLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	d.iface = inbound()
-	d.paths = xrayconf.NewPaths(t.TempDir())
+	d.paths = xrayconf.NewPaths(backend.DataDir)
 	if err := os.MkdirAll(d.paths.Dir, 0o750); err != nil {
 		t.Fatal(err)
 	}
 	return d
 }
 
-func writtenAccounts(t *testing.T, d *Driver) []xrayconf.Account {
+// stateOf reads the shared state the coordinator wrote.
+func stateOf(t *testing.T, d *Driver) *xrayconf.State {
 	t.Helper()
-	st, err := readState(d.paths)
+	raw, err := os.ReadFile(d.paths.State())
 	if err != nil {
 		t.Fatal(err)
 	}
-	return st.Interface.Accounts
+	st, err := xrayconf.DecodeState(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+func writtenAccounts(t *testing.T, d *Driver) []xrayconf.Account {
+	t.Helper()
+	st := stateOf(t, d)
+	if len(st.Interfaces) == 0 {
+		t.Fatal("no inbound in the shared state")
+	}
+	return st.Interfaces[0].Accounts
 }
 
 // writeReport puts what the agent says on disk, as it says it.
@@ -65,6 +90,44 @@ func writeReport(t *testing.T, d *Driver, r xrayconf.Report) {
 	}
 	if err := os.WriteFile(d.paths.Report(), body, 0o640); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Two native inbounds share one state file: the coordinator merges them, so a
+// second inbound never wipes the first -- the clobbering that left a server's
+// other xray inbounds with no users, rejecting every client.
+func TestTwoInboundsShareTheStateWithoutClobbering(t *testing.T) {
+	reset(t)
+	openSync := func(id uint, port int, secret string, acctID uint) *Driver {
+		iface := inbound()
+		iface.ID = id
+		iface.ListenPort = port
+		d := New()
+		d.SetLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
+		d.iface = iface
+		d.paths = xrayconf.NewPaths(backend.DataDir)
+		_ = d.Open(backend.WithNoReportWait(context.Background()), iface) // no agent behind it
+		if _, err := d.Sync(context.Background(), []backend.DesiredAccount{{ID: acctID, Secret: secret}}); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	d1 := openSync(7, 443, "uuid-7", 1)
+	openSync(9, 8443, "uuid-9", 2)
+
+	st := stateOf(t, d1)
+	if len(st.Interfaces) != 2 {
+		t.Fatalf("both inbounds should be in the shared state, got %d", len(st.Interfaces))
+	}
+	byID := map[uint]xrayconf.Iface{}
+	for _, i := range st.Interfaces {
+		byID[i.ID] = i
+	}
+	if byID[7].Port != 443 || len(byID[7].Accounts) != 1 || byID[7].Accounts[0].ID != 1 {
+		t.Fatalf("first inbound lost its account: %+v", byID[7])
+	}
+	if byID[9].Port != 8443 || len(byID[9].Accounts) != 1 || byID[9].Accounts[0].ID != 2 {
+		t.Fatalf("second inbound wrong: %+v", byID[9])
 	}
 }
 
@@ -124,6 +187,8 @@ func TestSyncLeavesOutEmptyAndDuplicateIdentities(t *testing.T) {
 // the self-metered bytes, with the idle ones left out.
 func TestUsageReadsTheReport(t *testing.T) {
 	d := opened(t)
+	// The report covers every native inbound; this driver bills only its own.
+	d.accountIDs = map[uint]bool{1: true, 2: true}
 	writeReport(t, d, xrayconf.Report{
 		At: time.Now().Unix(), State: xrayconf.StateRunning,
 		Accounts: []xrayconf.ReportAccount{
@@ -144,6 +209,8 @@ func TestUsageReadsTheReport(t *testing.T) {
 // detector; an offline device is not reported as connected.
 func TestStatsReadsWhoIsOnline(t *testing.T) {
 	d := opened(t)
+	// The report covers every native inbound; this driver reports only its own.
+	d.accountIDs = map[uint]bool{1: true, 2: true}
 	writeReport(t, d, xrayconf.Report{
 		At: time.Now().Unix(), State: xrayconf.StateRunning,
 		Accounts: []xrayconf.ReportAccount{
@@ -193,12 +260,12 @@ func TestAnUnopenedDriverIsNotHealthy(t *testing.T) {
 // readInboundParams decodes the XrayParams the driver wrote into the state.
 func readInboundParams(t *testing.T, d *Driver) model.XrayParams {
 	t.Helper()
-	st, err := readState(d.paths)
-	if err != nil {
-		t.Fatal(err)
+	st := stateOf(t, d)
+	if len(st.Interfaces) == 0 {
+		t.Fatal("no inbound in the shared state")
 	}
 	var p model.XrayParams
-	if err := json.Unmarshal(st.Interface.Inbound, &p); err != nil {
+	if err := json.Unmarshal(st.Interfaces[0].Inbound, &p); err != nil {
 		t.Fatalf("inbound not readable: %v", err)
 	}
 	return p
@@ -273,7 +340,7 @@ func TestCustomModeIgnoresGlobal(t *testing.T) {
 // either way, since that is what starts the agent. Run with the real OpenWait:
 // the bug was ten seconds a tick.
 func TestOpenOnTheReconcilersRetryDoesNotWaitForAReport(t *testing.T) {
-	backend.DataDir = t.TempDir()
+	reset(t)
 	if agentkit.OpenWait < 5*time.Second {
 		t.Fatalf("OpenWait = %v; this test is about the real one", agentkit.OpenWait)
 	}
@@ -296,7 +363,7 @@ func TestOpenOnTheReconcilersRetryDoesNotWaitForAReport(t *testing.T) {
 // The first open of a new interface, with an operator waiting, still waits for
 // the agent -- up to what its context allows.
 func TestOpenWaitsForAReportWhenAnOperatorIsWaiting(t *testing.T) {
-	backend.DataDir = t.TempDir()
+	reset(t)
 	d := New()
 	d.SetLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
 

@@ -90,15 +90,15 @@ type Agent struct {
 	now   func() time.Time
 
 	installed bool
-	// appliedInbound is the fingerprint of the inbound's own settings
-	// (everything but the devices): a change there rewrites the config and
-	// restarts xray, a change in the devices alone does not.
-	appliedInbound string
-	// applied is the device set xray is carrying, by account id, so a pass can
-	// tell what to add and what to remove.
-	applied map[uint]xrayconf.Account
-	// tag is the served inbound's tag, which `xray api` addresses.
-	tag string
+	// appliedInbound is, per inbound id, the fingerprint of that inbound's own
+	// settings (everything but the devices): a change there, or an inbound
+	// appearing or going, rewrites the config and restarts xray; a change in the
+	// devices alone does not. An id missing here is one xray is not known to
+	// carry, which also forces the restart.
+	appliedInbound map[uint]string
+	// applied is, per inbound id, the device set xray is carrying by account id,
+	// so a pass can tell what to add to and remove from which inbound.
+	applied map[uint]map[uint]xrayconf.Account
 	// notice is something the operator should see about an inbound that is
 	// otherwise running -- geo files set to manual but missing, say -- carried
 	// into the report. Set when the inbound is (re)started.
@@ -124,13 +124,8 @@ func (a *Agent) Step(ctx context.Context) error {
 		return a.fail(fmt.Errorf("reading the panel's state: %w", err))
 	}
 	if !ok {
-		if !a.idle {
-			a.teardown(ctx)
-		}
-		a.idle = true
-		return ErrNoInbound
+		return a.goIdle(ctx)
 	}
-	a.idle = false
 
 	want, err := xrayconf.DecodeState(raw)
 	if err != nil {
@@ -138,6 +133,11 @@ func (a *Agent) Step(ctx context.Context) error {
 		// take down one that works.
 		return a.fail(fmt.Errorf("the panel's state was refused: %w", err))
 	}
+	if len(want.Interfaces) == 0 {
+		// A state with no inbound left is the same as none: nothing to serve.
+		return a.goIdle(ctx)
+	}
+	a.idle = false
 
 	if !a.installed {
 		a.report(xrayconf.StateInstalling, "", nil)
@@ -159,19 +159,27 @@ func (a *Agent) Step(ctx context.Context) error {
 	return nil
 }
 
-// apply brings xray to want: the inbound restarted when its own settings
-// change, the devices added and removed in place when only they do.
-func (a *Agent) apply(ctx context.Context, want *xrayconf.State) error {
-	a.tag = fmt.Sprintf("inbound-%d", want.Interface.ID)
-	fp := inboundFingerprint(want)
+// goIdle takes xray down once when no native inbound is left, and marks the
+// agent idle so a repeat pass does not stop it again.
+func (a *Agent) goIdle(ctx context.Context) error {
+	if !a.idle {
+		a.teardown(ctx)
+	}
+	a.idle = true
+	return ErrNoInbound
+}
 
-	if fp != a.appliedInbound {
+// apply brings xray to want: xray restarted when an inbound's own settings
+// change or an inbound is added or removed, the devices added and removed in
+// place when only they do.
+func (a *Agent) apply(ctx context.Context, want *xrayconf.State) error {
+	if a.needsRestart(want) {
 		cfg, err := xraygen.Config(want, APIPort)
 		if err != nil {
 			return err
 		}
 		// The geo files must be in place before xray loads a config that names
-		// them, or it refuses the config and the inbound (and everyone on it)
+		// them, or it refuses the config and every inbound (and everyone on them)
 		// drops. EnsureGeo fetches or checks them first; its error here means the
 		// running config is left as it was rather than restarted into a broken
 		// one.
@@ -184,77 +192,107 @@ func (a *Agent) apply(ctx context.Context, want *xrayconf.State) error {
 		if err := a.sys.Restart(ctx, cfg); err != nil {
 			return fmt.Errorf("starting xray: %w", err)
 		}
-		// The config seeded every current device, so the applied set is the
-		// desired one; no api calls this pass.
-		a.appliedInbound = fp
-		a.applied = byID(want.Interface.Accounts)
+		// The config seeded every current device on every inbound, so the applied
+		// sets are the desired ones; no api calls this pass. Rebuilt from scratch,
+		// so an inbound that went away is forgotten.
+		a.appliedInbound = make(map[uint]string, len(want.Interfaces))
+		a.applied = make(map[uint]map[uint]xrayconf.Account, len(want.Interfaces))
+		for _, iface := range want.Interfaces {
+			a.appliedInbound[iface.ID] = ifaceFingerprint(iface)
+			a.applied[iface.ID] = byID(iface.Accounts)
+		}
 		return nil
 	}
 
-	// The inbound is unchanged: bring only the device set in line, through the
-	// api, with no restart.
-	if err := a.diffUsers(ctx, want); err != nil {
-		// A live add or remove that xray refused -- a version that will not, a
-		// duplicate it rejects -- is recovered by forgetting the applied
-		// inbound, so the next pass rewrites the config and restarts, which
-		// seeds every device correctly. The api is the fast path, the restart
-		// the fallback, as the community tooling does it.
-		a.appliedInbound = ""
-		return err
+	// Every inbound is present and unchanged: bring only each one's device set in
+	// line, through the api, with no restart.
+	for _, iface := range want.Interfaces {
+		if err := a.diffUsers(ctx, iface); err != nil {
+			// A live add or remove that xray refused -- a version that will not, a
+			// duplicate it rejects -- is recovered by forgetting that applied
+			// inbound, so the next pass rewrites the config and restarts, which
+			// seeds every device correctly. The api is the fast path, the restart
+			// the fallback, as the community tooling does it.
+			delete(a.appliedInbound, iface.ID)
+			return err
+		}
 	}
 	return nil
 }
 
-// diffUsers adds the devices xray does not have and removes the ones it should
-// not, and changes one whose identity or flow moved by removing and re-adding.
-// Each add is sent as the served inbound carrying that one device, which is
-// what `xray api adu` reads a user out of.
-func (a *Agent) diffUsers(ctx context.Context, want *xrayconf.State) error {
-	desired := byID(want.Interface.Accounts)
+// needsRestart reports whether want differs from what xray carries in a way the
+// api cannot express: an inbound added or removed, or one whose own settings
+// changed. A device change alone is not one.
+func (a *Agent) needsRestart(want *xrayconf.State) bool {
+	if len(a.appliedInbound) != len(want.Interfaces) {
+		return true
+	}
+	for _, iface := range want.Interfaces {
+		fp, ok := a.appliedInbound[iface.ID]
+		if !ok || fp != ifaceFingerprint(iface) {
+			return true
+		}
+	}
+	return false
+}
+
+// diffUsers adds the devices xray does not have on one inbound and removes the
+// ones it should not, and changes one whose identity or flow moved by removing
+// and re-adding. Each add is sent as the served inbound carrying that one
+// device, which is what `xray api adu` reads a user out of.
+func (a *Agent) diffUsers(ctx context.Context, iface xrayconf.Iface) error {
+	tag := fmt.Sprintf("inbound-%d", iface.ID)
+	desired := byID(iface.Accounts)
+	applied := a.applied[iface.ID]
+	if applied == nil {
+		applied = map[uint]xrayconf.Account{}
+		a.applied[iface.ID] = applied
+	}
 	for id, acc := range desired {
-		prev, had := a.applied[id]
+		prev, had := applied[id]
 		if had && prev == acc {
 			continue
 		}
 		if had {
 			// A changed device: drop the old identity before the new one.
-			_ = a.sys.RemoveUser(ctx, a.tag, prev.Email)
+			_ = a.sys.RemoveUser(ctx, tag, prev.Email)
 		}
-		doc, err := xraygen.AddUserDoc(oneAccount(want, acc))
+		doc, err := xraygen.AddUserDoc(oneAccount(iface, acc))
 		if err != nil {
 			return fmt.Errorf("building the device to add: %w", err)
 		}
 		if err := a.sys.AddUser(ctx, doc); err != nil {
 			return fmt.Errorf("adding a device: %w", err)
 		}
-		a.applied[id] = acc
+		applied[id] = acc
 	}
-	for id, acc := range a.applied {
+	for id, acc := range applied {
 		if _, keep := desired[id]; keep {
 			continue
 		}
-		if err := a.sys.RemoveUser(ctx, a.tag, acc.Email); err != nil {
+		if err := a.sys.RemoveUser(ctx, tag, acc.Email); err != nil {
 			return fmt.Errorf("removing a device: %w", err)
 		}
-		delete(a.applied, id)
+		delete(applied, id)
 	}
 	return nil
 }
 
-// oneAccount is want with a single device on it, for the adu document that adds
-// that device.
-func oneAccount(want *xrayconf.State, acc xrayconf.Account) *xrayconf.State {
-	s := *want
-	s.Interface.Accounts = []xrayconf.Account{acc}
-	return &s
+// oneAccount is iface with a single device on it, for the adu document that adds
+// that device to this inbound.
+func oneAccount(iface xrayconf.Iface, acc xrayconf.Account) xrayconf.Iface {
+	iface.Accounts = []xrayconf.Account{acc}
+	return iface
 }
 
 // collect reads what each device carried since the last pass and who is
 // online, mapped from xray's email key back to the account.
 func (a *Agent) collect(ctx context.Context, want *xrayconf.State) ([]xrayconf.ReportAccount, error) {
 	accountOf := map[string]uint{}
-	for _, acc := range want.Interface.Accounts {
-		accountOf[acc.Email] = acc.ID
+	for _, iface := range want.Interfaces {
+		for _, acc := range iface.Accounts {
+			accountOf[acc.Email] = acc.ID
+		}
 	}
 
 	raw, err := a.sys.StatsQuery(ctx)
@@ -374,13 +412,13 @@ func parseOnlineIPs(raw []byte) []string {
 	return out
 }
 
-// teardown stops xray when the inbound is gone, and clears what was applied so
+// teardown stops xray when the last inbound is gone, and clears what was applied so
 // a new inbound starts clean.
 func (a *Agent) teardown(ctx context.Context) {
 	if err := a.sys.Stop(ctx); err != nil {
 		a.log.Warn("could not stop xray", "error", err)
 	}
-	a.appliedInbound = ""
+	a.appliedInbound = nil
 	a.applied = nil
 	a.notice = ""
 	_ = a.files.RemoveReport()
@@ -400,7 +438,7 @@ func (a *Agent) report(stateName, errMsg string, accounts []xrayconf.ReportAccou
 		State:    stateName,
 		Error:    errMsg,
 		Notice:   a.notice,
-		Applied:  a.appliedInbound,
+		Applied:  a.appliedSummary(),
 		Accounts: accounts,
 	}
 	if err := a.files.WriteReport(r); err != nil {
@@ -408,12 +446,31 @@ func (a *Agent) report(stateName, errMsg string, accounts []xrayconf.ReportAccou
 	}
 }
 
-// inboundFingerprint is the inbound's own settings, without the devices: a
-// change here restarts xray, a device change alone does not.
-func inboundFingerprint(s *xrayconf.State) string {
+// ifaceFingerprint is one inbound's own settings, without the devices: a change
+// here restarts xray, a device change alone does not.
+func ifaceFingerprint(iface xrayconf.Iface) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "%d\x00%d\x00", s.Interface.ID, s.Interface.Port)
-	h.Write(s.Interface.Inbound)
+	fmt.Fprintf(h, "%d\x00%d\x00", iface.ID, iface.Port)
+	h.Write(iface.Inbound)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// appliedSummary folds every applied inbound's fingerprint into the one string
+// the report carries, in id order so it is stable. Empty when xray is known to
+// carry nothing, as after an inbound's live update failed and was forgotten.
+func (a *Agent) appliedSummary() string {
+	if len(a.appliedInbound) == 0 {
+		return ""
+	}
+	ids := make([]uint, 0, len(a.appliedInbound))
+	for id := range a.appliedInbound {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	h := sha256.New()
+	for _, id := range ids {
+		fmt.Fprintf(h, "%d\x00%s\x00", id, a.appliedInbound[id])
+	}
 	return hex.EncodeToString(h.Sum(nil))
 }
 

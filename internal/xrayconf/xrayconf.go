@@ -20,7 +20,13 @@ import (
 
 // SchemaVersion is the shape of State and Report. The agent refuses a state of
 // another version rather than guessing, and the panel the same for a report.
-const SchemaVersion = 1
+//
+// Version 2 made State carry several inbounds (Interfaces) rather than one, so
+// one xray serves every native inbound on the server, the way one sing-box
+// serves every sing-box inbound. A panel and an agent of different versions
+// refuse each other rather than one of them reading a single-inbound state as a
+// list, or the reverse.
+const SchemaVersion = 2
 
 // MaxAccounts bounds a single inbound's device set, so a corrupt state cannot
 // ask the agent for an unbounded one.
@@ -37,11 +43,13 @@ func NewPaths(dataDir string) Paths { return Paths{Dir: filepath.Join(dataDir, "
 func (p Paths) State() string  { return filepath.Join(p.Dir, "state.json") }
 func (p Paths) Report() string { return filepath.Join(p.Dir, "report.json") }
 
-// State is the whole of what the panel asks the agent for. An absent state
-// file means no native xray inbound on this server.
+// State is the whole of what the panel asks the agent for: every native xray
+// inbound on this server, each with its own devices. An absent state file, or
+// one with no interfaces, means no native xray inbound here and the agent takes
+// xray down.
 type State struct {
-	Version   int   `json:"version"`
-	Interface Iface `json:"interface"`
+	Version    int     `json:"version"`
+	Interfaces []Iface `json:"interfaces"`
 }
 
 // Iface is one native xray inbound.
@@ -138,8 +146,10 @@ func DecodeState(raw []byte) (*State, error) {
 	if s.Version != SchemaVersion {
 		return nil, fmt.Errorf("%w: state version %d, this build reads %d", ErrInvalid, s.Version, SchemaVersion)
 	}
-	if len(s.Interface.Accounts) > MaxAccounts {
-		return nil, fmt.Errorf("%w: %d accounts, more than %d", ErrInvalid, len(s.Interface.Accounts), MaxAccounts)
+	for _, iface := range s.Interfaces {
+		if len(iface.Accounts) > MaxAccounts {
+			return nil, fmt.Errorf("%w: inbound %d has %d accounts, more than %d", ErrInvalid, iface.ID, len(iface.Accounts), MaxAccounts)
+		}
 	}
 	return &s, nil
 }

@@ -30,13 +30,13 @@ func TestRealXrayUserLifecycle(t *testing.T) {
 	}
 
 	apiPort, listenPort := freePort(t), freePort(t)
-	state := &xrayconf.State{Interface: xrayconf.Iface{
+	state := &xrayconf.State{Interfaces: []xrayconf.Iface{{
 		ID: 7, Name: "xr0", Port: listenPort,
 		// security "none" keeps the test free of key generation; the user
 		// lifecycle it proves is the same for reality.
 		Inbound:  json.RawMessage(`{"variant":"vless","transport":"tcp","security":"none"}`),
 		Accounts: []xrayconf.Account{{ID: 1, Secret: "11111111-1111-1111-1111-111111111111", Email: "acct-1@wui"}},
-	}}
+	}}}
 	cfg, err := xraygen.Config(state, apiPort)
 	if err != nil {
 		t.Fatalf("generating the config: %v", err)
@@ -77,10 +77,10 @@ func TestRealXrayUserLifecycle(t *testing.T) {
 	tag := "inbound-7"
 	// Add a second user live, through the very document the agent builds -- the
 	// served inbound carrying the one device -- written to a file, as adu reads.
-	addState := &xrayconf.State{Interface: xrayconf.Iface{
-		ID: 7, Name: "xr0", Port: listenPort, Inbound: state.Interface.Inbound,
+	addState := xrayconf.Iface{
+		ID: 7, Name: "xr0", Port: listenPort, Inbound: state.Interfaces[0].Inbound,
 		Accounts: []xrayconf.Account{{ID: 2, Secret: "22222222-2222-2222-2222-222222222222", Email: "acct-2@wui"}},
-	}}
+	}
 	doc, err := xraygen.AddUserDoc(addState)
 	if err != nil {
 		t.Fatal(err)

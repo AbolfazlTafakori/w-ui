@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/abolfazl/w-ui/internal/xrayconf"
@@ -17,6 +18,7 @@ type fakeEngine struct {
 	lastConfig []byte
 	added      [][]byte // each an adu document
 	removed    []string
+	removedTag []string // the tag of each removal, parallel to removed
 	stopped    int
 	stats      []byte
 	online     map[string][]string
@@ -72,8 +74,9 @@ func (e *fakeEngine) AddUser(_ context.Context, doc []byte) error {
 	e.added = append(e.added, doc)
 	return nil
 }
-func (e *fakeEngine) RemoveUser(_ context.Context, _, email string) error {
+func (e *fakeEngine) RemoveUser(_ context.Context, tag, email string) error {
 	e.removed = append(e.removed, email)
+	e.removedTag = append(e.removedTag, tag)
 	return nil
 }
 func (e *fakeEngine) StatsQuery(context.Context) ([]byte, error) {
@@ -109,11 +112,11 @@ func (f *fakeFiles) set(t *testing.T, s *xrayconf.State) {
 }
 
 func stateOf(accounts ...xrayconf.Account) *xrayconf.State {
-	return &xrayconf.State{Interface: xrayconf.Iface{
+	return &xrayconf.State{Interfaces: []xrayconf.Iface{{
 		ID: 7, Name: "xr0", Port: 443,
 		Inbound:  json.RawMessage(`{"variant":"vless","transport":"tcp","security":"reality","reality":{"dest":"d:443","serverNames":["d"],"privateKey":"priv"}}`),
 		Accounts: accounts,
-	}}
+	}}}
 }
 
 func acct(id uint, secret string) xrayconf.Account {
@@ -232,7 +235,7 @@ func TestInboundChangeRestarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	changed := stateOf(acct(1, "uuid-1"))
-	changed.Interface.Port = 8443 // a different listener
+	changed.Interfaces[0].Port = 8443 // a different listener
 	f.set(t, changed)
 	if err := a.Step(context.Background()); err != nil {
 		t.Fatal(err)
@@ -316,14 +319,14 @@ func TestParseOnlineUsersAndIPs(t *testing.T) {
 func TestVariantReachesTheEngine(t *testing.T) {
 	a, e, f := newAgent()
 	vmess := stateOf(acct(1, "uuid-1"))
-	vmess.Interface.Inbound = json.RawMessage(`{"variant":"vmess","transport":"tcp","security":"tls"}`)
+	vmess.Interfaces[0].Inbound = json.RawMessage(`{"variant":"vmess","transport":"tcp","security":"tls"}`)
 	f.set(t, vmess)
 	if err := a.Step(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	// Add a device so the api is used, carrying the variant.
 	vmess2 := stateOf(acct(1, "uuid-1"), acct(2, "uuid-2"))
-	vmess2.Interface.Inbound = vmess.Interface.Inbound
+	vmess2.Interfaces[0].Inbound = vmess.Interfaces[0].Inbound
 	f.set(t, vmess2)
 	if err := a.Step(context.Background()); err != nil {
 		t.Fatal(err)
@@ -351,11 +354,11 @@ func TestNoStateStopsXray(t *testing.T) {
 
 // geoState is a state whose inbound JSON a geo test sets in full.
 func geoState(inbound string, accounts ...xrayconf.Account) *xrayconf.State {
-	return &xrayconf.State{Interface: xrayconf.Iface{
+	return &xrayconf.State{Interfaces: []xrayconf.Iface{{
 		ID: 7, Name: "xr0", Port: 443,
 		Inbound:  json.RawMessage(inbound),
 		Accounts: accounts,
-	}}
+	}}}
 }
 
 // The geo files are ensured before the (re)start, the engine is told the rule
@@ -392,5 +395,150 @@ func TestGeoErrorPreventsRestart(t *testing.T) {
 	}
 	if f.report == nil || f.report.State != xrayconf.StateFailed {
 		t.Errorf("report should be failed, got %+v", f.report)
+	}
+}
+
+// vlessIface and vmessIface are two native inbounds for the multi-inbound tests.
+func vlessIface(accounts ...xrayconf.Account) xrayconf.Iface {
+	return stateOf(accounts...).Interfaces[0]
+}
+
+func vmessIface(accounts ...xrayconf.Account) xrayconf.Iface {
+	return xrayconf.Iface{
+		ID: 8, Name: "xr1", Port: 8443,
+		Inbound:  json.RawMessage(`{"variant":"vmess","transport":"tcp","security":"tls"}`),
+		Accounts: accounts,
+	}
+}
+
+func stateOfIfaces(ifaces ...xrayconf.Iface) *xrayconf.State {
+	return &xrayconf.State{Interfaces: ifaces}
+}
+
+// addedTag is the inbound tag the nth adu document was built for.
+func (e *fakeEngine) addedTag(n int) string {
+	var doc struct {
+		Inbounds []struct {
+			Tag string `json:"tag"`
+		} `json:"inbounds"`
+	}
+	_ = json.Unmarshal(e.added[n], &doc)
+	return doc.Inbounds[0].Tag
+}
+
+func step(t *testing.T, a *Agent, f *fakeFiles, s *xrayconf.State) {
+	t.Helper()
+	f.set(t, s)
+	if err := a.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A second inbound appearing is one restart of the single xray, not a per-user
+// api path: the new config carries both inbounds and all their devices.
+func TestAddingAnInterfaceRestartsOnce(t *testing.T) {
+	a, e, f := newAgent()
+	step(t, a, f, stateOfIfaces(vlessIface(acct(1, "uuid-1"))))
+	step(t, a, f, stateOfIfaces(vlessIface(acct(1, "uuid-1")), vmessIface(acct(2, "uuid-2"))))
+	if e.restarts != 2 {
+		t.Fatalf("restarts = %d, want the first start plus one for the new inbound", e.restarts)
+	}
+	if len(e.added) != 0 || len(e.removed) != 0 {
+		t.Fatalf("a new inbound went through the user api: added %d removed %v", len(e.added), e.removed)
+	}
+	if !strings.Contains(string(e.lastConfig), `"inbound-8"`) || !strings.Contains(string(e.lastConfig), `"inbound-7"`) {
+		t.Fatalf("the restart config misses an inbound: %s", e.lastConfig)
+	}
+	// Nothing changed since: the next pass is quiet.
+	step(t, a, f, stateOfIfaces(vlessIface(acct(1, "uuid-1")), vmessIface(acct(2, "uuid-2"))))
+	if e.restarts != 2 {
+		t.Fatalf("an unchanged state restarted xray: restarts = %d", e.restarts)
+	}
+}
+
+// A device added to an inbound that did not change is a live add on that
+// inbound's tag, never a restart -- the live users on every inbound stay up.
+func TestUserOnUnchangedInboundIsAddedLive(t *testing.T) {
+	a, e, f := newAgent()
+	step(t, a, f, stateOfIfaces(vlessIface(acct(1, "uuid-1")), vmessIface(acct(2, "uuid-2"))))
+	step(t, a, f, stateOfIfaces(vlessIface(acct(1, "uuid-1")), vmessIface(acct(2, "uuid-2"), acct(3, "uuid-3"))))
+	if e.restarts != 1 {
+		t.Fatalf("a device change restarted xray: restarts = %d", e.restarts)
+	}
+	if len(e.added) != 1 {
+		t.Fatalf("added %d docs, want one", len(e.added))
+	}
+	if tag := e.addedTag(0); tag != "inbound-8" {
+		t.Fatalf("the device went to %q, want inbound-8", tag)
+	}
+}
+
+// Removing an inbound restarts xray, and the one that stays keeps its devices:
+// they are seeded by the new config, with no api call.
+func TestRemovingAnInterfaceRestartsAndKeepsTheRest(t *testing.T) {
+	a, e, f := newAgent()
+	step(t, a, f, stateOfIfaces(vlessIface(acct(1, "uuid-1")), vmessIface(acct(2, "uuid-2"))))
+	step(t, a, f, stateOfIfaces(vlessIface(acct(1, "uuid-1"))))
+	if e.restarts != 2 {
+		t.Fatalf("restarts = %d, want one more for the removal", e.restarts)
+	}
+	if strings.Contains(string(e.lastConfig), `"inbound-8"`) || !strings.Contains(string(e.lastConfig), "uuid-1") {
+		t.Fatalf("the config should keep only inbound-7 with its device: %s", e.lastConfig)
+	}
+	// The forgotten inbound is gone from the applied state, and the survivor
+	// still diffs live afterwards.
+	if _, ok := a.appliedInbound[8]; ok {
+		t.Error("the removed inbound is still tracked as applied")
+	}
+	step(t, a, f, stateOfIfaces(vlessIface(acct(1, "uuid-1"), acct(3, "uuid-3"))))
+	if e.restarts != 2 || len(e.added) != 1 || e.addedTag(0) != "inbound-7" {
+		t.Fatalf("a later device add should be live on inbound-7: restarts %d added %d", e.restarts, len(e.added))
+	}
+}
+
+// Devices added to two different inbounds in one pass each reach their own tag,
+// and a removal is addressed to its own inbound.
+func TestDevicesOnDifferentInboundsGoToTheirOwnTags(t *testing.T) {
+	a, e, f := newAgent()
+	step(t, a, f, stateOfIfaces(vlessIface(acct(1, "uuid-1")), vmessIface(acct(2, "uuid-2"))))
+	step(t, a, f, stateOfIfaces(vlessIface(acct(1, "uuid-1"), acct(3, "uuid-3")), vmessIface(acct(4, "uuid-4"))))
+	if e.restarts != 1 {
+		t.Fatalf("restarts = %d, want 1", e.restarts)
+	}
+	tags := map[string]int{}
+	for i := range e.added {
+		tags[e.addedTag(i)]++
+	}
+	if len(e.added) != 2 || tags["inbound-7"] != 1 || tags["inbound-8"] != 1 {
+		t.Fatalf("adds by tag: %v", tags)
+	}
+	if len(e.removed) != 1 || e.removed[0] != "acct-2@wui" || e.removedTag[0] != "inbound-8" {
+		t.Fatalf("removed %v on %v, want acct-2 on inbound-8", e.removed, e.removedTag)
+	}
+}
+
+// The report covers every inbound's devices, and a state with no inbound left
+// takes xray down like no state at all.
+func TestReportAndIdleAcrossInterfaces(t *testing.T) {
+	a, e, f := newAgent()
+	e.stats = []byte(`{"stat":[
+		{"name":"user>>>acct-1@wui>>>traffic>>>uplink","value":"10"},
+		{"name":"user>>>acct-2@wui>>>traffic>>>downlink","value":"20"}
+	]}`)
+	step(t, a, f, stateOfIfaces(vlessIface(acct(1, "uuid-1")), vmessIface(acct(2, "uuid-2"))))
+	byAcc := map[uint]xrayconf.ReportAccount{}
+	for _, r := range f.report.Accounts {
+		byAcc[r.Account] = r
+	}
+	if byAcc[1].Up != 10 || byAcc[2].Down != 20 {
+		t.Fatalf("report should cover both inbounds: %+v", f.report.Accounts)
+	}
+
+	f.set(t, stateOfIfaces())
+	if err := a.Step(context.Background()); err != ErrNoInbound {
+		t.Fatalf("want ErrNoInbound for a state with no inbound, got %v", err)
+	}
+	if e.stopped != 1 || !f.removed {
+		t.Fatalf("xray stopped %d times, report removed %v", e.stopped, f.removed)
 	}
 }

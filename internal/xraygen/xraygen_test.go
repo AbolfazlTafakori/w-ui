@@ -10,14 +10,14 @@ import (
 // stateWith builds a state whose inbound is the given JSON and with two
 // devices on it, as the panel would write.
 func stateWith(inboundJSON string) *xrayconf.State {
-	return &xrayconf.State{Interface: xrayconf.Iface{
+	return &xrayconf.State{Interfaces: []xrayconf.Iface{{
 		ID: 7, Name: "xr0", Port: 443,
 		Inbound: json.RawMessage(inboundJSON),
 		Accounts: []xrayconf.Account{
 			{ID: 1, Secret: "uuid-1", Email: "acct-1@wui", Flow: "xtls-rprx-vision"},
 			{ID: 2, Secret: "uuid-2", Email: "acct-2@wui", Flow: "xtls-rprx-vision"},
 		},
-	}}
+	}}}
 }
 
 // parse decodes the generated config and returns it as a tree, with the served
@@ -817,5 +817,166 @@ func TestListenAddress(t *testing.T) {
 	_, bound := parse(t, mustConfig(t, `{"variant":"vless","transport":"tcp","security":"reality","listen":"10.0.0.5","reality":{"dest":"d:443","serverNames":["d"],"privateKey":"priv"}}`))
 	if bound["listen"] != "10.0.0.5" {
 		t.Errorf("set listen: %v", bound["listen"])
+	}
+}
+
+// twoInterfaces is a state serving two inbounds from one xray: a vless/reality
+// on 443 and a vmess/tls on 8443, each with its own devices and its own routing.
+func twoInterfaces() *xrayconf.State {
+	return &xrayconf.State{Interfaces: []xrayconf.Iface{
+		{
+			ID: 7, Name: "xr0", Port: 443,
+			Inbound: json.RawMessage(`{"variant":"vless","transport":"tcp","security":"reality",
+				"reality":{"dest":"d:443","serverNames":["d"],"privateKey":"priv"},
+				"routing":{"domainStrategy":"IPIfNonMatch",
+					"outbounds":[{"tag":"warp","protocol":"socks"}],
+					"rules":[{"outboundTag":"block","domain":["geosite:ads"]},
+						{"outboundTag":"warp","network":"udp","inboundTag":["custom"]}]}}`),
+			Accounts: []xrayconf.Account{{ID: 1, Secret: "uuid-1", Email: "acct-1@wui", Flow: "xtls-rprx-vision"}},
+		},
+		{
+			ID: 8, Name: "xr1", Port: 8443,
+			Inbound: json.RawMessage(`{"variant":"vmess","transport":"tcp","security":"tls",
+				"tls":{"serverName":"a","cert":"c","key":"k"},
+				"routing":{"domainStrategy":"AsIs",
+					"outbounds":[{"tag":"warp","protocol":"freedom"},{"tag":"other","protocol":"freedom"}],
+					"rules":[{"outboundTag":"direct","ip":["10.0.0.0/8"]}]}}`),
+			Accounts: []xrayconf.Account{{ID: 2, Secret: "uuid-2", Email: "acct-2@wui"}},
+		},
+	}}
+}
+
+// Several inbounds ride one xray: the api inbound first, then each served
+// inbound under its own tag, port and clients.
+func TestConfigServesEveryInterface(t *testing.T) {
+	body, err := Config(twoInterfaces(), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Inbounds []struct {
+			Tag      string `json:"tag"`
+			Port     int    `json:"port"`
+			Protocol string `json:"protocol"`
+			Settings struct {
+				Clients []struct {
+					Email string `json:"email"`
+				} `json:"clients"`
+			} `json:"settings"`
+		} `json:"inbounds"`
+	}
+	if err := json.Unmarshal(body, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Inbounds) != 3 {
+		t.Fatalf("want the api inbound plus two served, got %d", len(cfg.Inbounds))
+	}
+	if cfg.Inbounds[0].Tag != APITag {
+		t.Errorf("the api inbound must come first, got %q", cfg.Inbounds[0].Tag)
+	}
+	want := []struct {
+		tag, protocol, email string
+		port                 int
+	}{
+		{"inbound-7", "vless", "acct-1@wui", 443},
+		{"inbound-8", "vmess", "acct-2@wui", 8443},
+	}
+	for i, w := range want {
+		got := cfg.Inbounds[i+1]
+		if got.Tag != w.tag || got.Port != w.port || got.Protocol != w.protocol {
+			t.Errorf("inbound %d: %+v, want %+v", i, got, w)
+		}
+		if len(got.Settings.Clients) != 1 || got.Settings.Clients[0].Email != w.email {
+			t.Errorf("inbound %d clients: %+v, want only %s", i, got.Settings.Clients, w.email)
+		}
+	}
+}
+
+// Each inbound's rules are pinned to it, so one inbound's policy never leaks onto
+// another's traffic; a rule that names inbounds itself is left as written.
+// Outbounds merge by tag, and the global domainStrategy is the first one set.
+func TestConfigScopesRoutingPerInbound(t *testing.T) {
+	body, err := Config(twoInterfaces(), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Routing struct {
+			DomainStrategy string `json:"domainStrategy"`
+			Rules          []struct {
+				InboundTag  []string `json:"inboundTag"`
+				OutboundTag string   `json:"outboundTag"`
+			} `json:"rules"`
+		} `json:"routing"`
+		Outbounds []struct {
+			Tag      string `json:"tag"`
+			Protocol string `json:"protocol"`
+		} `json:"outbounds"`
+	}
+	if err := json.Unmarshal(body, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	rules := cfg.Routing.Rules
+	if len(rules) != 4 {
+		t.Fatalf("want the api rule and three operator rules, got %d", len(rules))
+	}
+	checks := []struct{ out, inbound string }{
+		{APITag, APITag},
+		{"block", "inbound-7"},
+		{"warp", "custom"}, // names its own inbound: untouched
+		{"direct", "inbound-8"},
+	}
+	for i, c := range checks {
+		if rules[i].OutboundTag != c.out || len(rules[i].InboundTag) != 1 || rules[i].InboundTag[0] != c.inbound {
+			t.Errorf("rule %d: %+v, want outbound %s on inbound %s", i, rules[i], c.out, c.inbound)
+		}
+	}
+	if cfg.Routing.DomainStrategy != "IPIfNonMatch" {
+		t.Errorf("domainStrategy = %q, want the first inbound's", cfg.Routing.DomainStrategy)
+	}
+	var tags []string
+	protoOf := map[string]string{}
+	for _, o := range cfg.Outbounds {
+		tags = append(tags, o.Tag)
+		protoOf[o.Tag] = o.Protocol
+	}
+	if got := len(tags); got != 4 { // direct, block, warp, other
+		t.Fatalf("outbounds %v, want direct, warp, other and one block with no duplicate tag", tags)
+	}
+	if protoOf["warp"] != "socks" {
+		t.Errorf("the duplicate warp tag must keep the first inbound's outbound, got %q", protoOf["warp"])
+	}
+}
+
+// An empty state still makes a valid config: just the control inbound.
+func TestConfigWithNoInterfaces(t *testing.T) {
+	body, err := Config(&xrayconf.State{}, 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Inbounds []any `json:"inbounds"`
+	}
+	if err := json.Unmarshal(body, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Inbounds) != 1 {
+		t.Fatalf("want only the api inbound, got %d", len(cfg.Inbounds))
+	}
+}
+
+// Geo-data is prepared once for the whole engine: any inbound needing it makes
+// it needed, and the first mode set wins.
+func TestGeoAcrossInterfaces(t *testing.T) {
+	st := twoInterfaces()
+	if !NeedsGeo(st) {
+		t.Error("the first inbound's geosite rule should make geo needed")
+	}
+	if mode, _ := GeoPolicy(st); mode != "" {
+		t.Errorf("no inbound set a geo mode, got %q", mode)
+	}
+	st.Interfaces[1].Inbound = json.RawMessage(`{"variant":"vmess","transport":"tcp","security":"none","geo":{"mode":"auto","source":"s"}}`)
+	if mode, src := GeoPolicy(st); mode != "auto" || src != "s" {
+		t.Errorf("GeoPolicy = %q,%q, want the second inbound's auto,s", mode, src)
 	}
 }

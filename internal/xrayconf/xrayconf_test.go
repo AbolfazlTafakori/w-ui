@@ -6,10 +6,17 @@ import (
 )
 
 func TestStateRoundTrips(t *testing.T) {
-	in := &State{Interface: Iface{
-		ID: 7, Name: "xr0", Port: 443,
-		Inbound:  json.RawMessage(`{"variant":"vless","security":"reality"}`),
-		Accounts: []Account{{ID: 1, Secret: "uuid-1", Email: "acct-1@wui", Flow: "xtls-rprx-vision"}},
+	in := &State{Interfaces: []Iface{
+		{
+			ID: 7, Name: "xr0", Port: 443,
+			Inbound:  json.RawMessage(`{"variant":"vless","security":"reality"}`),
+			Accounts: []Account{{ID: 1, Secret: "uuid-1", Email: "acct-1@wui", Flow: "xtls-rprx-vision"}},
+		},
+		{
+			ID: 9, Name: "xr1", Port: 8443,
+			Inbound:  json.RawMessage(`{"variant":"vmess","security":"tls"}`),
+			Accounts: []Account{{ID: 2, Secret: "uuid-2", Email: "acct-2@wui"}},
+		},
 	}}
 	body, err := EncodeState(in)
 	if err != nil {
@@ -19,9 +26,15 @@ func TestStateRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Version != SchemaVersion || out.Interface.ID != 7 || len(out.Interface.Accounts) != 1 ||
-		out.Interface.Accounts[0].Email != "acct-1@wui" || string(out.Interface.Inbound) != `{"variant":"vless","security":"reality"}` {
-		t.Fatalf("round-trip lost data: %+v", out.Interface)
+	if out.Version != SchemaVersion || len(out.Interfaces) != 2 {
+		t.Fatalf("round-trip lost interfaces: %+v", out)
+	}
+	if out.Interfaces[0].ID != 7 || len(out.Interfaces[0].Accounts) != 1 ||
+		out.Interfaces[0].Accounts[0].Email != "acct-1@wui" || string(out.Interfaces[0].Inbound) != `{"variant":"vless","security":"reality"}` {
+		t.Fatalf("round-trip lost data on the first inbound: %+v", out.Interfaces[0])
+	}
+	if out.Interfaces[1].ID != 9 || out.Interfaces[1].Port != 8443 {
+		t.Fatalf("round-trip lost the second inbound: %+v", out.Interfaces[1])
 	}
 }
 

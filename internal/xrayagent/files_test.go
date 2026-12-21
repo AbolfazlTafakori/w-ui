@@ -22,7 +22,7 @@ func TestFilesReadStateWriteAndRemoveReport(t *testing.T) {
 	}
 
 	// The panel writes a state; the agent reads it back.
-	st, err := xrayconf.EncodeState(&xrayconf.State{Interface: xrayconf.Iface{ID: 7, Name: "xr0", Port: 443}})
+	st, err := xrayconf.EncodeState(&xrayconf.State{Interfaces: []xrayconf.Iface{{ID: 7, Name: "xr0", Port: 443}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestFilesReadStateWriteAndRemoveReport(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("read state: ok=%v err=%v", ok, err)
 	}
-	if s, err := xrayconf.DecodeState(raw); err != nil || s.Interface.ID != 7 {
+	if s, err := xrayconf.DecodeState(raw); err != nil || len(s.Interfaces) != 1 || s.Interfaces[0].ID != 7 {
 		t.Fatalf("decoded state wrong: %v %v", s, err)
 	}
 

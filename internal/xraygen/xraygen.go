@@ -8,8 +8,9 @@
 //
 // The config always carries an api inbound (a dokodemo-door on the loopback)
 // and the stats policy, because that is what `xray api inbounduser` and
-// `xray api statsquery` talk to. The served inbound is built from the panel's
-// XrayParams, carried opaque through xrayconf and parsed here.
+// `xray api statsquery` talk to. The served inbounds are built from the panel's
+// XrayParams, carried opaque through xrayconf and parsed here; one such inbound
+// per native interface, all in the one process.
 package xraygen
 
 import (
@@ -226,9 +227,14 @@ type inboundReal struct {
 	MLDSA65Seed  string   `json:"mldsa65Seed"`
 }
 
-// Config builds the xray config.json for one inbound and its devices. apiPort
-// is where the control inbound listens on the loopback, chosen by the agent so
-// it does not collide.
+// Config builds the xray config.json for every native inbound and its devices.
+// apiPort is where the control inbound listens on the loopback, chosen by the
+// agent so it does not collide.
+//
+// One xray process serves all the inbounds, each under its own tag
+// ("inbound-<id>"), so a device change on one is an api call on that tag and
+// never a restart of the rest. A state with no interface still yields a valid
+// config -- just the control inbound.
 //
 // VLESS is served now; the other variants return an error until their phase,
 // rather than a config xray would reject in a way that names nothing.
@@ -236,14 +242,69 @@ func Config(state *xrayconf.State, apiPort int) ([]byte, error) {
 	if state == nil {
 		return nil, fmt.Errorf("xraygen: no state")
 	}
-	var in inbound
-	if len(state.Interface.Inbound) > 0 {
-		if err := json.Unmarshal(state.Interface.Inbound, &in); err != nil {
-			return nil, fmt.Errorf("xraygen: inbound is not readable: %w", err)
+
+	inbounds := []any{
+		map[string]any{
+			"tag":      APITag,
+			"listen":   apiListen,
+			"port":     apiPort,
+			"protocol": "dokodemo-door",
+			"settings": map[string]any{"address": apiListen},
+		},
+	}
+	ins := make([]inbound, len(state.Interfaces))
+	for i, iface := range state.Interfaces {
+		in, err := parseIface(iface)
+		if err != nil {
+			return nil, err
 		}
+		served, err := servedFor(iface, in)
+		if err != nil {
+			return nil, err
+		}
+		ins[i] = in
+		inbounds = append(inbounds, served)
 	}
 
-	served, err := servedInbound(state.Interface, in)
+	cfg := map[string]any{
+		"log": map[string]any{"loglevel": "warning"},
+		"api": map[string]any{
+			"tag":      APITag,
+			"services": []string{"HandlerService", "StatsService"},
+		},
+		"stats": map[string]any{},
+		"policy": map[string]any{
+			"levels": map[string]any{
+				// statsUserOnline tracks each device's online source addresses,
+				// which the agent reads to feed the panel's sharing detector.
+				"0": map[string]any{"statsUserUplink": true, "statsUserDownlink": true, "statsUserOnline": true},
+			},
+			"system": map[string]any{
+				"statsInboundUplink":   true,
+				"statsInboundDownlink": true,
+			},
+		},
+		"inbounds": inbounds,
+		"outbounds": []any{
+			map[string]any{"protocol": "freedom", "tag": "direct"},
+		},
+		// Without this, the dokodemo-door api inbound forwards its traffic to
+		// the default outbound instead of the api service, and `xray api` can
+		// never reach it: the rule routes the api inbound to the api tag.
+		"routing": map[string]any{
+			"rules": []any{map[string]any{
+				"type": "field", "inboundTag": []string{APITag}, "outboundTag": APITag,
+			}},
+		},
+	}
+	applyRouting(cfg, state.Interfaces, ins)
+	return json.Marshal(cfg)
+}
+
+// servedFor builds one interface's served inbound as xray should load it: the
+// generated inbound, its sniffing policy, and the operator's raw overrides.
+func servedFor(iface xrayconf.Iface, in inbound) (map[string]any, error) {
+	served, err := servedInbound(iface, in)
 	if err != nil {
 		return nil, err
 	}
@@ -271,62 +332,25 @@ func Config(state *xrayconf.State, apiPort int) ([]byte, error) {
 	if err := mergeRaw(served, "sniffing", in.Raw.Sniffing); err != nil {
 		return nil, err
 	}
-
-	cfg := map[string]any{
-		"log": map[string]any{"loglevel": "warning"},
-		"api": map[string]any{
-			"tag":      APITag,
-			"services": []string{"HandlerService", "StatsService"},
-		},
-		"stats": map[string]any{},
-		"policy": map[string]any{
-			"levels": map[string]any{
-				// statsUserOnline tracks each device's online source addresses,
-				// which the agent reads to feed the panel's sharing detector.
-				"0": map[string]any{"statsUserUplink": true, "statsUserDownlink": true, "statsUserOnline": true},
-			},
-			"system": map[string]any{
-				"statsInboundUplink":   true,
-				"statsInboundDownlink": true,
-			},
-		},
-		"inbounds": []any{
-			map[string]any{
-				"tag":      APITag,
-				"listen":   apiListen,
-				"port":     apiPort,
-				"protocol": "dokodemo-door",
-				"settings": map[string]any{"address": apiListen},
-			},
-			served,
-		},
-		"outbounds": []any{
-			map[string]any{"protocol": "freedom", "tag": "direct"},
-		},
-		// Without this, the dokodemo-door api inbound forwards its traffic to
-		// the default outbound instead of the api service, and `xray api` can
-		// never reach it: the rule routes the api inbound to the api tag.
-		"routing": map[string]any{
-			"rules": []any{map[string]any{
-				"type": "field", "inboundTag": []string{APITag}, "outboundTag": APITag,
-			}},
-		},
-	}
-	applyRouting(cfg, in.Routing)
-	return json.Marshal(cfg)
+	return served, nil
 }
 
-// applyRouting folds the operator's traffic policy into the base config. It
-// mutates cfg only when the policy carries something, so an inbound with no
-// routing yields exactly the base config this package has always produced:
-// one "direct" outbound and the lone api rule.
+// applyRouting folds every inbound's traffic policy into the base config. ins[i]
+// is the parsed inbound of ifaces[i]. It mutates cfg only when a policy carries
+// something, so an inbound with no routing yields exactly the base config this
+// package has always produced: one "direct" outbound and the lone api rule.
 //
-//   - Each operator outbound is appended after "direct"; a "block" blackhole is
-//     added once, the first time a rule points at it.
+//   - Each operator outbound is appended after "direct"; a tag already taken by
+//     an earlier inbound is skipped, since xray refuses two outbounds of one
+//     tag. A "block" blackhole is added once, the first time a rule points at it.
 //   - Each rule is appended AFTER the api rule, never before, so the control
 //     inbound is always reachable. The api rule keeps first-match priority.
-//   - domainStrategy and a dns block are set only when given.
-func applyRouting(cfg map[string]any, r inboundRoute) {
+//   - With several inbounds a rule that names no inbound of its own is pinned
+//     to the inbound that carries it, so one inbound's policy never leaks onto
+//     another's traffic. A lone inbound keeps its rules exactly as written.
+//   - domainStrategy and the dns block are global in xray: the first inbound
+//     that sets one wins, and later ones are ignored.
+func applyRouting(cfg map[string]any, ifaces []xrayconf.Iface, ins []inbound) {
 	outbounds := cfg["outbounds"].([]any)
 	routing := cfg["routing"].(map[string]any)
 	rules := routing["rules"].([]any)
@@ -338,34 +362,54 @@ func applyRouting(cfg map[string]any, r inboundRoute) {
 			hasBlock = true
 		}
 	}
+	taken := map[string]bool{}
+	scoped := len(ifaces) > 1
 
-	for _, o := range r.Outbounds {
-		ob := map[string]any{"protocol": o.Protocol, "tag": o.Tag}
-		if len(o.Settings) > 0 {
-			ob["settings"] = json.RawMessage(o.Settings)
+	for i, in := range ins {
+		r := in.Routing
+		for _, o := range r.Outbounds {
+			if taken[o.Tag] {
+				continue
+			}
+			taken[o.Tag] = true
+			ob := map[string]any{"protocol": o.Protocol, "tag": o.Tag}
+			if len(o.Settings) > 0 {
+				ob["settings"] = json.RawMessage(o.Settings)
+			}
+			if len(o.Stream) > 0 {
+				ob["streamSettings"] = json.RawMessage(o.Stream)
+			}
+			outbounds = append(outbounds, ob)
 		}
-		if len(o.Stream) > 0 {
-			ob["streamSettings"] = json.RawMessage(o.Stream)
+
+		for _, rule := range r.Rules {
+			if rule.OutboundTag == "block" {
+				ensureBlock()
+			}
+			if scoped && len(rule.InboundTag) == 0 {
+				rule.InboundTag = []string{inboundTag(ifaces[i].ID)}
+			}
+			rules = append(rules, fieldRule(rule))
 		}
-		outbounds = append(outbounds, ob)
+
+		if _, set := routing["domainStrategy"]; !set && r.DomainStrategy != "" {
+			routing["domainStrategy"] = r.DomainStrategy
+		}
+		if _, set := cfg["dns"]; !set {
+			if dns := dnsBlock(r.DNS); dns != nil {
+				cfg["dns"] = dns
+			}
+		}
 	}
 
-	for _, rule := range r.Rules {
-		if rule.OutboundTag == "block" {
-			ensureBlock()
-		}
-		rules = append(rules, fieldRule(rule))
-	}
-
-	if r.DomainStrategy != "" {
-		routing["domainStrategy"] = r.DomainStrategy
-	}
 	cfg["outbounds"] = outbounds
 	routing["rules"] = rules
+}
 
-	if dns := dnsBlock(r.DNS); dns != nil {
-		cfg["dns"] = dns
-	}
+// inboundTag is the tag a served inbound carries, which routing rules and
+// `xray api` address it by.
+func inboundTag(id uint) string {
+	return fmt.Sprintf("inbound-%d", id)
 }
 
 // fieldRule turns one operator rule into an xray field routing rule, carrying
@@ -425,39 +469,41 @@ func dnsBlock(d routeDNS) map[string]any {
 	return dns
 }
 
-// parseInbound reads the panel's XrayParams out of a state, or an empty inbound
-// when the state carries none.
-func parseInbound(state *xrayconf.State) (inbound, error) {
+// parseIface reads the panel's XrayParams out of one interface, or an empty
+// inbound when it carries none.
+func parseIface(iface xrayconf.Iface) (inbound, error) {
 	var in inbound
-	if state == nil {
-		return in, fmt.Errorf("xraygen: no state")
-	}
-	if len(state.Interface.Inbound) > 0 {
-		if err := json.Unmarshal(state.Interface.Inbound, &in); err != nil {
+	if len(iface.Inbound) > 0 {
+		if err := json.Unmarshal(iface.Inbound, &in); err != nil {
 			return in, fmt.Errorf("xraygen: inbound is not readable: %w", err)
 		}
 	}
 	return in, nil
 }
 
-// NeedsGeo reports whether the inbound's routing references a geoip.dat or
+// NeedsGeo reports whether any inbound's routing references a geoip.dat or
 // geosite.dat entry, so the agent fetches or checks for those files only when a
-// rule actually needs them. A malformed state needs nothing.
+// rule actually needs them. An inbound that cannot be read needs nothing.
 func NeedsGeo(state *xrayconf.State) bool {
-	in, err := parseInbound(state)
-	if err != nil {
+	if state == nil {
 		return false
 	}
-	for _, r := range in.Routing.Rules {
-		for _, d := range r.Domain {
-			if strings.HasPrefix(d, "geosite:") {
-				return true
-			}
+	for _, iface := range state.Interfaces {
+		in, err := parseIface(iface)
+		if err != nil {
+			continue
 		}
-		for _, lists := range [][]string{r.IP, r.Source} {
-			for _, v := range lists {
-				if strings.HasPrefix(v, "geoip:") {
+		for _, r := range in.Routing.Rules {
+			for _, d := range r.Domain {
+				if strings.HasPrefix(d, "geosite:") {
 					return true
+				}
+			}
+			for _, lists := range [][]string{r.IP, r.Source} {
+				for _, v := range lists {
+					if strings.HasPrefix(v, "geoip:") {
+						return true
+					}
 				}
 			}
 		}
@@ -465,32 +511,37 @@ func NeedsGeo(state *xrayconf.State) bool {
 	return false
 }
 
-// GeoPolicy is how this inbound's geo-data is provided: the mode ("auto" or
-// "manual"/empty) and the auto source, if the operator set one.
+// GeoPolicy is how the engine's geo-data is provided: the mode ("auto" or
+// "manual"/empty) and the auto source, if the operator set one. The agent
+// prepares the files once for the whole xray process, so the inbounds cannot
+// each have their own: the first one that sets a mode wins.
 func GeoPolicy(state *xrayconf.State) (mode, source string) {
-	in, err := parseInbound(state)
-	if err != nil {
+	if state == nil {
 		return "", ""
 	}
-	return in.Geo.Mode, in.Geo.Source
+	for _, iface := range state.Interfaces {
+		in, err := parseIface(iface)
+		if err != nil {
+			continue
+		}
+		if in.Geo.Mode != "" {
+			return in.Geo.Mode, in.Geo.Source
+		}
+	}
+	return "", ""
 }
 
 // AddUserDoc is the document `xray api adu` reads a user out of: the served
 // inbound, with its listener and settings, carrying the one device to add in
 // its clients. adu builds the whole inbound detour from it, so it needs the
 // real shape -- which is exactly servedInbound's -- not a bare user list.
-// state carries the one account being added.
-func AddUserDoc(state *xrayconf.State) ([]byte, error) {
-	if state == nil {
-		return nil, fmt.Errorf("xraygen: no state")
+// iface is the inbound being added to, carrying just the one account.
+func AddUserDoc(iface xrayconf.Iface) ([]byte, error) {
+	in, err := parseIface(iface)
+	if err != nil {
+		return nil, err
 	}
-	var in inbound
-	if len(state.Interface.Inbound) > 0 {
-		if err := json.Unmarshal(state.Interface.Inbound, &in); err != nil {
-			return nil, fmt.Errorf("xraygen: inbound is not readable: %w", err)
-		}
-	}
-	served, err := servedInbound(state.Interface, in)
+	served, err := servedInbound(iface, in)
 	if err != nil {
 		return nil, err
 	}
@@ -565,7 +616,7 @@ func servedInbound(iface xrayconf.Iface, in inbound) (map[string]any, error) {
 		listen = in.Listen
 	}
 	served := map[string]any{
-		"tag":            fmt.Sprintf("inbound-%d", iface.ID),
+		"tag":            inboundTag(iface.ID),
 		"listen":         listen,
 		"port":           iface.Port,
 		"protocol":       string(in.Variant),

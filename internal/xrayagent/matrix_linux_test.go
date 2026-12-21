@@ -85,11 +85,11 @@ func TestRealXrayServesEveryTransport(t *testing.T) {
 		name := c.variant + "/" + c.transport
 		t.Run(name, func(t *testing.T) {
 			apiPort, listenPort := freePort(t), freePort(t)
-			state := &xrayconf.State{Interface: xrayconf.Iface{
+			state := &xrayconf.State{Interfaces: []xrayconf.Iface{{
 				ID: 7, Name: "xr0", Port: listenPort,
 				Inbound:  []byte(c.inbound),
 				Accounts: []xrayconf.Account{{ID: 1, Secret: c.secret, Email: "acct-1@wui"}},
-			}}
+			}}}
 			cfg, err := xraygen.Config(state, apiPort)
 			if err != nil {
 				t.Fatalf("generate %s: %v", name, err)
@@ -123,10 +123,10 @@ func TestRealXrayServesEveryTransport(t *testing.T) {
 				t.Fatalf("%s: xray's api never answered; config or routing wrong", name)
 			}
 			// Add and remove a live user, proving the inbound actually serves.
-			addState := &xrayconf.State{Interface: xrayconf.Iface{
+			addState := xrayconf.Iface{
 				ID: 7, Name: "xr0", Port: listenPort, Inbound: []byte(c.inbound),
 				Accounts: []xrayconf.Account{{ID: 2, Secret: secondSecret(c.variant, ssKey), Email: "acct-2@wui"}},
-			}}
+			}
 			doc, err := xraygen.AddUserDoc(addState)
 			if err != nil {
 				t.Fatalf("%s: add-user doc: %v", name, err)

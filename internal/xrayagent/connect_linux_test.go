@@ -114,11 +114,11 @@ func TestRealXrayClientConnects(t *testing.T) {
 			} else if c.name == "shadowsocks/tcp" {
 				secret = ssKey
 			}
-			state := &xrayconf.State{Interface: xrayconf.Iface{
+			state := &xrayconf.State{Interfaces: []xrayconf.Iface{{
 				ID: 7, Name: "xr0", Port: listenPort,
 				Inbound:  []byte(c.inbound),
 				Accounts: []xrayconf.Account{{ID: 1, Secret: secret, Email: "acct-1@wui"}},
-			}}
+			}}}
 			cfg, err := xraygen.Config(state, apiPort)
 			if err != nil {
 				t.Fatalf("generate server: %v", err)

@@ -20,7 +20,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"os"
 	"sort"
@@ -64,7 +63,8 @@ var globalRouting func(ctx context.Context) (model.XrayRouting, error)
 // so it is shared by every driver the registry builds.
 func SetGlobalRouting(f func(ctx context.Context) (model.XrayRouting, error)) { globalRouting = f }
 
-// Driver is one native xray inbound. A server may carry several.
+// Driver is one native xray inbound. A server may carry several, all served by
+// the one xray the coordinator describes in a shared state file.
 type Driver struct {
 	log *slog.Logger
 
@@ -72,10 +72,13 @@ type Driver struct {
 	iface   *model.Interface
 	paths   xrayconf.Paths
 	written time.Time
+	// accountIDs is which accounts are this inbound's, so Stats and Usage can
+	// pick this inbound's devices out of the one report that covers them all.
+	accountIDs map[uint]bool
 }
 
 // New builds an unopened driver.
-func New() *Driver { return &Driver{log: slog.Default()} }
+func New() *Driver { return &Driver{log: slog.Default(), accountIDs: map[uint]bool{}} }
 
 // SetLogger attaches the panel's logger.
 func (d *Driver) SetLogger(l *slog.Logger) { d.log = l }
@@ -89,87 +92,48 @@ func (d *Driver) Open(ctx context.Context, iface *model.Interface) error {
 	if iface.Protocol != model.ProtocolXrayNative {
 		return fmt.Errorf("%w: %s is %s", backend.ErrWrongProtocol, iface.Name, iface.Protocol)
 	}
-	paths := xrayconf.NewPaths(backend.DataDir)
-	if err := os.MkdirAll(paths.Dir, 0o750); err != nil {
-		return fmt.Errorf("xraydriver: %w", err)
+	inbound, err := json.Marshal(d.effectiveParams(ctx, iface))
+	if err != nil {
+		return fmt.Errorf("xraydriver: encode inbound: %w", err)
 	}
+	paths := xrayconf.NewPaths(backend.DataDir)
 	d.mu.Lock()
 	d.iface = iface
 	d.paths = paths
+	// Seed what this inbound already bills from the shared state, so a reopen
+	// keeps counting its devices before the first Sync refreshes them.
+	for _, a := range coord.accountsOf(iface.ID) {
+		d.accountIDs[a.ID] = true
+	}
 	d.mu.Unlock()
 
-	// Read before the state is written: the first state starts the agent.
+	// Whether a state file is there yet: the first one starts the agent.
 	starts := !fileExists(paths.Report())
-	var kept []xrayconf.Account
-	if prev, err := readState(paths); err == nil && prev.Interface.ID == iface.ID {
-		kept = prev.Interface.Accounts
-	}
-	if _, err := d.write(ctx, iface, kept); err != nil {
+	// The coordinator keeps this inbound's accounts; the first Sync replaces
+	// them. Passing none here never cuts anyone off, since open keeps the set.
+	started, err := coord.open(xrayconf.Iface{
+		ID:      iface.ID,
+		Name:    iface.Name,
+		Port:    iface.ListenPort,
+		Inbound: inbound,
+	})
+	if err != nil {
 		return err
-	}
-	// Not on the reconciler's retry: nobody is watching, and an agent that never
-	// reports would cost the whole wait on every tick.
-	if starts && !backend.ReportWaitDisabled(ctx) {
-		awaitReport(ctx, paths.Report(), agentkit.OpenWait)
-	}
-	// The state is written; the engine answering is a readiness question, not an
-	// open failure. Wrapped so the pool keeps this driver and keeps its accounts
-	// in sync rather than dropping it and leaving the server with no users.
-	return backend.EngineStarting(d.agentError(true))
-}
-
-// state builds what the agent is told. params is the inbound as it should be
-// served -- iface.Xray.V, with the panel's own routing overlaid when the
-// inbound follows it.
-func state(iface *model.Interface, params model.XrayParams, accounts []xrayconf.Account) (*xrayconf.State, error) {
-	inbound, err := json.Marshal(params)
-	if err != nil {
-		return nil, fmt.Errorf("xraydriver: encode inbound: %w", err)
-	}
-	return &xrayconf.State{
-		Version: xrayconf.SchemaVersion,
-		Interface: xrayconf.Iface{
-			ID:       iface.ID,
-			Name:     iface.Name,
-			Port:     iface.ListenPort,
-			Inbound:  inbound,
-			Accounts: accounts,
-		},
-	}, nil
-}
-
-// write puts the state on disk if it differs, and returns the accounts it
-// carried before.
-func (d *Driver) write(ctx context.Context, iface *model.Interface, accounts []xrayconf.Account) ([]xrayconf.Account, error) {
-	d.mu.Lock()
-	paths := d.paths
-	d.mu.Unlock()
-	st, err := state(iface, d.effectiveParams(ctx, iface), accounts)
-	if err != nil {
-		return nil, err
-	}
-	body, err := xrayconf.EncodeState(st)
-	if err != nil {
-		return nil, err
-	}
-	var before []xrayconf.Account
-	if existing, err := os.ReadFile(paths.State()); err == nil {
-		if prev, err := xrayconf.DecodeState(existing); err == nil {
-			before = prev.Interface.Accounts
-		}
-		if string(existing) == string(body) {
-			return before, nil
-		}
-	}
-	if err := agentkit.WriteAtomic(paths.State(), body, 0o640); err != nil {
-		return nil, err
 	}
 	d.mu.Lock()
 	if d.written.IsZero() {
 		d.written = time.Now()
 	}
 	d.mu.Unlock()
-	return before, nil
+	// Not on the reconciler's retry: nobody is watching, and an agent that never
+	// reports would cost the whole wait on every tick.
+	if (starts || started) && !backend.ReportWaitDisabled(ctx) {
+		awaitReport(ctx, paths.Report(), agentkit.OpenWait)
+	}
+	// The state is written; the engine answering is a readiness question, not an
+	// open failure. Wrapped so the pool keeps this driver and keeps its accounts
+	// in sync rather than dropping it and leaving the server with no users.
+	return backend.EngineStarting(d.agentError(true))
 }
 
 // emailFor is a device's stable stats key in xray, derived from its account
@@ -221,10 +185,28 @@ func (d *Driver) Sync(ctx context.Context, desired []backend.DesiredAccount) (ba
 		want = append(want, xrayconf.Account{ID: a.ID, Secret: a.Secret, Email: email, Flow: flow})
 	}
 	sort.Slice(want, func(i, j int) bool { return want[i].ID < want[j].ID })
-	before, err := d.write(ctx, iface, want)
+	// Refresh the inbound too, not just the accounts: a native inbound on global
+	// routing carries the panel's own routing, which can change under it.
+	inbound, err := json.Marshal(d.effectiveParams(ctx, iface))
+	if err != nil {
+		return backend.SyncReport{}, fmt.Errorf("xraydriver: encode inbound: %w", err)
+	}
+	before, err := coord.sync(xrayconf.Iface{
+		ID:       iface.ID,
+		Name:     iface.Name,
+		Port:     iface.ListenPort,
+		Inbound:  inbound,
+		Accounts: want,
+	})
 	if err != nil {
 		return backend.SyncReport{}, err
 	}
+	d.mu.Lock()
+	d.accountIDs = map[uint]bool{}
+	for _, a := range want {
+		d.accountIDs[a.ID] = true
+	}
+	d.mu.Unlock()
 	return diffReport(before, want), nil
 }
 
@@ -263,7 +245,7 @@ func (d *Driver) Stats(context.Context) ([]backend.Stat, error) {
 	at := time.Unix(r.At, 0)
 	out := make([]backend.Stat, 0, len(r.Accounts))
 	for _, a := range r.Accounts {
-		if a.Account == 0 || !a.Online {
+		if a.Account == 0 || !a.Online || !d.mine(a.Account) {
 			continue
 		}
 		// One reading per source address the device is live from, so the
@@ -293,12 +275,21 @@ func (d *Driver) Usage(context.Context) ([]backend.AccountUsage, error) {
 	}
 	out := make([]backend.AccountUsage, 0, len(r.Accounts))
 	for _, a := range r.Accounts {
-		if a.Account == 0 || (a.Up == 0 && a.Down == 0) {
+		if a.Account == 0 || (a.Up == 0 && a.Down == 0) || !d.mine(a.Account) {
 			continue
 		}
 		out = append(out, backend.AccountUsage{Account: a.Account, Up: a.Up, Down: a.Down})
 	}
 	return out, nil
+}
+
+// mine reports whether an account belongs to this driver's inbound, so Stats
+// and Usage pick this inbound's devices out of the one report that covers every
+// native xray inbound on the server.
+func (d *Driver) mine(id uint) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.accountIDs[id]
 }
 
 // report reads the agent's latest report, and whether the driver is open.
@@ -413,22 +404,11 @@ func (d *Driver) Destroy(ctx context.Context) error {
 	return Remove(ctx, iface)
 }
 
-// Remove takes the inbound down by its record: the state goes, and the agent,
-// seeing none, stops serving it.
-func Remove(_ context.Context, _ *model.Interface) error {
-	paths := xrayconf.NewPaths(backend.DataDir)
-	if err := os.Remove(paths.State()); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("xraydriver: %w", err)
-	}
-	return nil
-}
-
-func readState(p xrayconf.Paths) (*xrayconf.State, error) {
-	raw, err := os.ReadFile(p.State())
-	if err != nil {
-		return nil, err
-	}
-	return xrayconf.DecodeState(raw)
+// Remove takes one inbound out of the shared state by its record. The agent,
+// seeing it gone, reloads xray without it -- or stops xray when it was the last
+// native inbound on the server.
+func Remove(_ context.Context, iface *model.Interface) error {
+	return coord.remove(iface.ID)
 }
 
 func fileExists(path string) bool {
