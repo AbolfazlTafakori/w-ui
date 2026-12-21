@@ -9,6 +9,17 @@ describe('a tunnel’s row', () => {
     expect(transportTag({ protocol: 'wireguard' })).toBe('UDP')
     expect(transportTag({ protocol: 'xray', xui: { network: 'ws', security: 'tls' } })).toBe('WS · tls')
     expect(protoTag({ protocol: 'xray', xui: { kind: 'vless' } })).toBe('vless')
+    // Native xray rides TCP by default -- it must never fall through to the UDP catch-all.
+    expect(transportTag({ protocol: 'xray-native', xray: { variant: 'vless', transport: 'tcp', security: 'reality' } })).toBe('TCP · reality')
+    expect(transportTag({ protocol: 'xray-native', xray: { variant: 'shadowsocks', transport: 'tcp', security: 'none' } })).toBe('TCP')
+    expect(transportTag({ protocol: 'xray-native', xray: { transport: 'grpc', security: 'tls' } })).toBe('gRPC · tls')
+    expect(transportTag({ protocol: 'xray-native' })).toBe('TCP')
+    // Sing-box engine protocols: TLS-over-TCP vs QUIC-over-UDP.
+    expect(transportTag({ protocol: 'anytls' })).toBe('TCP')
+    expect(transportTag({ protocol: 'shadowtls' })).toBe('TCP')
+    expect(transportTag({ protocol: 'hysteria2' })).toBe('UDP')
+    expect(transportTag({ protocol: 'tuic' })).toBe('UDP')
+    expect(transportTag({ protocol: 'masque' })).toBe('UDP')
   })
 
   it('sorts up, down, then back as it came', () => {

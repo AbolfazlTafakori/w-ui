@@ -18,12 +18,50 @@ export function transportTag(i) {
     const sec = i.xui?.security && i.xui.security !== 'none' ? ' · ' + i.xui.security : ''
     return net + sec
   }
+  // Native xray listens on TCP by default -- VLESS/Reality, VMess, Shadowsocks
+  // all ride TCP; only mKCP and QUIC are UDP. It was falling through to the UDP
+  // catch-all below and tagging every native inbound "UDP", which is wrong.
+  if (i.protocol === 'xray-native') {
+    const net = xrayNet(i.xray?.transport)
+    const sec = i.xray?.security && i.xray.security !== 'none' ? ' · ' + i.xray.security : ''
+    return net + sec
+  }
   if (i.protocol === 'openvpn') return (i.openvpn?.transport || 'udp').toUpperCase()
   if (i.protocol === 'pptp') return 'TCP'
   if (i.protocol === 'openconnect') return i.openconnect?.dtls ? 'TCP + UDP' : 'TCP'
+  // The sing-box engine's protocols: AnyTLS and ShadowTLS ride TLS over TCP;
+  // Hysteria2, TUIC and MASQUE are QUIC over UDP.
+  if (i.protocol === 'anytls' || i.protocol === 'shadowtls') return 'TCP'
+  if (i.protocol === 'hysteria2' || i.protocol === 'tuic' || i.protocol === 'masque') return 'UDP'
   // WireGuard with a stealth transport is on plain UDP and that one both.
   if (i.protocol === 'wireguard' && i.stealth?.transport) return 'UDP + ' + i.stealth.transport
   return 'UDP'
+}
+
+// xrayNet maps a native-xray stream transport to how it reads on the wire.
+// Most are TCP; mKCP and QUIC are the UDP-based ones.
+function xrayNet(transport) {
+  switch ((transport || 'tcp').toLowerCase()) {
+    case 'kcp':
+    case 'mkcp':
+      return 'mKCP'
+    case 'quic':
+      return 'QUIC'
+    case 'grpc':
+      return 'gRPC'
+    case 'ws':
+      return 'WS'
+    case 'httpupgrade':
+      return 'HTTPUpgrade'
+    case 'xhttp':
+    case 'splithttp':
+      return 'XHTTP'
+    case 'raw':
+    case 'tcp':
+      return 'TCP'
+    default:
+      return (transport || 'tcp').toUpperCase()
+  }
 }
 
 // What a tunnel's files are moving right now, each way; the server leaves
