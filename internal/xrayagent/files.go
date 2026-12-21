@@ -59,7 +59,10 @@ func (f *osFiles) WriteReport(r *xrayconf.Report) error {
 		return err
 	}
 	const tmp = reportName + ".tmp"
-	w, err := f.root.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o640)
+	// 0o644: the agent writes this as root, but the panel reads it as its own
+	// unprivileged service user. The report carries counters, online state and
+	// source IPs, never a credential, so it is safe to let the panel read it.
+	w, err := f.root.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
 	if err != nil {
 		return fmt.Errorf("xrayagent: write report: %w", err)
 	}

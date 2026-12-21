@@ -335,6 +335,7 @@ do_uninstall() {
   # it, and is what takes an L2TP tunnel down.
   remove_l2tp_agent
   remove_singbox_agent
+  remove_xray_agent
   remove_masque_agent
   # What the firewall helper opened is closed, while the binary that knows
   # which rules are its own is still here; the operator's rules stay.
@@ -1344,13 +1345,26 @@ HELPER
 # sing-box inbound. sing-box itself is put on the server by install_proxy_cores.
 write_singbox_agent() {
   have_systemd || return 0
-  cat >/etc/systemd/system/wui-singbox.service <<HELPER
+  # Upgrade cleanup: before the rename the agent and the engine both answered to
+  # wui-singbox.service, so the agent restarted itself to death after the first
+  # inbound. Drop the stale agent path unit; the new agent re-adopts the engine
+  # unit (wui-singbox.service) and brings every inbound back up.
+  if [[ -f /etc/systemd/system/wui-singbox.path ]]; then
+    systemctl disable --now wui-singbox.path >/dev/null 2>&1 || true
+    rm -f /etc/systemd/system/wui-singbox.path
+    systemctl daemon-reload >/dev/null 2>&1 || true
+  fi
+  # The agent runs under its own unit, wui-singbox-agent.service. It installs
+  # and supervises the sing-box engine under a SEPARATE unit, wui-singbox.service
+  # (written by the agent itself, not here): the two must never share a name, or
+  # the agent restarting the engine would restart — and kill — itself.
+  cat >/etc/systemd/system/wui-singbox-agent.service <<HELPER
 [Unit]
 Description=W-UI — sing-box agent: runs the Hysteria2/TUIC/AnyTLS/ShadowTLS inbounds the panel describes
 After=network-online.target
 Wants=network-online.target
-# Started by wui-singbox.path while the panel describes an inbound. An agent
-# that fails is tried again for as long as it fails.
+# Started by wui-singbox-agent.path while the panel describes an inbound. An
+# agent that fails is tried again for as long as it fails.
 StartLimitIntervalSec=0
 
 [Service]
@@ -1363,32 +1377,93 @@ KillMode=process
 Restart=on-failure
 RestartSec=5
 HELPER
-  cat >/etc/systemd/system/wui-singbox.path <<HELPER
+  cat >/etc/systemd/system/wui-singbox-agent.path <<HELPER
 [Unit]
 Description=W-UI — start the sing-box agent while the panel describes a sing-box inbound
 
 [Path]
 PathExists=$DATA_DIR/singbox/state.json
-Unit=wui-singbox.service
+Unit=wui-singbox-agent.service
 
 [Install]
 WantedBy=multi-user.target
 HELPER
   systemctl daemon-reload
-  systemctl enable --now wui-singbox.path >/dev/null 2>&1 || { warn "could not enable wui-singbox.path; sing-box inbounds will not start"; return 0; }
+  systemctl enable --now wui-singbox-agent.path >/dev/null 2>&1 || { warn "could not enable wui-singbox-agent.path; sing-box inbounds will not start"; return 0; }
   # An agent already running is on the binary just replaced: restarted onto the
   # new one, its inbounds staying up.
-  systemctl try-restart wui-singbox.service >/dev/null 2>&1 || true
-  ok "wui-singbox.path (Hysteria2/TUIC/AnyTLS/ShadowTLS; idle until an inbound uses it)"
+  systemctl try-restart wui-singbox-agent.service >/dev/null 2>&1 || true
+  ok "wui-singbox-agent.path (Hysteria2/TUIC/AnyTLS/ShadowTLS; idle until an inbound uses it)"
 }
 
-# remove_singbox_agent tears down the sing-box engine's units. The sing-box it
-# supervised is left for its own unit; this only stops the agent and its path.
+# remove_singbox_agent tears down the sing-box engine's units: the agent, its
+# path, and the sing-box engine unit the agent installed under its own name.
 remove_singbox_agent() {
   have_systemd || return 0
-  systemctl disable --now wui-singbox.path >/dev/null 2>&1 || true
+  systemctl disable --now wui-singbox-agent.path >/dev/null 2>&1 || true
+  systemctl stop wui-singbox-agent.service >/dev/null 2>&1 || true
   systemctl stop wui-singbox.service >/dev/null 2>&1 || true
-  rm -f /etc/systemd/system/wui-singbox.path /etc/systemd/system/wui-singbox.service
+  rm -f /etc/systemd/system/wui-singbox-agent.path /etc/systemd/system/wui-singbox-agent.service /etc/systemd/system/wui-singbox.service
+  systemctl daemon-reload >/dev/null 2>&1 || true
+}
+
+# write_xray_agent installs the systemd units that run the xray engine: the agent
+# that serves every xray-native inbound (VLESS/VMess/Trojan/Shadowsocks over
+# TCP/WS/gRPC/XHTTP/HTTPUpgrade, Reality and TLS included) the panel describes.
+# Like the sing-box agent, it is started by a path unit the moment the panel
+# writes the engine's state file, so nothing runs on a server with no xray
+# inbound. xray itself is put on the server by install_proxy_cores. The agent
+# runs under wui-xray-agent.service and supervises the xray engine under a
+# SEPARATE unit, wui-xray.service (written by the agent), so restarting the
+# engine never kills the agent.
+write_xray_agent() {
+  have_systemd || return 0
+  cat >/etc/systemd/system/wui-xray-agent.service <<HELPER
+[Unit]
+Description=W-UI — xray agent: runs the VLESS/VMess/Trojan/Shadowsocks inbounds the panel describes
+After=network-online.target
+Wants=network-online.target
+# Started by wui-xray-agent.path while the panel describes an inbound. An agent
+# that fails is tried again for as long as it fails.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=$BIN_PATH xray-agent $DATA_DIR
+# Only the agent is stopped, never the xray it supervises under its own unit:
+# a restart, an update's included, must not disconnect anyone. The next run
+# adopts it.
+KillMode=process
+Restart=on-failure
+RestartSec=5
+HELPER
+  cat >/etc/systemd/system/wui-xray-agent.path <<HELPER
+[Unit]
+Description=W-UI — start the xray agent while the panel describes an xray inbound
+
+[Path]
+PathExists=$DATA_DIR/xray/state.json
+Unit=wui-xray-agent.service
+
+[Install]
+WantedBy=multi-user.target
+HELPER
+  systemctl daemon-reload
+  systemctl enable --now wui-xray-agent.path >/dev/null 2>&1 || { warn "could not enable wui-xray-agent.path; xray inbounds will not start"; return 0; }
+  # An agent already running is on the binary just replaced: restarted onto the
+  # new one, its inbounds staying up.
+  systemctl try-restart wui-xray-agent.service >/dev/null 2>&1 || true
+  ok "wui-xray-agent.path (VLESS/VMess/Trojan/Shadowsocks; idle until an inbound uses it)"
+}
+
+# remove_xray_agent tears down the xray engine's units: the agent, its path, and
+# the xray engine unit the agent installed under its own name.
+remove_xray_agent() {
+  have_systemd || return 0
+  systemctl disable --now wui-xray-agent.path >/dev/null 2>&1 || true
+  systemctl stop wui-xray-agent.service >/dev/null 2>&1 || true
+  systemctl stop wui-xray.service >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/wui-xray-agent.path /etc/systemd/system/wui-xray-agent.service /etc/systemd/system/wui-xray.service
   systemctl daemon-reload >/dev/null 2>&1 || true
 }
 
@@ -3554,6 +3629,7 @@ if binary_before_3; then
 else
   write_l2tp_agent
   write_singbox_agent
+  write_xray_agent
   write_masque_agent
 fi
 apply_admin
