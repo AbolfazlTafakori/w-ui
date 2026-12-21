@@ -83,11 +83,11 @@ const advOpen = ref(false)
   <!-- The advanced handshake fields, folded away: most inbounds want none of
        them and ride sing-box's defaults. -->
   <template v-if="advanced">
-    <button type="button" class="adv-toggle" :aria-expanded="advOpen" @click="advOpen = !advOpen">
-      <AntIcon name="RightOutlined" class="adv-caret" :class="{ open: advOpen }" />
+    <button type="button" class="tune-toggle" :aria-expanded="advOpen" @click="advOpen = !advOpen">
+      <AntIcon name="RightOutlined" class="tune-caret" :class="{ open: advOpen }" />
       {{ t('interface.singboxTlsAdvanced') }}
     </button>
-    <div v-if="advOpen" class="adv-tls">
+    <div v-if="advOpen" class="tune-tls">
       <div class="arow16">
         <div class="acol12">
           <div class="aform-item">
@@ -155,16 +155,16 @@ html[lang='fa'] .field-hint { unicode-bidi: plaintext; }
 
 /* The fold handle for the advanced fields: a quiet text button with a caret
    that turns down when it is open. */
-.adv-toggle {
+.tune-toggle {
   display: inline-flex; align-items: center; gap: 7px;
   margin: 2px 0 14px;
   padding: 0; border: 0; background: none; cursor: pointer;
   font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
   color: var(--faint);
 }
-.adv-toggle:hover { color: var(--ink); }
-.adv-caret { font-size: 10px; transition: transform 0.15s; }
-.adv-caret.open { transform: rotate(90deg); }
-html[dir='rtl'] .adv-caret:not(.open) { transform: rotate(180deg); }
-.adv-tls { margin-bottom: 6px; }
+.tune-toggle:hover { color: var(--ink); }
+.tune-caret { font-size: 10px; transition: transform 0.15s; }
+.tune-caret.open { transform: rotate(90deg); }
+html[dir='rtl'] .tune-caret:not(.open) { transform: rotate(180deg); }
+.tune-tls { margin-bottom: 6px; }
 </style>

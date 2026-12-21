@@ -165,7 +165,7 @@ onUnmounted(() => window.removeEventListener('hashchange', onHash))
 
           <!-- ══ Advanced ══ -->
           <template v-else>
-            <div class="advanced-meta">
+            <div class="tune-meta">
               <h4>{{ t('eng.template') }}</h4>
               <p>{{ t('eng.templateDesc') }}</p>
             </div>

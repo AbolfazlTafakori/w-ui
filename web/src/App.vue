@@ -582,7 +582,7 @@ function reload() {
       <h1 v-if="pageTitle" class="sr-only">{{ pageTitle }}</h1>
       <div
         v-if="store.admin && store.meta && !store.meta.enforcementActive"
-        class="banner warn"
+        class="notice warn"
         role="status"
       >
         <Icon name="alert" :size="15" />

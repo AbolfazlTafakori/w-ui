@@ -1057,17 +1057,17 @@ defineExpose({ showError })
           <XrayInboundForm v-if="xrayNode" ref="xin" :node="chosenNode" :port="form.listenPort"
             @port="(v) => (form.listenPort = v)" @name="(v) => (form.name = v)" @error="(m) => (fieldError = m)" />
 
-          <div v-if="showsAdvanced" class="adv-box">
-            <div class="adv-head">
-              <span class="adv-head-main">
-                <svg class="adv-ic" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <div v-if="showsAdvanced" class="tune-box">
+            <div class="tune-head">
+              <span class="tune-head-main">
+                <svg class="tune-ic" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
                   <line x1="4" y1="7" x2="20" y2="7" /><circle cx="9" cy="7" r="2.3" fill="var(--surface-2)" />
                   <line x1="4" y1="12" x2="20" y2="12" /><circle cx="15" cy="12" r="2.3" fill="var(--surface-2)" />
                   <line x1="4" y1="17" x2="20" y2="17" /><circle cx="8" cy="17" r="2.3" fill="var(--surface-2)" />
                 </svg>
                 {{ t('interface.sectionAdvanced') }}
               </span>
-              <span class="adv-head-tag">{{ t('interface.sectionAdvancedTag') }}</span>
+              <span class="tune-head-tag">{{ t('interface.sectionAdvancedTag') }}</span>
             </div>
 
           <!-- Mode and transport side by side, as the comp has them. Mode is
@@ -2925,39 +2925,39 @@ html[lang='fa'] .if-head-sub { unicode-bidi: plaintext; }
 
 /* The advanced card gathers mode and transport, set off like the protocol
    sections below it. The rows inside give up their gutter to the padding. */
-.adv-box {
+.tune-box {
   margin-bottom: 20px;
   padding: 16px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface-2);
 }
-.adv-box .arow16 { margin-inline: 0; }
-.adv-box .arow16 > [class^='acol'] { padding-inline: 0; }
-.adv-box .arow16 > [class^='acol']:first-child { padding-inline-end: 8px; }
-.adv-box .arow16 > [class^='acol']:last-child { padding-inline-start: 8px; }
+.tune-box .arow16 { margin-inline: 0; }
+.tune-box .arow16 > [class^='acol'] { padding-inline: 0; }
+.tune-box .arow16 > [class^='acol']:first-child { padding-inline-end: 8px; }
+.tune-box .arow16 > [class^='acol']:last-child { padding-inline-start: 8px; }
 /* A lone full-width control is flush with the card's edges, so it lines up
    with the left of the first column and the right of the last one below it.
    These match the first/last-child rules' specificity and come after, so the
    8px gutter padding does not apply to it. */
-.adv-box .arow16 > .acol24:first-child { padding-inline-end: 0; }
-.adv-box .arow16 > .acol24:last-child { padding-inline-start: 0; }
-.adv-box .ainput, .adv-box .aselect, .adv-box .opt-card { background: var(--surface); }
-.adv-box > .arow16:last-child .aform-item, .adv-box > .aform-item:last-child { margin-bottom: 0; }
-.adv-head {
+.tune-box .arow16 > .acol24:first-child { padding-inline-end: 0; }
+.tune-box .arow16 > .acol24:last-child { padding-inline-start: 0; }
+.tune-box .ainput, .tune-box .aselect, .tune-box .opt-card { background: var(--surface); }
+.tune-box > .arow16:last-child .aform-item, .tune-box > .aform-item:last-child { margin-bottom: 0; }
+.tune-head {
   display: flex; align-items: center; justify-content: space-between;
   margin-bottom: 14px;
 }
-.adv-head-main { display: inline-flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
-.adv-head-main .adv-ic { color: var(--accent-text); flex: none; }
-.adv-head-tag {
+.tune-head-main { display: inline-flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+.tune-head-main .tune-ic { color: var(--accent-text); flex: none; }
+.tune-head-tag {
   font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase;
   color: var(--faint); background: var(--surface);
   border: 1px solid var(--line);
   padding: 2px 8px; border-radius: 5px;
   font-family: var(--mono);
 }
-html[lang='fa'] .adv-head-tag { font-family: inherit; }
+html[lang='fa'] .tune-head-tag { font-family: inherit; }
 
 /* A line of grey helper text under a field, where no error is shown. */
 .field-hint { margin: 5px 0 0; font-size: 11px; line-height: 15px; color: var(--faint); }

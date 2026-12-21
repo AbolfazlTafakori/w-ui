@@ -541,7 +541,7 @@ const isXUI = computed(() => panel.value === 'xui')
     </template>
 
     <!-- Anything else that panel's xray takes, laid over what is above. -->
-    <details class="xin-adv">
+    <details class="xin-extra">
       <summary>{{ L('xin.advanced', 'Advanced JSON') }}</summary>
       <div class="arow16">
         <div class="acol12"><div class="aform-item"><label class="aform-label" for="xin-as">settings</label>
@@ -563,7 +563,7 @@ const isXUI = computed(() => panel.value === 'xui')
 .xin-chips { display: flex; flex-wrap: wrap; gap: 8px 18px; }
 .xin-sub { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; font-weight: 500; }
 .xin-fallback { margin-bottom: 6px; }
-.xin-adv { margin-top: 8px; }
-.xin-adv summary { cursor: pointer; color: var(--muted); margin-bottom: 8px; }
+.xin-extra { margin-top: 8px; }
+.xin-extra summary { cursor: pointer; color: var(--muted); margin-bottom: 8px; }
 .mono { font-family: var(--mono, ui-monospace, monospace); }
 </style>

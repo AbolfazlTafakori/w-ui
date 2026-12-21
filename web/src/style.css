@@ -167,7 +167,7 @@ html[lang='fa'] {
    direction from its first letter: a Persian sentence then ends with its
    full stop on the left, where it belongs, instead of the stop jumping to
    the far end of an LTR line. */
-html[lang='fa'] :is(p, li, h1, h2, h3, h4, label, td, th, small, .aalert, .aalert *, .banner, .banner *, .hint, .aform-extra, .muted, .stat-label, .amodal-title, .acollapse-label, .menu-item, .amenu-item):not(.ltr):not(.num) {
+html[lang='fa'] :is(p, li, h1, h2, h3, h4, label, td, th, small, .aalert, .aalert *, .notice, .notice *, .hint, .aform-extra, .muted, .stat-label, .amodal-title, .acollapse-label, .menu-item, .amenu-item):not(.ltr):not(.num) {
   unicode-bidi: plaintext;
 }
 
@@ -807,7 +807,7 @@ tbody tr:hover {
 }
 
 /* ══════════ banners, toast ══════════ */
-.banner {
+.notice {
   display: flex;
   gap: 11px;
   align-items: flex-start;
@@ -820,24 +820,24 @@ tbody tr:hover {
   color: var(--ink-2);
   line-height: 1.55;
 }
-.banner svg {
+.notice svg {
   flex-shrink: 0;
   margin-top: 2px;
 }
-.banner.warn {
+.notice.warn {
   background: var(--warn-soft);
   border-color: color-mix(in srgb, var(--warn) 40%, transparent);
   color: var(--ink);
 }
-.banner.warn svg {
+.notice.warn svg {
   color: var(--warn);
 }
-.banner.bad {
+.notice.bad {
   background: var(--bad-soft);
   border-color: color-mix(in srgb, var(--bad) 40%, transparent);
   color: var(--ink);
 }
-.banner.bad svg {
+.notice.bad svg {
   color: var(--bad);
 }
 
@@ -984,7 +984,7 @@ pre.config {
   .main:has(.api-docs) {
     padding-top: 64px;
   }
-  .main > .banner { margin-top: 48px; }
+  .main > .notice { margin-top: 48px; }
 }
 
 /* Phone: everything goes single file and the dialog fills the screen. */
@@ -1478,20 +1478,20 @@ code.readonly {
   text-align: end;
 }
 
-.banner.stack {
+.notice.stack {
   display: block;
 }
-.banner-head {
+.notice-head {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-bottom: 6px;
 }
-.banner.stack ul {
+.notice.stack ul {
   margin: 0;
   padding-inline-start: 26px;
 }
-.banner.stack li {
+.notice.stack li {
   margin: 2px 0;
 }
 
@@ -1609,12 +1609,12 @@ code.readonly {
 .empty-state p {
   margin: 0;
 }
-.banner.info {
+.notice.info {
   border-color: var(--line);
   background: var(--surface-2);
   color: var(--ink-2);
 }
-.banner.info p {
+.notice.info p {
   margin: 0;
 }
 .cell-link {

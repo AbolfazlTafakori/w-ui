@@ -50,7 +50,7 @@ const lines = computed(() =>
 </script>
 
 <template>
-  <div v-if="lines.length" class="banner warn problems" role="status">
+  <div v-if="lines.length" class="notice warn problems" role="status">
     <Icon name="alert" :size="15" />
     <ul>
       <li v-for="l in lines" :key="l.key">
