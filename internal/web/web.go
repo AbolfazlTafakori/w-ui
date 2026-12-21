@@ -167,7 +167,10 @@ func Handler(base string) (http.Handler, error) {
 		if strings.HasPrefix(name, "assets/") {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {
-			w.Header().Set("Cache-Control", "no-cache")
+			// A top-level file that is not a hashed asset (a favicon, say) can
+			// change from one build to the next under the same name, so it is
+			// never cached either -- the same staleness the shell would have.
+			w.Header().Set("Cache-Control", "no-store")
 		}
 
 		// The precompressed copy, when there is one and the caller takes it.
@@ -191,7 +194,15 @@ func serveIndex(w http.ResponseWriter, r *http.Request, index, indexGz []byte, e
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
+	// no-store, not no-cache: the app shell points at the hashed asset files of
+	// one build, and after an update it must point at the new ones. "no-cache"
+	// only asks the browser to revalidate, and this shell carries no ETag or
+	// Last-Modified to revalidate against, so a browser that cannot revalidate
+	// (or chooses not to) keeps serving the old shell -- which keeps loading the
+	// old, immutable-cached assets, and the panel is stuck on the previous
+	// version until its cache is cleared by hand. "no-store" forbids caching the
+	// shell at all, so every load fetches the current one; it is ~1 KB gzipped.
+	w.Header().Set("Cache-Control", "no-store")
 	if indexGz != nil && acceptsGzip(r) {
 		h := w.Header()
 		h.Set("Content-Encoding", "gzip")
