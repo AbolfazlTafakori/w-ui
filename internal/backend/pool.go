@@ -315,15 +315,25 @@ func (p *Pool) openLocked(ctx context.Context, iface *model.Interface, loud bool
 
 func (p *Pool) record(id uint, drv Backend, fp string, err error) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	prev := p.open[id]
 	e := entry{drv: drv, fp: fp, lastErr: err}
 	if err != nil {
-		e.failingSince = p.open[id].failingSince
+		e.failingSince = prev.failingSince
 		if e.failingSince.IsZero() {
 			e.failingSince = time.Now().UTC()
 		}
 	}
 	p.open[id] = e
+	p.mu.Unlock()
+
+	// A failed reopen replaces an open driver with a nil one. The old driver is
+	// finished with -- nothing reads the entry again -- so close it rather than
+	// drop it on the floor: for a driver that holds a device or a socket (not
+	// the file-based engine drivers) that would leak one every time an unhealthy
+	// tunnel fails to come back. Closed outside the lock, since Close can block.
+	if prev.drv != nil && prev.drv != drv {
+		_ = prev.drv.Close()
+	}
 }
 
 // FailingSince is when an interface began to fail to open, zero while it

@@ -13,6 +13,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	_ "net/http/pprof" // registers the debug handlers on DefaultServeMux, served only when WUI_PPROF is set
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -91,6 +92,21 @@ func run() error {
 		return err
 	}
 	log.Info("starting", "version", version, "listen", cfg.Listen, "scheme", cfg.Scheme())
+
+	// A profiling server, off unless WUI_PPROF names an address. It serves Go's
+	// pprof endpoints (goroutine, heap, ...) so a leak or a hang on a live panel
+	// can be read from the running process rather than guessed at. Kept on its
+	// own listener, never on the panel or owner port, and meant for loopback
+	// only (WUI_PPROF=127.0.0.1:6060): these endpoints are unauthenticated and
+	// expose internals, so anything that can reach them can profile the panel.
+	if addr := os.Getenv("WUI_PPROF"); addr != "" {
+		log.Warn("pprof debug server enabled; bind it to loopback only and do not expose it", "addr", addr)
+		go func() {
+			if err := http.ListenAndServe(addr, nil); err != nil {
+				log.Error("pprof debug server stopped", "addr", addr, "error", err)
+			}
+		}()
+	}
 
 	// Before anything else, and before the database is even opened.
 	//

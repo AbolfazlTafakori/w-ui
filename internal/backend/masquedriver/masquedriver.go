@@ -105,7 +105,10 @@ func (d *Driver) Open(ctx context.Context, iface *model.Interface) error {
 		d.written = time.Now()
 	}
 	d.mu.Unlock()
-	if starts || started {
+	// Not on the reconciler's retry: no operator is waiting there, and a tunnel
+	// whose agent never answers must not cost the pass its report wait every
+	// tick (backend.WithNoReportWait, set by the pool for that path).
+	if (starts || started) && !backend.ReportWaitDisabled(ctx) {
 		awaitReport(ctx, paths.Report(), agentkit.OpenWait)
 	}
 	return d.agentError(true)

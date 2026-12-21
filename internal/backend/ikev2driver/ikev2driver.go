@@ -142,7 +142,10 @@ func (d *Driver) Open(ctx context.Context, iface *model.Interface) error {
 	if _, err := d.write(iface, kept); err != nil {
 		return err
 	}
-	if starts {
+	// Not on the reconciler's retry: no operator is waiting there, and a tunnel
+	// whose agent never answers must not cost the pass its report wait every
+	// tick (backend.WithNoReportWait, set by the pool for that path).
+	if starts && !backend.ReportWaitDisabled(ctx) {
 		agentkit.AwaitReport(ctx, paths, agentkit.OpenWait)
 	}
 	return d.agentError(true)

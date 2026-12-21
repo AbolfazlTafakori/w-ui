@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
@@ -409,7 +410,7 @@ func (r *Reconciler) Tick(ctx context.Context) {
 	defer r.ticking.Store(false)
 
 	started := time.Now()
-	err := r.reconcile(ctx)
+	err := r.safeReconcile(ctx)
 
 	r.mu.Lock()
 	r.stats.Ticks++
@@ -430,6 +431,24 @@ func (r *Reconciler) Tick(ctx context.Context) {
 	if err != nil {
 		r.log.Error("reconcile failed", "error", err)
 	}
+}
+
+// safeReconcile runs one pass and turns a panic into an error instead of
+// letting it take the whole panel down. A panic anywhere in the pass used to
+// kill the process; under Restart=always that reads as the panel crashing every
+// few minutes and dropping every customer's tunnel with it. Here the pass is
+// contained: the panic becomes the tick's error (so it shows on the health
+// page and in the problems list), and the full stack is logged so it can still
+// be found and fixed rather than silently swallowed.
+func (r *Reconciler) safeReconcile(ctx context.Context) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			r.log.Error("reconcile panicked; the panel kept running and will retry next tick",
+				"panic", p, "stack", string(debug.Stack()))
+			err = fmt.Errorf("reconcile panicked: %v", p)
+		}
+	}()
+	return r.reconcile(ctx)
 }
 
 func (r *Reconciler) reconcile(ctx context.Context) error {

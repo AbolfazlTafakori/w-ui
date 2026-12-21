@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -200,6 +201,18 @@ func (p *Proxy) open(a netip.Addr) (*listener, error) {
 	return l, nil
 }
 
+// recoverQuery keeps one malformed or hostile query from taking the panel down.
+// The DNS handlers run on untrusted input straight off the wire, and a panic in
+// a handler goroutine would otherwise kill the whole process. Deferred at the
+// top of each handler: the query is dropped and the stack logged so a parser
+// bug can still be found.
+func (p *Proxy) recoverQuery(kind string) {
+	if r := recover(); r != nil {
+		p.log.Error("dns: a query handler panicked; the query was dropped",
+			"transport", kind, "panic", r, "stack", string(debug.Stack()))
+	}
+}
+
 func (p *Proxy) serveUDP(c *net.UDPConn) {
 	buf := make([]byte, 4096)
 	for {
@@ -209,6 +222,7 @@ func (p *Proxy) serveUDP(c *net.UDPConn) {
 		}
 		q := append([]byte(nil), buf[:n]...)
 		go func() {
+			defer p.recoverQuery("udp")
 			if resp := p.handle(q, false); resp != nil {
 				// A packet to a peer on a lossy link or one being torn down: the protocol retries or the session is ending.
 				_, _ = c.WriteToUDP(resp, from)
@@ -224,6 +238,7 @@ func (p *Proxy) serveTCP(l net.Listener) {
 			return
 		}
 		go func() {
+			defer p.recoverQuery("tcp")
 			defer conn.Close()
 			// A socket option: a socket that will not take it fails on its next read or write, where that error is handled.
 			_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
