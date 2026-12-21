@@ -112,7 +112,10 @@ func (d *Driver) Open(ctx context.Context, iface *model.Interface) error {
 	if (starts || started) && !backend.ReportWaitDisabled(ctx) {
 		awaitReport(ctx, paths.Report(), agentkit.OpenWait)
 	}
-	return d.agentError(true)
+	// The state is written; the engine answering is a readiness question, not an
+	// open failure. Wrapped so the pool keeps this driver and keeps its accounts
+	// in sync rather than dropping it and leaving the server with no users.
+	return backend.EngineStarting(d.agentError(true))
 }
 
 // Sync describes exactly the given accounts to the agent.

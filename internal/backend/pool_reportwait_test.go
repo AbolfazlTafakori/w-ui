@@ -93,6 +93,69 @@ func TestSyncDoesNotWaitOnEnginesThatNeverReport(t *testing.T) {
 	}
 }
 
+const startProto = model.Protocol("starttest")
+
+// startingDriver stands in for a report engine whose state is written but whose
+// agent has not confirmed it is up: Open returns EngineStarting, Health keeps
+// failing, and Sync records how many accounts it was handed.
+type startingDriver struct {
+	downDriver
+	opens *atomic.Int32
+	accts *atomic.Int32
+}
+
+func (d *startingDriver) Protocol() model.Protocol { return startProto }
+func (d *startingDriver) Open(context.Context, *model.Interface) error {
+	d.opens.Add(1)
+	return EngineStarting(errNeverReports)
+}
+func (d *startingDriver) Health(context.Context) error { return errNeverReports }
+func (d *startingDriver) Sync(_ context.Context, want []DesiredAccount) (SyncReport, error) {
+	d.accts.Store(int32(len(want)))
+	return SyncReport{}, nil
+}
+
+// A report engine that is configured but still starting must be kept in the
+// pool, not dropped: the reconciler only syncs accounts to the drivers the pool
+// holds, so dropping it would leave the engine's config with no users and
+// reject every client. It must also not be reopened every tick, since rewriting
+// the same state does not start it.
+func TestAConfiguringEngineIsKeptSoItsAccountsStillSync(t *testing.T) {
+	opens, accts := new(atomic.Int32), new(atomic.Int32)
+	Register(startProto, func() Backend { return &startingDriver{opens: opens, accts: accts} })
+	t.Cleanup(func() {
+		regMu.Lock()
+		delete(registry, startProto)
+		regMu.Unlock()
+	})
+	p := NewPool(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	iface := model.Interface{ID: 1, Name: "x", Protocol: startProto, Enabled: true,
+		CreatedAt: time.Now().Add(-time.Hour)}
+
+	p.Sync(context.Background(), []model.Interface{iface})
+
+	b, ok := p.All()[1]
+	if !ok {
+		t.Fatal("a configuring engine was dropped from the pool; its accounts would never reach the engine")
+	}
+	if !errors.Is(p.ErrorFor(1), ErrEngineStarting) {
+		t.Fatalf("its starting status was not recorded: %v", p.ErrorFor(1))
+	}
+	// The reconciler can now push accounts to it -- the whole point.
+	if _, err := b.Sync(context.Background(), []DesiredAccount{{ID: 1, Secret: "u"}}); err != nil {
+		t.Fatal(err)
+	}
+	if accts.Load() != 1 {
+		t.Fatalf("accounts synced = %d, want 1", accts.Load())
+	}
+	// Two more passes: it is kept, not thrashed open again.
+	p.Sync(context.Background(), []model.Interface{iface})
+	p.Sync(context.Background(), []model.Interface{iface})
+	if opens.Load() != 1 {
+		t.Fatalf("opens = %d, want 1: a configuring engine must not be reopened every tick", opens.Load())
+	}
+}
+
 // An operator opening one is still told what happened, so it still waits --
 // and the wait is the caller's to bound through the context.
 func TestAnOperatorsOpenStillWaitsAndIsBoundedByItsContext(t *testing.T) {

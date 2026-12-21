@@ -2,6 +2,7 @@ package backend
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -234,7 +235,19 @@ func (p *Pool) Sync(ctx context.Context, ifaces []model.Interface) {
 			// customer could connect, and nothing would ever bring it back.
 			err := e.drv.Health(ctx)
 			if err == nil {
+				if e.lastErr != nil {
+					p.setErr(iface.ID, nil) // it has come up; clear the starting status
+				}
 				continue // leave its customers alone
+			}
+			if errors.Is(e.lastErr, ErrEngineStarting) {
+				// A report engine that is configured but still not confirmed:
+				// reopening only rewrites the same state and does not start it,
+				// so keep it -- its accounts stay in sync through the apply pass
+				// -- and just refresh its status rather than thrash and log every
+				// tick.
+				p.setErr(iface.ID, EngineStarting(err))
+				continue
 			}
 			p.log.Warn("an open tunnel reports itself unhealthy; reopening",
 				"interface", iface.Name, "error", err)
@@ -287,6 +300,28 @@ func (p *Pool) openLocked(ctx context.Context, iface *model.Interface, loud bool
 		ctx = WithNoReportWait(ctx)
 	}
 	if err := drv.Open(ctx, iface); err != nil {
+		if errors.Is(err, ErrEngineStarting) {
+			// Configured, but the engine has not confirmed it is up. Keep the
+			// driver rather than dropping it: the reconciler only syncs accounts
+			// to the drivers the pool holds, so dropping this one would leave the
+			// engine's config with no users and reject every client. Its status
+			// still shows through ErrorFor, and the old driver, if any, is closed.
+			p.mu.Lock()
+			old := p.open[iface.ID]
+			fs := old.failingSince
+			if fs.IsZero() {
+				fs = time.Now().UTC()
+			}
+			p.open[iface.ID] = entry{drv: drv, fp: fingerprint(iface), lastErr: err, failingSince: fs}
+			p.mu.Unlock()
+			if old.drv != nil && old.drv != drv {
+				_ = old.drv.Close()
+			}
+			if !loud {
+				p.logOnce(iface, err)
+			}
+			return err
+		}
 		p.record(iface.ID, nil, "", err)
 		if !loud {
 			// The reconciler retries every tick; saying so each time would bury
@@ -334,6 +369,25 @@ func (p *Pool) record(id uint, drv Backend, fp string, err error) {
 	if prev.drv != nil && prev.drv != drv {
 		_ = prev.drv.Close()
 	}
+}
+
+// setErr updates just the status of an already-open driver: a configuring
+// engine that has now come up (err nil), or one still not confirmed. The driver
+// itself is left in place so its accounts stay in sync.
+func (p *Pool) setErr(id uint, err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e, ok := p.open[id]
+	if !ok {
+		return
+	}
+	e.lastErr = err
+	if err == nil {
+		e.failingSince = time.Time{}
+	} else if e.failingSince.IsZero() {
+		e.failingSince = time.Now().UTC()
+	}
+	p.open[id] = e
 }
 
 // FailingSince is when an interface began to fail to open, zero while it

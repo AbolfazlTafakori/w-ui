@@ -223,7 +223,12 @@ func (s *Server) interfaceViews(r *http.Request) ([]interfaceView, error) {
 		// driver for it: reported as running when the node itself is answering,
 		// which is as much as can be known from here.
 		if v.NodeLocal || v.NodeName == "" {
-			_, v.Running = s.pool.Get(list[i].ID)
+			// Open AND confirmed up. A report engine that is configured but whose
+			// agent has not answered is kept open so its accounts stay in sync,
+			// yet it is not carrying anyone, so it is not "running" until its
+			// status clears -- the same test the health metric uses.
+			_, open := s.pool.Get(list[i].ID)
+			v.Running = open && s.pool.ErrorFor(list[i].ID) == nil
 		} else {
 			v.Running = v.NodeUp && list[i].Enabled
 		}
