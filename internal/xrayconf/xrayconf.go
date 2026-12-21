@@ -143,6 +143,25 @@ func DecodeState(raw []byte) (*State, error) {
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return nil, fmt.Errorf("%w: state is not JSON: %v", ErrInvalid, err)
 	}
+	if s.Version == 1 {
+		// A state the previous release wrote carried a single inbound under
+		// "interface". Migrate it to the list this build reads, so an upgrade
+		// keeps serving that inbound without a gap -- the agent reads the old
+		// file, finds the same inbound, and never takes xray down -- rather than
+		// refusing it and dropping every device until the panel rewrites the
+		// state in the new shape.
+		var legacy struct {
+			Interface Iface `json:"interface"`
+		}
+		if err := json.Unmarshal(raw, &legacy); err != nil {
+			return nil, fmt.Errorf("%w: v1 state is not readable: %v", ErrInvalid, err)
+		}
+		s.Version = SchemaVersion
+		s.Interfaces = nil
+		if legacy.Interface.ID != 0 {
+			s.Interfaces = []Iface{legacy.Interface}
+		}
+	}
 	if s.Version != SchemaVersion {
 		return nil, fmt.Errorf("%w: state version %d, this build reads %d", ErrInvalid, s.Version, SchemaVersion)
 	}

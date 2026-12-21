@@ -53,6 +53,24 @@ func TestReportRoundTrips(t *testing.T) {
 	}
 }
 
+// A state the previous release wrote -- one inbound under "interface", version
+// 1 -- is migrated to the list this build reads, so an upgrade keeps serving
+// that inbound rather than dropping every device on it.
+func TestV1StateMigratesToV2(t *testing.T) {
+	v1 := []byte(`{"version":1,"interface":{"id":7,"name":"xr0","port":443,"inbound":{"variant":"vless"},"accounts":[{"id":1,"secret":"uuid-1","email":"acct-1@wui","flow":"xtls-rprx-vision"}]}}`)
+	st, err := DecodeState(v1)
+	if err != nil {
+		t.Fatalf("a v1 state should migrate, got: %v", err)
+	}
+	if st.Version != SchemaVersion || len(st.Interfaces) != 1 {
+		t.Fatalf("not migrated to the current schema: %+v", st)
+	}
+	i := st.Interfaces[0]
+	if i.ID != 7 || i.Port != 443 || len(i.Accounts) != 1 || i.Accounts[0].Secret != "uuid-1" || i.Accounts[0].Flow != "xtls-rprx-vision" {
+		t.Fatalf("migration lost data: %+v", i)
+	}
+}
+
 // A state or report of another schema is refused, not read as if its fields
 // meant what this build expects.
 func TestWrongSchemaIsRefused(t *testing.T) {
