@@ -1753,9 +1753,16 @@ build_from_tarball() {
 # question falls back to its flag, its environment variable, or its default.
 open_tty() {
   INTERACTIVE=0
-  [[ "$ASSUME_YES" == 1 ]] && return 0
-  if [[ -e /dev/tty ]] && exec 3<>/dev/tty 2>/dev/null; then
+  # fd 3 is where prompts and notices go (tty_out), kept apart from stdout so a
+  # captured install still shows them on screen. It must always be open, or an
+  # unattended run's `printf … >&3` fails with "Bad file descriptor". When there
+  # is no terminal to attach it to, point it at /dev/null: the writes vanish, as
+  # they should when nobody is watching, and nothing is ever read from it unless
+  # INTERACTIVE is 1.
+  if [[ "$ASSUME_YES" != 1 && -e /dev/tty ]] && exec 3<>/dev/tty 2>/dev/null; then
     INTERACTIVE=1
+  else
+    exec 3>/dev/null
   fi
   return 0
 }
