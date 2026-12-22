@@ -375,6 +375,20 @@ func (s *Service) writeArchive(ctx context.Context, w io.Writer, dbSnapshot stri
 				return filepath.SkipDir
 			}
 		}
+		// An OpenVPN interface writes while it runs: its log (log-append, so it
+		// only ever grows), its status file every ten seconds, its pid and the
+		// scratch files under tmp. None of it is data, and the log alone can
+		// outgrow the archive -- a 509 MB log in a 50 MB backup that Telegram
+		// then refuses. The interface's configuration, keys and credentials in
+		// the same directory are data and are still archived (ovpnRuntime).
+		if rel, err := filepath.Rel(root, clean); err == nil {
+			if isOvpnRuntime(filepath.ToSlash(rel), d.IsDir()) {
+				if d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+		}
 		// A dump waiting to be loaded is not data yet.
 		// Nor one that failed to load and was set aside for the operator to
 		// look at: the whole database in the clear, which a backup would
@@ -588,6 +602,34 @@ var runtimeDirs = []string{updateStageDir, "l2tp", "pptp", "ikev2", "openconnect
 // updateStageDir is where a downloaded update waits for the root helper,
 // inside the data directory.
 const updateStageDir = "update"
+
+// ovpnRuntimeFiles are the files an OpenVPN interface rewrites while it runs,
+// inside its own directory under openvpn/ in the data directory. Every one is
+// either recreated by OpenVPN at start or of no interest after a restart, and
+// openvpn.log in particular is only ever appended to, so archiving it makes
+// every backup carry the server's whole history.
+var ovpnRuntimeFiles = []string{"openvpn.log", "status", "openvpn.pid", "management.sock"}
+
+// isOvpnRuntime reports whether a path in the data directory, slash-separated
+// and relative to it, is one of an OpenVPN interface's runtime files or the
+// tmp directory it writes its short-lived scratch files into. The rest of the
+// interface directory -- server.conf, the certificates, the keys, the
+// credentials, ccd -- is data and stays in the archive.
+func isOvpnRuntime(rel string, isDir bool) bool {
+	parts := strings.Split(strings.Trim(filepath.ToSlash(filepath.Clean("/"+rel)), "/"), "/")
+	if len(parts) != 3 || parts[0] != "openvpn" || parts[1] == "" {
+		return false
+	}
+	if isDir {
+		return parts[2] == "tmp"
+	}
+	for _, name := range ovpnRuntimeFiles {
+		if parts[2] == name {
+			return true
+		}
+	}
+	return false
+}
 
 // isRuntime reports whether a path in an archive, slash-separated and
 // relative to the data directory, lies under one of runtimeDirs.
