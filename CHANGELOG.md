@@ -4,6 +4,18 @@ All notable changes to W-UI are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [3.4.3] — 2026-12-22
+
+### Fixed
+- **Several native xray inbounds run side by side.** One xray process now serves every native inbound through a coordinator; before, a second xray-native interface overwrote the first's state and dropped its inbound. An upgrade reads the old single-inbound state and carries it across without a break, and a device's accounts are written even while the engine is still coming up, so an imported configuration works at once.
+- **The sing-box and xray engines start reliably on a fresh install and across upgrades.** The sing-box agent shared a systemd unit name with the engine it supervises, so it restarted itself out of existence after the first inbound and later inbounds never loaded; it now runs under its own unit. The xray agent had no install units at all, so xray never started on a clean install; it now gets them, the way sing-box does. And each engine's status report is written so the panel's own user can read it, so usage and online state reach the panel again.
+- **A starting or crashing engine can no longer freeze the panel.** An engine that is still coming up, or one that panics, is handled without taking the whole panel down with it.
+- **An update is never stuck behind a stale page.** The app shell is served fresh every time rather than from a cached copy, and the panel's assets are gzipped. Class names that looked like ad slots were renamed, so content blockers stop hiding parts of the panel.
+
+### Changed
+- **The interface list names each native xray inbound by its own protocol** — VLESS, VMess, Trojan or Shadowsocks — and shows its real transport, instead of the generic "xray-native", so a holder with many inbounds tells them apart at a glance.
+- **A language change applies instantly across the panel**, not only on the save-gated Settings page, and never reverts; the Settings and Engine sidebar submenus close after a pick; and a QR code renders above the form that opens it. The Russian, Turkish and Chinese catalogs were filled in.
+
 ## [3.4.2] — 2026-12-16
 
 ### Fixed
