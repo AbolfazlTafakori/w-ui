@@ -9,6 +9,10 @@ describe('a tunnel’s row', () => {
     expect(transportTag({ protocol: 'wireguard' })).toBe('UDP')
     expect(transportTag({ protocol: 'xray', xui: { network: 'ws', security: 'tls' } })).toBe('WS · tls')
     expect(protoTag({ protocol: 'xray', xui: { kind: 'vless' } })).toBe('vless')
+    // A native xray inbound shows its own protocol, not the generic "xray-native".
+    expect(protoTag({ protocol: 'xray-native', xray: { variant: 'vmess' } })).toBe('vmess')
+    expect(protoTag({ protocol: 'xray-native', xray: { variant: 'trojan' } })).toBe('trojan')
+    expect(protoTag({ protocol: 'xray-native' })).toBe('xray')
     // Native xray rides TCP by default -- it must never fall through to the UDP catch-all.
     expect(transportTag({ protocol: 'xray-native', xray: { variant: 'vless', transport: 'tcp', security: 'reality' } })).toBe('TCP · reality')
     expect(transportTag({ protocol: 'xray-native', xray: { variant: 'shadowsocks', transport: 'tcp', security: 'none' } })).toBe('TCP')

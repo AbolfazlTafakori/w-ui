@@ -10,6 +10,10 @@ import { store, t } from '../store.js'
 // for the rest. A 3x-ui inbound shows what it is
 // there: VLESS over TCP with Reality, say.
 export function protoTag(i) {
+  // A native xray inbound reads as its own protocol -- VLESS, VMess, Trojan or
+  // Shadowsocks -- not the generic "xray-native", so a panel holder tells one
+  // row from the next at a glance, the way the sing-box protocols already do.
+  if (i.protocol === 'xray-native') return i.xray?.variant || 'xray'
   return i.protocol === 'xray' ? (i.xui?.kind || 'xray') : i.protocol
 }
 export function transportTag(i) {
