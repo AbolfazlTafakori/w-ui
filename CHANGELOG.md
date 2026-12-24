@@ -13,6 +13,7 @@ All notable changes to W-UI are recorded here. The format follows
 
 ### Fixed
 - **An admin can save a reseller who holds more than the admin could give.** A server or traffic allowance the owner gave a reseller directly made every edit by their admin fail, even one that did not touch it.
+- **`w-ui update` no longer says it updated when it could not.** With GitHub out of reach the menu downloaded nothing, ran nothing and reported "Update is complete". The script is now downloaded in full and checked before it runs, retried when the connection drops, and a failure is said as one and ends with an error status. The same goes for the dev channel, for installing a particular version and for installing from the menu.
 
 ## [3.4.3] — 2026-12-22
 

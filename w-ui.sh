@@ -253,8 +253,29 @@ setting_value() {
     panel_cli setting show 2> /dev/null | grep -E "^$1: " | head -1 | cut -d' ' -f2-
 }
 
+# run_published downloads one of the scripts W-UI publishes and runs it with the
+# arguments after its name, answering with its exit status. Downloaded whole
+# first: `bash <(curl ...)` runs nothing at all when the download fails, and
+# calls that a success -- "Update is complete" on a panel that had not changed.
+# In a directory of its own, as install.sh takes a w-ui.sh lying next to it.
+run_published() {
+    local name="$1" dir rc
+    shift
+    dir="$(mktemp -d)" || return 1
+    if ! curl -fsSL --connect-timeout 20 --retry 3 --retry-delay 2 "${REPO_RAW}/${name}" -o "$dir/$name" ||
+        [[ "$(head -c 2 "$dir/$name" 2> /dev/null)" != '#!' ]] || ! bash -n "$dir/$name" 2> /dev/null; then
+        rm -rf "$dir"
+        LOGE "Could not download ${name} from GitHub. Nothing was changed; check the server's connection and try again."
+        return 1
+    fi
+    bash "$dir/$name" "$@"
+    rc=$?
+    rm -rf "$dir"
+    return "$rc"
+}
+
 install() {
-    bash <(curl -Ls "${REPO_RAW}/install.sh")
+    run_published install.sh
     if [[ $? == 0 ]]; then
         if [[ $# == 0 ]]; then
             start
@@ -273,11 +294,15 @@ update() {
         fi
         return 0
     fi
-    bash <(curl -Ls "${REPO_RAW}/update.sh")
-    if [[ $? == 0 ]]; then
-        LOGI "Update is complete, Panel has automatically restarted "
-        before_show_menu
+    if ! run_published update.sh; then
+        LOGE "The update did not finish; the reason is above."
+        if [[ $# == 0 ]]; then
+            before_show_menu
+        fi
+        return 1
     fi
+    LOGI "Update is complete, Panel has automatically restarted "
+    before_show_menu
 }
 
 update_dev() {
@@ -291,11 +316,15 @@ update_dev() {
     fi
     # WUI_UPDATE_TAG tells update.sh to install the dev-latest pre-release
     # instead of the latest stable tag.
-    WUI_UPDATE_TAG="dev-latest" bash <(curl -Ls "${REPO_RAW}/update.sh")
-    if [[ $? == 0 ]]; then
-        LOGI "Dev update is complete, Panel has automatically restarted "
-        before_show_menu
+    if ! WUI_UPDATE_TAG="dev-latest" run_published update.sh; then
+        LOGE "The dev update did not finish; the reason is above."
+        if [[ $# == 0 ]]; then
+            before_show_menu
+        fi
+        return 1
     fi
+    LOGI "Dev update is complete, Panel has automatically restarted "
+    before_show_menu
 }
 
 replace_wui_script() {
@@ -374,7 +403,7 @@ legacy_version() {
     tag_version="${tag_version#v}"
     # Use the entered panel version in the download link
     echo "Downloading and installing panel version $tag_version..."
-    bash <(curl -Ls "${REPO_RAW}/update.sh") "v${tag_version}"
+    run_published update.sh "v${tag_version}"
 }
 
 # Function to handle the deletion of the script file

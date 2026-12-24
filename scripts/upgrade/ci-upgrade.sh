@@ -123,6 +123,15 @@ if [[ "$METHOD" != installer ]]; then
   update-ca-certificates >/dev/null
   cp /etc/hosts "$W/hosts.orig"
   echo "127.0.0.1 api.github.com github.com raw.githubusercontent.com objects.githubusercontent.com codeload.github.com" >> /etc/hosts
+  # Its certificate is on disk before it answers, and the menus of releases
+  # already out take a failed download for an update that worked.
+  answers=""
+  for _ in $(seq 1 60); do
+    curl -fsS --max-time 5 -o /dev/null https://raw.githubusercontent.com/AbolfazlTafakori/w-ui/main/update.sh \
+      2>/dev/null && { answers=1; break; }
+    sleep 0.5
+  done
+  [[ -n "$answers" ]] || { cat "$W/fakegithub.log"; fail "the fake GitHub never answered"; }
 fi
 
 say "the customer pings through the update"
@@ -166,7 +175,7 @@ awk -v a="$last_reply" -v b="$t1" 'BEGIN { exit !(a > b) }' \
 
 say "after the update"
 got="$(/usr/local/bin/wui version 2>/dev/null || true)"
-[[ "$got" == *"$NEW_VERSION"* ]] || fail "the installed binary says $got, not $NEW_VERSION"
+[[ "$got" == *"$NEW_VERSION"* ]] || { tail -40 "$W/menu.log" 2>/dev/null; fail "the installed binary says $got, not $NEW_VERSION"; }
 # wg-unlimited pinged all through the update, so its usage has grown.
 "$W/upgrade" verify -url "$URL" -fixture "$W/fixture" -in-use wg-unlimited || fail "customers, links or tunnels changed"
 "$W/upgrade" snapshot -out "$W/after.json"

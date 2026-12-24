@@ -103,6 +103,7 @@ jobs:
       - run: bash -n install.sh && bash -n w-ui.sh
       - run: bash scripts/test-install-questions.sh install.sh
       - run: bash scripts/test-install-output.sh install.sh
+      - run: bash scripts/test-menu-update.sh w-ui.sh
       - name: shellcheck
         run: |
           sudo apt-get install -y -qq shellcheck >/dev/null
