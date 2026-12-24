@@ -116,7 +116,9 @@ cp "$ROOT/install.sh" "$ROOT/w-ui.sh" "$ROOT/update.sh" "$W/rel/"
 
 if [[ "$METHOD" != installer ]]; then
   say "GitHub, played by tools/upgrade fakegithub"
-  "$W/upgrade" fakegithub -addr :443 -release "$W/rel" -tag "v$NEW_VERSION" -raw "$ROOT" -ca "$W/ca.pem" \
+  # On the one address /etc/hosts gives it: some of GitHub's runners have a
+  # proxy of their own on 127.0.0.2:443, and taking every address then fails.
+  "$W/upgrade" fakegithub -addr 127.0.0.1:443 -release "$W/rel" -tag "v$NEW_VERSION" -raw "$ROOT" -ca "$W/ca.pem" \
     > "$W/fakegithub.log" 2>&1 &
   for _ in $(seq 1 20); do [[ -s "$W/ca.pem" ]] && break; sleep 0.5; done
   cp "$W/ca.pem" /usr/local/share/ca-certificates/wui-upgrade-test.crt
