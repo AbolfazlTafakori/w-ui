@@ -6,6 +6,8 @@ All notable changes to W-UI are recorded here. The format follows
 
 ## [Unreleased]
 
+## [3.4.4] — 2026-12-24
+
 ### Added
 - **A reseller can be moved, customers and all, under another admin** — or from directly under the owner to an admin, or back. The owner does it from the Resellers page, which now says who each reseller is under and shows what the move will do before it is made. Links, passwords, servers and plans stay as they are and nobody is disconnected. The users the reseller was given are taken from the new admin and go back to the old one (only the unspent ones when consumable), and their past traffic can be counted to the new admin too. An admin who is paused, or has not got the users free, is refused. In the API: `POST /api/admins/{id}/move`.
 
