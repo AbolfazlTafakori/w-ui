@@ -28,6 +28,7 @@ import MoreMenu from '../components/MoreMenu.vue'
 import ResellersTable from '../components/resellers/ResellersTable.vue'
 import ResellerCards from '../components/resellers/ResellerCards.vue'
 import RemoveDialog from '../components/resellers/RemoveDialog.vue'
+import MoveDialog from '../components/resellers/MoveDialog.vue'
 import BulkDialog from '../components/resellers/BulkDialog.vue'
 
 // Which tier this page is: the admins the owner creates, or the resellers.
@@ -58,6 +59,7 @@ const pending = ref(new Set())
 
 const formFor = ref(null) // {} to add, { admin } to edit
 const removing = ref(null)
+const moving = ref(null) // the reseller being moved under another admin
 const busy = ref(false)
 
 const nf = (n) => Number(n || 0).toLocaleString(store.locale)
@@ -85,6 +87,21 @@ onMounted(load)
 // This tier only: the admins the owner manages, or the resellers. Never the
 // owner, who is a row with every column empty.
 const rows = computed(() => operators.value.filter((a) => a.role === props.kind))
+
+// Who each reseller is under, for the owner, who alone moves them. Null for an
+// admin, whose list is only their own, and with no admin and nobody under one
+// there is nowhere to move to.
+const adminNames = computed(() => {
+  if (!store.admin?.managesPanel || props.kind !== 'reseller') return null
+  const admins = operators.value.filter((a) => a.role === 'admin')
+  if (!admins.length && !rows.value.some((a) => a.parentAdminId)) return null
+  return Object.fromEntries(admins.map((a) => [a.id, a.username]))
+})
+
+async function moved() {
+  moving.value = null
+  await load({ quiet: true })
+}
 
 // --- Finding one. -----------------------------------------------------------
 //
@@ -437,7 +454,9 @@ async function saved() {
             @toggle="toggleOne"
             @toggle-all="toggleAll"
             @edit="(a) => (formFor = { admin: a })"
+            :admins="adminNames"
             @reset="resetUsage"
+            @move="(a) => (moving = a)"
             @remove="(a) => askRemove([a])"
             @enable="setEnabled"
           />
@@ -452,7 +471,9 @@ async function saved() {
             @toggle="toggleOne"
             @toggle-all="toggleAll"
             @edit="(a) => (formFor = { admin: a })"
+            :admins="adminNames"
             @reset="resetUsage"
+            @move="(a) => (moving = a)"
             @remove="(a) => askRemove([a])"
             @enable="setEnabled"
           />
@@ -470,6 +491,8 @@ async function saved() {
     @close="formFor = null"
     @saved="saved"
   />
+
+  <MoveDialog v-if="moving" :reseller="moving" :operators="operators" @close="moving = null" @done="moved" />
 
   <RemoveDialog v-if="removing" :removing="removing" :busy="busy" @close="removing = null" @remove="remove" />
 

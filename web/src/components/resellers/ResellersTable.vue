@@ -14,8 +14,11 @@ const props = defineProps({
   servers: { type: Array, required: true },
   allSelected: { type: Boolean, default: false },
   someSelected: { type: Boolean, default: false },
+  // The admins' names by id, given to the owner alone: who each reseller is
+  // under, and the button that moves them.
+  admins: { type: Object, default: null },
 })
-defineEmits(['toggle', 'toggle-all', 'edit', 'reset', 'remove', 'enable'])
+defineEmits(['toggle', 'toggle-all', 'edit', 'reset', 'move', 'remove', 'enable'])
 
 const serverName = (id) => props.servers.find((s) => s.id === id)?.name || `#${id}`
 const serverProto = (id) => props.servers.find((s) => s.id === id)?.protocol
@@ -27,7 +30,7 @@ const serverProto = (id) => props.servers.find((s) => s.id === id)?.protocol
       <thead>
         <tr>
           <th class="sel"><input type="checkbox" class="acheck" :checked="allSelected" :indeterminate="someSelected" :aria-label="t('action.selectAll')" @change="$emit('toggle-all', $event.target.checked)" /></th>
-          <th style="width: 110px">{{ t('table.actions') }}</th>
+          <th style="width: 140px">{{ t('table.actions') }}</th>
           <th style="width: 70px">{{ t('table.enabled') }}</th>
           <th style="width: 200px">{{ t('admins.reseller') }}</th>
           <th style="width: 110px">{{ t('admins.status') }}</th>
@@ -45,6 +48,7 @@ const serverProto = (id) => props.servers.find((s) => s.id === id)?.protocol
             <div class="aspace" style="gap: 4px; flex-wrap: nowrap">
               <button class="abtn text sm" :title="t('action.edit')" :aria-label="t('action.edit')" @click="$emit('edit', a)"><AntIcon name="EditOutlined" /></button>
               <button v-if="a.role === 'reseller' && a.quotaBytes" class="abtn text sm" :title="t('admins.resetUsage')" :aria-label="t('admins.resetUsage')" :disabled="pending.has(a.id)" @click="$emit('reset', a)"><AntIcon name="RetweetOutlined" /></button>
+              <button v-if="admins && a.role === 'reseller'" class="abtn text sm" :title="t('admins.move.title')" :aria-label="t('admins.move.title')" @click="$emit('move', a)"><AntIcon name="SwapOutlined" /></button>
               <button class="abtn text sm danger" :title="t('action.delete')" :aria-label="t('action.delete')" @click="$emit('remove', a)"><AntIcon name="DeleteOutlined" /></button>
             </div>
           </td>
@@ -55,6 +59,7 @@ const serverProto = (id) => props.servers.find((s) => s.id === id)?.protocol
             <div class="who">
               <span class="name ltr">{{ a.username }}</span>
               <span v-if="a.role === 'admin'" class="sub"><span class="atag geekblue" style="margin: 0">{{ t('admins.role.admin') }}</span></span>
+              <span v-if="admins && a.parentAdminId" class="sub" dir="auto">{{ t('admins.under', { name: admins[a.parentAdminId] || `#${a.parentAdminId}` }) }}</span>
               <span v-if="a.note" class="sub" :title="a.note">{{ a.note }}</span>
               <span v-if="a.groupName" class="sub" :title="t('admins.groupHint')"><AntIcon name="TagsOutlined" /> {{ a.groupName }}</span>
             </div>

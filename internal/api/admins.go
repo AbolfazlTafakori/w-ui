@@ -160,6 +160,35 @@ func (s *Server) handleResetAdminUsage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, admin)
 }
 
+// handleMoveAdmin puts a reseller, with their customers, under another admin
+// or directly under the owner.
+func (s *Server) handleMoveAdmin(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var in operators.MoveInput
+	if !decode(w, r, &in) {
+		return
+	}
+	if in.DryRun {
+		changedNothing(w)
+	}
+	res, err := s.admins.Move(r.Context(), id, in)
+	if err != nil {
+		fail(w, s.log, err)
+		return
+	}
+	if !in.DryRun {
+		s.log.Warn("reseller moved", "reseller", id, "to", in.To, "customers", res.Customers,
+			"unitsTaken", res.UnitsTaken, "unitsReturned", res.UnitsReturned,
+			"carryUsage", in.CarryUsage, "by", adminName(r), "ip", clientIP(r))
+		// At once: customers whose old admin was paused are back on now.
+		s.reconcileNow()
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 // reconcileNow asks the sweep to run rather than waiting for its next tick.
 // A change an owner just made to an operator must show on the customers'
 // tunnels now, not in a minute.

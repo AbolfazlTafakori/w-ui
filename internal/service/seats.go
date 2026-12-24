@@ -16,6 +16,7 @@ import (
 	"github.com/abolfazl/w-ui/internal/capacity"
 	"github.com/abolfazl/w-ui/internal/database/model"
 	"github.com/abolfazl/w-ui/internal/ipam"
+	"github.com/abolfazl/w-ui/internal/membership"
 )
 
 // What a customer costs an operator in users, settled in one place.
@@ -276,6 +277,10 @@ func SettleChange(ctx context.Context, db *gorm.DB, ids []uint, rule SeatRule, c
 		}
 		made, err := change(tx)
 		if err != nil {
+			return err
+		}
+		// Under whoever is over their owner now, not when the request began.
+		if err := membership.Restamp(tx, made); err != nil {
 			return err
 		}
 		all := append(append([]uint(nil), ids...), made...)

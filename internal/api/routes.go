@@ -915,6 +915,15 @@ func (s *Server) routes() []Route {
 		{Method: "POST", Path: "/api/admins/{id}/reset-usage", Group: "Operators", Auth: true, Operator: true,
 			Summary: "Start a reseller's allowance again, for the next month they have paid for.",
 			handler: s.handleResetAdminUsage},
+		{Method: "POST", Path: "/api/admins/{id}/move", Group: "Operators", Auth: true, Operator: true,
+			Summary: "Move a reseller, with all their customers, under another admin. The owner's alone.",
+			Body:    `{"to":4,"carryUsage":false,"dryRun":true}`,
+			Note: "to is an admin's id, or 0 for directly under the owner. The customers, their " +
+				"links and their servers stay as they are. The users the reseller was given are taken " +
+				"from the new admin, who must have them free, and go back to the old one (only the " +
+				"unspent ones when consumable). A paused admin is refused. carryUsage counts the " +
+				"reseller's past traffic to the new admin too. dryRun says what would happen.",
+			handler: s.handleMoveAdmin},
 
 		{Method: "GET", Path: "/api/backups", Group: "Settings", Auth: true, Operator: true,
 			Summary: "Backups on disk, newest first.", handler: s.handleListBackups},
@@ -1029,6 +1038,12 @@ var (
 	}
 )
 
+// ownerRoutes are the operator endpoints an admin does not reach even for
+// their own resellers.
+var ownerRoutes = map[string]bool{
+	"POST /api/admins/{id}/move": true,
+}
+
 // menuForGroup maps an operator route heading to the admin page that gates
 // it, or "" when the heading is not one an admin's menu can hide. An admin
 // the owner left without that page is refused these routes (requireMenu);
@@ -1059,6 +1074,9 @@ func (s *Server) registerRoutes(mux *http.ServeMux, routes []Route) {
 		h := r.handler
 		if r.Group == "Operators" {
 			h = s.requireResellerManager(h)
+			if ownerRoutes[r.Method+" "+r.Path] {
+				h = s.requireAdminManager(h)
+			}
 		} else if r.forOwner() && (r.Auth || r.Operator) {
 			// An open route has nobody signed in to be the owner.
 			h = s.requireManager(h)

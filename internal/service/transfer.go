@@ -380,6 +380,9 @@ func handOver(tx *gorm.DB, to transferParty, moving []model.Client, carry bool) 
 		Updates(map[string]any{"owner_id": to.id, "admin_id": stamp}).Error; err != nil {
 		return 0, fmt.Errorf("service: hand the customers over: %w", err)
 	}
+	if err := membership.Restamp(tx, ids); err != nil {
+		return 0, err
+	}
 	if err := regroup(tx, to, moving); err != nil {
 		return 0, err
 	}

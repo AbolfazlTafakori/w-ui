@@ -69,7 +69,12 @@ func (s *Admins) ownedReseller(ctx context.Context, id uint) (*model.Admin, erro
 // would reach past the admin's own ceiling: a tunnel the admin cannot sell,
 // or more traffic than the admin has left. The owner hands down without
 // limit. interfaceIDs is nil on an update that leaves the set alone.
-func (s *Admins) checkHandDown(ctx context.Context, interfaceIDs []uint, quota *uint64) error {
+//
+// held is the reseller being changed, nil for a new one. What they already
+// have is not handed down again: a reseller the owner moved under this admin,
+// or gave a server directly, may hold more than the admin could give, and the
+// form sends all of it back with every change.
+func (s *Admins) checkHandDown(ctx context.Context, held *model.Admin, interfaceIDs []uint, quota *uint64) error {
 	caller := scopedTo(ctx)
 	if caller == nil {
 		return nil
@@ -79,6 +84,15 @@ func (s *Admins) checkHandDown(ctx context.Context, interfaceIDs []uint, quota *
 		return err
 	}
 	if allowed != nil { // nil means the admin may sell every tunnel
+		if held != nil && len(interfaceIDs) > 0 {
+			have, err := s.AllowedInterfaces(ctx, held)
+			if err != nil {
+				return err
+			}
+			for id := range have {
+				allowed[id] = true
+			}
+		}
 		for _, id := range interfaceIDs {
 			if !allowed[id] {
 				return fault.Field("interfaceIds", "that server is not one of yours to hand down")
@@ -87,7 +101,8 @@ func (s *Admins) checkHandDown(ctx context.Context, interfaceIDs []uint, quota *
 	}
 	// A reseller cannot be given more than the admin has left. An admin with
 	// no limit of their own hands down without one.
-	if quota != nil && caller.QuotaBytes > 0 && *quota > caller.RemainingBytes() {
+	unchanged := held != nil && quota != nil && *quota == held.QuotaBytes
+	if quota != nil && !unchanged && caller.QuotaBytes > 0 && *quota > caller.RemainingBytes() {
 		return fault.Field("quotaBytes", "that is more traffic than you have left to hand down")
 	}
 	return nil

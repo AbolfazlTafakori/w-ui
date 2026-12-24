@@ -208,6 +208,17 @@ Tick the box on each reseller, or the one in the header for everything the filte
 
 Every reseller in a selection goes through the same checks as when changed alone. One that cannot be changed does not stop the rest: the answer says how many changed, and names each one that did not, with the reason. The owner's own account is never part of a selection, and a panel administrator has no ceiling to extend or set. Only what the filters show can be selected, and narrowing the list drops whatever it hides.
 
+## Moving one under another admin
+
+The owner can move a reseller, with every customer they hold, under another admin, from an admin back to directly under the owner, or the other way. Press the two arrows on the reseller's row, choose where they go, and read what the dialog says it will do before pressing **Move**. The row names the admin each reseller is under.
+
+- **Customers:** nothing they hold changes. Links, passwords, servers and plans stay, and nobody is disconnected. The new admin sees and manages them from then on; the old one no longer does.
+- **Users:** the number the reseller was given is taken from the new admin and goes back to the old one. With consumable users only the unspent ones go back. A reseller counted differently from the new admin is counted their way from then on.
+- **Traffic:** what is used after the move counts to the new admin. **Count past usage too** adds what the reseller has used so far. The old admin keeps what was already counted to them.
+- **Servers:** the reseller keeps theirs, even ones the new admin does not have. The dialog says how many.
+
+The move is refused, and nothing changes, when the new admin is paused, has not got the users free, or has a user ceiling while the reseller has none. The reseller's password and API tokens stay as they are: if the old admin knew them, change the password and revoke the tokens.
+
 ## Removing one
 
 You are asked what becomes of their customers, because both answers are expensive to get wrong:

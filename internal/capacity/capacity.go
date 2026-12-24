@@ -248,6 +248,17 @@ func Withdraw(tx *gorm.DB, parent *model.CapacityAccount, n int64, e Entry) erro
 	return move(tx, parent, "handed", -n, whenHanded, e)
 }
 
+// Adopt takes n from parent's free units for a reseller who joins them
+// already holding that many: the parent's half of a HandDown, the reseller's
+// own figure standing as it was.
+func Adopt(tx *gorm.DB, parent *model.CapacityAccount, n int64, e Entry) error {
+	if n < 0 {
+		return ErrTooLarge
+	}
+	e.Reason = model.CapacityHandDown
+	return move(tx, parent, "handed", n, whenFree, e)
+}
+
 // Open makes an operator's account of a kind, empty, in a mode. An existing
 // one is returned as it is.
 func Open(tx *gorm.DB, adminID uint, kind, mode string) (*model.CapacityAccount, error) {

@@ -196,6 +196,7 @@ PATCH  /api/admins/{id}                               Operators      auth=true  
 DELETE /api/admins/{id}                               Operators      auth=true  operator=true  | none=401 token=403 reseller=403 admin=yes owner=yes
 POST   /api/admins/bulk                               Operators      auth=true  operator=true  | none=401 token=403 reseller=403 admin=yes owner=yes
 POST   /api/admins/{id}/reset-usage                   Operators      auth=true  operator=true  | none=401 token=403 reseller=403 admin=yes owner=yes
+POST   /api/admins/{id}/move                          Operators      auth=true  operator=true  | none=401 token=403 reseller=403 admin=403 owner=yes
 GET    /api/backups                                   Settings       auth=true  operator=true  | none=401 token=403 reseller=403 admin=403 owner=yes
 POST   /api/backups                                   Settings       auth=true  operator=true  | none=401 token=403 reseller=403 admin=403 owner=yes
 GET    /api/backups/{name}                            Settings       auth=true  operator=true  | none=401 token=403 reseller=403 admin=403 owner=yes

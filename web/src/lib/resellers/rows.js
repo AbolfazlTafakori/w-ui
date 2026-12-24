@@ -5,6 +5,7 @@
 // the rows; `now` is passed in where time matters, so a test can fix it.
 import { bytes, dateTime } from '../format.js'
 import { store, t } from '../store.js'
+import { PANEL_TONE } from '../clientRow.js'
 
 export const DAY = 86400e3
 export const WARN_DAYS = 7
@@ -115,4 +116,30 @@ export function summarize(rows, now = Date.now()) {
     customers: list.reduce((n, a) => n + (a.clients || 0), 0),
     traffic: list.reduce((n, a) => n + (a.usedBytes || 0), 0),
   }
+}
+
+// Where a reseller can be moved: directly under the owner (zero), or under
+// any admin, by name -- never where they already are. An admin who is paused
+// is shown with why: the server refuses the move, since every customer would
+// go off with them.
+export function moveChoices(reseller, operators, now = Date.now()) {
+  const from = reseller.parentAdminId || 0
+  const out = []
+  if (from) out.push({ value: 0, label: t('admins.move.direct'), tags: [{ text: t('admins.role.owner'), kind: PANEL_TONE.owner }] })
+  const admins = operators
+    .filter((a) => a.role === 'admin' && a.id !== from)
+    .sort((a, b) => a.username.localeCompare(b.username))
+  for (const a of admins) {
+    const d = daysLeft(a, now)
+    const paused = !a.enabled ? t('admins.switchedOff')
+      : d !== null && d <= 0 ? t('admins.termEnded')
+      : a.quotaBytes && a.usedBytes >= a.quotaBytes ? t('admins.allowanceSpent') : ''
+    out.push({
+      value: a.id,
+      label: a.username,
+      tags: [{ text: t('admins.role.admin'), kind: PANEL_TONE.admin }],
+      ...(paused ? { note: paused } : {}),
+    })
+  }
+  return out
 }

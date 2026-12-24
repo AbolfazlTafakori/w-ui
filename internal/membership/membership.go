@@ -68,6 +68,87 @@ func Refile(tx *gorm.DB, ownerID uint, from, to string) error {
 	return SyncLabel(tx, ids)
 }
 
+// treeLock is the first half of the advisory lock's key; the second is the
+// operator. Any number no other lock uses.
+const treeLock = 0x77756974
+
+// holdResellersOf keeps every reseller holding one of these customers under
+// the admin they are under until the transaction ends, and says how many
+// there are. One statement, as it runs on every customer made; lowest first,
+// so two of them cannot wait for each other.
+func holdResellersOf(tx *gorm.DB, ids []uint) (int, error) {
+	var held []struct {
+		ID   uint
+		Held string
+	}
+	// Vouched for (scope.Vouch): the ids are of customers this transaction wrote.
+	err := tx.WithContext(scope.Vouch(tx.Statement.Context)).Raw(
+		`SELECT o.id, pg_advisory_xact_lock_shared(?, o.id::int)::text AS held
+			FROM (SELECT a.id FROM admins a WHERE a.role = ?
+				AND a.id IN (SELECT c.owner_id FROM clients c WHERE c.id IN ?) ORDER BY a.id OFFSET 0) o`,
+		treeLock, model.RoleReseller, ids).Scan(&held).Error
+	if err != nil {
+		return 0, fmt.Errorf("hold the resellers in place: %w", err)
+	}
+	return len(held), nil
+}
+
+// HoldForMove waits for customers of this operator being written now, and
+// holds off any more, until the transaction moving the operator ends. Called
+// before anything else in it.
+//
+// Without it PostgreSQL lets the two pass each other -- the move does not see
+// a customer not yet committed, and the customer is stamped before the move
+// is. An advisory lock rather than one on the operator's row, which every
+// write of their traffic would have to wait for. SQLite runs one writing
+// transaction at a time and needs none.
+func HoldForMove(tx *gorm.DB, ownerID uint) error {
+	if tx.Dialector.Name() != "postgres" {
+		return nil
+	}
+	if err := tx.Exec("SELECT pg_advisory_xact_lock(?, ?)", treeLock, int32(ownerID)).Error; err != nil {
+		return fmt.Errorf("hold the reseller in place: %w", err)
+	}
+	return nil
+}
+
+// StampAdmin records admin as the one at the top of the chain of every
+// customer ownerID holds, and says how many there are. Nothing else about
+// them changes, their last-changed time included.
+func StampAdmin(tx *gorm.DB, ownerID, admin uint) (int64, error) {
+	res := tx.Model(&model.Client{}).Where("owner_id = ?", ownerID).UpdateColumn("admin_id", admin)
+	if res.Error != nil {
+		return 0, fmt.Errorf("record the admin over the reseller's customers: %w", res.Error)
+	}
+	return res.RowsAffected, nil
+}
+
+// Restamp brings the admin recorded on customers just written in line with
+// their owner as the owner is now. A request reads its operator before it
+// writes, and a reseller may be moved under another admin in between; a
+// customer stamped with the admin they left would be counted to, and seen
+// by, the wrong one.
+func Restamp(tx *gorm.DB, ids []uint) error {
+	for _, part := range idset.Chunks(ids, idset.Batch) {
+		if tx.Dialector.Name() == "postgres" {
+			held, err := holdResellersOf(tx, part)
+			if err != nil {
+				return err
+			}
+			if held == 0 {
+				continue
+			}
+		}
+		if err := tx.Model(&model.Client{}).
+			Where(`id IN ? AND owner_id <> 0 AND admin_id <> (SELECT a.parent_admin_id FROM admins a
+				WHERE a.id = clients.owner_id AND a.role = ?)`, part, model.RoleReseller).
+			UpdateColumn("admin_id", gorm.Expr("(SELECT a.parent_admin_id FROM admins a WHERE a.id = clients.owner_id)")).Error; err != nil {
+			return fmt.Errorf("record the admin over the customers: %w", err)
+		}
+	}
+	return nil
+}
+
 // HandOver gives a departing operator's customers to the owner: the owner
 // administers them from now on, the operator's own groups go, and their
 // customers leave the operator's label -- theirs only: the owner may have

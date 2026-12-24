@@ -171,7 +171,7 @@ func (s *Admins) Create(ctx context.Context, in AdminInput) (*model.Admin, error
 			return nil, fault.Field("role", "an admin may create resellers only")
 		}
 		parentAdmin = caller.ID
-		if err := s.checkHandDown(ctx, in.InterfaceIDs, in.QuotaBytes); err != nil {
+		if err := s.checkHandDown(ctx, nil, in.InterfaceIDs, in.QuotaBytes); err != nil {
 			return nil, err
 		}
 	}
@@ -478,7 +478,7 @@ func (s *Admins) Update(ctx context.Context, id uint, in AdminInput) (*model.Adm
 		if in.Role != "" && in.Role != model.RoleReseller {
 			return nil, fault.Field("role", "an admin cannot change a reseller's role")
 		}
-		if err := s.checkHandDown(ctx, in.InterfaceIDs, in.QuotaBytes); err != nil {
+		if err := s.checkHandDown(ctx, &admin, in.InterfaceIDs, in.QuotaBytes); err != nil {
 			return nil, err
 		}
 	}

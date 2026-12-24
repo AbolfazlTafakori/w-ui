@@ -31,6 +31,12 @@ func resellerDB(t *testing.T) (*gorm.DB, *Clients, *operators.Admins) {
 	if err := scope.Register(db); err != nil {
 		t.Fatalf("register scoping: %v", err)
 	}
+	return resellerDBOn(t, db)
+}
+
+// resellerDBOn is resellerDB on a database already open and migrated.
+func resellerDBOn(t *testing.T, db *gorm.DB) (*gorm.DB, *Clients, *operators.Admins) {
+	t.Helper()
 	if err := db.Create(&model.Node{Name: "local", Kind: model.KindLocal}).Error; err != nil {
 		t.Fatal(err)
 	}

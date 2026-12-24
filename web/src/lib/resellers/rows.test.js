@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DAY, bucket, customersTag, shownRows, standing, summarize, termTag, trafficLeftTag } from './rows.js'
+import { DAY, bucket, customersTag, moveChoices, shownRows, standing, summarize, termTag, trafficLeftTag } from './rows.js'
 
 const NOW = Date.parse('2026-10-18T12:00:00Z')
 const at = (days) => new Date(NOW + days * DAY).toISOString()
@@ -82,5 +82,25 @@ describe('the list', () => {
     expect(s.soon).toBe(1)
     expect(s.stopped).toBe(1)
     expect(s.traffic).toBe(15)
+  })
+})
+
+describe('where a reseller can be moved', () => {
+  const ops = [
+    { id: 1, role: 'owner', username: 'me', enabled: true },
+    { id: 3, role: 'admin', username: 'sara', enabled: true },
+    { id: 2, role: 'admin', username: 'ali', enabled: true },
+    { id: 4, role: 'admin', username: 'off', enabled: false },
+    { id: 5, role: 'admin', username: 'ended', enabled: true, expiresAt: at(-1) },
+    { id: 6, role: 'admin', username: 'spent', enabled: true, quotaBytes: GB, usedBytes: GB },
+    reseller({ id: 9, parentAdminId: 2 }),
+  ]
+  it('offers the owner and every other admin, never where they are', () => {
+    expect(moveChoices(ops[6], ops, NOW).map((o) => o.value)).toEqual([0, 5, 4, 3, 6])
+    expect(moveChoices(reseller({ id: 8, parentAdminId: 0 }), ops, NOW).map((o) => o.value)).toEqual([2, 5, 4, 3, 6])
+  })
+  it('says which admins are paused', () => {
+    const off = moveChoices(ops[6], ops, NOW).filter((o) => o.note).map((o) => o.value)
+    expect(off).toEqual([5, 4, 6])
   })
 })

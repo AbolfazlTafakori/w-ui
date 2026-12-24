@@ -11,8 +11,11 @@ defineProps({
   pending: { type: Set, required: true },
   allSelected: { type: Boolean, default: false },
   someSelected: { type: Boolean, default: false },
+  // The admins' names by id, given to the owner alone: who each reseller is
+  // under, and the button that moves them.
+  admins: { type: Object, default: null },
 })
-defineEmits(['toggle', 'toggle-all', 'edit', 'reset', 'remove', 'enable'])
+defineEmits(['toggle', 'toggle-all', 'edit', 'reset', 'move', 'remove', 'enable'])
 </script>
 
 <template>
@@ -30,6 +33,7 @@ defineEmits(['toggle', 'toggle-all', 'edit', 'reset', 'remove', 'enable'])
         </div>
         <Toggle :model-value="a.enabled" :label="a.username" small :loading="pending.has(a.id)" @update:model-value="(v) => $emit('enable', a, v)" />
       </div>
+      <div v-if="admins && a.parentAdminId" class="rcard-note" dir="auto">{{ t('admins.under', { name: admins[a.parentAdminId] || `#${a.parentAdminId}` }) }}</div>
       <div v-if="a.note" class="rcard-note">{{ a.note }}</div>
       <dl v-if="a.role === 'reseller'" class="rcard-stats">
         <div><dt>{{ t('admins.customers') }}</dt><dd><span class="atag ltr" :class="customersTag(a).color" style="margin: 0">{{ customersTag(a).label }}</span></dd></div>
@@ -40,6 +44,7 @@ defineEmits(['toggle', 'toggle-all', 'edit', 'reset', 'remove', 'enable'])
       <div class="rcard-actions">
         <button class="abtn text sm" :aria-label="t('action.edit')" @click="$emit('edit', a)"><AntIcon name="EditOutlined" /><span>{{ t('action.edit') }}</span></button>
         <button v-if="a.role === 'reseller' && a.quotaBytes" class="abtn text sm" :disabled="pending.has(a.id)" @click="$emit('reset', a)"><AntIcon name="RetweetOutlined" /><span>{{ t('admins.resetShort') }}</span></button>
+        <button v-if="admins && a.role === 'reseller'" class="abtn text sm" @click="$emit('move', a)"><AntIcon name="SwapOutlined" /><span>{{ t('owner.move') }}</span></button>
         <button class="abtn text sm danger" @click="$emit('remove', a)"><AntIcon name="DeleteOutlined" /><span>{{ t('action.delete') }}</span></button>
       </div>
     </div>

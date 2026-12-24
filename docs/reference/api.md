@@ -333,6 +333,7 @@ The tables below are every route the panel registers, as of this version. Text i
 | `DELETE /api/admins/{id}` | O A | Remove an operator. Add ?clients=keep to take their customers over yourself, or ?clients=delete to remove them too. Refused without one when they still hold any, because both answers are expensive to get wrong. |
 | `POST /api/admins/bulk` | O A | Change a selection of resellers at once. action is enable, disable, resetUsage, extend (days), setQuota (quotaBytes), setClientLimit (clientLimit), addServers or removeServers (interfaceIds), or delete (mode: keep or delete). Every reseller goes through the same rules as when changed alone; the answer counts the changed and names each failure. Body: `{"action":"extend","ids":[2,3],"days":30}` |
 | `POST /api/admins/{id}/reset-usage` | O A | Start a reseller's allowance again, for the next month they have paid for. |
+| `POST /api/admins/{id}/move` | O | Move a reseller, with all their customers, under another admin. The owner's alone. to is an admin's id, or 0 for directly under the owner. The customers, their links and their servers stay as they are. The users the reseller was given are taken from the new admin, who must have them free, and go back to the old one (only the unspent ones when consumable). A paused admin is refused. carryUsage counts the reseller's past traffic to the new admin too. dryRun says what would happen. Body: `{"to":4,"carryUsage":false,"dryRun":true}` |
 
 ### Nodes and machine tokens
 
