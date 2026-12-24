@@ -70,10 +70,12 @@ jobs:
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.8.0
           govulncheck ./...
-      # Tests make tunnels on fixed ports up here, and so does the system for
-      # outgoing connections -- a test's own to PostgreSQL among them. Kept out
-      # of the system's hands, or now and then one is "already in use".
-      - run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=40000-60999
+      # Tests make tunnels on fixed ports from 30000 up, where Linux also takes
+      # outgoing connections' ports from -- a test's own to PostgreSQL among
+      # them -- so now and then one was "already in use". The system's are
+      # moved below. Not ip_local_reserved_ports: with most of the range
+      # reserved, asking for any free port keeps giving the same one.
+      - run: sudo sysctl -w net.ipv4.ip_local_port_range="21000 29999"
       - name: coverage floor
         run: bash scripts/coverage-floor.sh
       # Twice. Under the race detector the pure-Go SQLite is many times
