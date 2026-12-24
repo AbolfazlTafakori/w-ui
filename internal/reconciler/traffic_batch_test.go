@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/glebarez/sqlite"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 
@@ -343,32 +342,10 @@ func TestTheBatchedWriterWritesWhatRowByRowDid(t *testing.T) {
 
 // And on PostgreSQL, where CI offers one.
 func TestTheBatchedWriterWritesWhatRowByRowDidOnPostgres(t *testing.T) {
-	dsn := os.Getenv("WUI_TEST_PG_DSN")
-	if dsn == "" {
+	if os.Getenv("WUI_TEST_PG_DSN") == "" {
 		t.Skip("WUI_TEST_PG_DSN not set")
 	}
 	compareWriters(t, func(t *testing.T, name string) *gorm.DB {
-		t.Helper()
-		schema := fmt.Sprintf("flush_%s_%d", name, time.Now().UnixNano())
-		admin, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: gormlogger.Discard})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := admin.Exec("CREATE SCHEMA " + schema).Error; err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { admin.Exec("DROP SCHEMA " + schema + " CASCADE") })
-		sep := "?"
-		if strings.Contains(dsn, "?") {
-			sep = "&"
-		}
-		db, err := gorm.Open(postgres.Open(dsn+sep+"search_path="+schema), &gorm.Config{Logger: gormlogger.Discard})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := database.Migrate(db); err != nil {
-			t.Fatal(err)
-		}
-		return db
+		return newTestPG(t, "flush_"+name)
 	})
 }

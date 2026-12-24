@@ -2,7 +2,9 @@ package reconciler
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,33 +16,43 @@ import (
 	"github.com/abolfazl/w-ui/internal/database/model"
 )
 
-// newTestPG opens the real PostgreSQL named by WUI_TEST_PG_DSN, empties it, and
-// migrates it. It skips when the DSN is not set, so the suite still runs with
-// only SQLite; point it at a throwaway database before running.
-func newTestPG(t *testing.T) *gorm.DB {
+// newTestPG is a migrated, empty schema of its own in the PostgreSQL named by
+// WUI_TEST_PG_DSN, dropped when the test ends. Never the public one: other
+// packages' tests run on the same server at the same time and use it. It
+// skips when the DSN is not set, so the suite still runs with only SQLite.
+func newTestPG(t *testing.T, name string) *gorm.DB {
 	t.Helper()
-
 	dsn := os.Getenv("WUI_TEST_PG_DSN")
 	if dsn == "" {
 		t.Skip("WUI_TEST_PG_DSN not set")
 	}
-	pg, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: gormlogger.Discard})
-	if err != nil {
-		t.Fatalf("open postgres: %v", err)
+	open := func(dsn string) *gorm.DB {
+		db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: gormlogger.Discard})
+		if err != nil {
+			t.Fatalf("open postgres: %v", err)
+		}
+		t.Cleanup(func() {
+			if sql, err := db.DB(); err == nil {
+				_ = sql.Close()
+			}
+		})
+		return db
 	}
-	// Empty, whatever an earlier run left.
-	if err := pg.Exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public").Error; err != nil {
-		t.Fatalf("reset schema: %v", err)
+	admin := open(dsn)
+	schema := fmt.Sprintf("%s_%d", name, time.Now().UnixNano())
+	if err := admin.Exec("CREATE SCHEMA " + schema).Error; err != nil {
+		t.Fatalf("create schema: %v", err)
 	}
-	if err := database.Migrate(pg); err != nil {
+	t.Cleanup(func() { admin.Exec("DROP SCHEMA " + schema + " CASCADE") })
+	sep := "?"
+	if strings.Contains(dsn, "?") {
+		sep = "&"
+	}
+	db := open(dsn + sep + "search_path=" + schema)
+	if err := database.Migrate(db); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	t.Cleanup(func() {
-		if sql, err := pg.DB(); err == nil {
-			_ = sql.Close()
-		}
-	})
-	return pg
+	return db
 }
 
 // TestRecordEndpointsIncrementsHitsOnPostgres pins the fix for the ambiguous
@@ -56,7 +68,7 @@ func newTestPG(t *testing.T) *gorm.DB {
 // This test fails on that error on PostgreSQL; SQLite never reproduced it, so
 // the SQLite suite alone could not have caught the regression.
 func TestRecordEndpointsIncrementsHitsOnPostgres(t *testing.T) {
-	db := newTestPG(t)
+	db := newTestPG(t, "sharing")
 	ctx := context.Background()
 	// Truncated to microseconds: PostgreSQL's timestamp keeps microseconds, so
 	// an untruncated time.Now would not compare equal after the round-trip.
