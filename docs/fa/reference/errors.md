@@ -267,7 +267,7 @@ description: "همه‌ی پیام‌هایی که پنل، نصاب، اسکر�
 | `an L2TP subnet is IPv4 with room for at least two devices` | ساب‌نت خیلی کوچک است. | /30 یا بزرگ‌تر. |
 | `an inbound of a 3x-ui or Pasarguard node; change it on that panel` / `an inbound of a 3x-ui or Pasarguard node; remove it on that panel` | متعلق به پنل دیگر است. | همان‌جا انجامش دهید. |
 | `choose the tunnel to move them to` / `there is no tunnel … to move them to` / `the tunnel … is on the server being removed; choose a tunnel on another` / `the tunnel … is an inbound of another panel; choose one of this panel's tunnels` / `customer(s) are on … and no other server: move them to another tunnel, or remove them` | حذف تونل یا نودی که مشتری دارد. | تونل دیگری انتخاب کنید، یا مشتری‌ها را حذف کنید. |
-| `no free internal subnet for the xray inbound` | برای اینباند پراکسی بازهٔ آدرسی نمانده. | تونل‌های بی‌استفاده را حذف کنید. |
+| `no free internal subnet for the inbound` | برای اینباند پراکسی بازهٔ آدرسی نمانده. | تونل‌های بی‌استفاده را حذف کنید. |
 | `this panel's own server cannot be removed` | سرور محلی دائمی است. | — |
 | `… belongs to another panel and cannot be copied here` | کپی کردن اینباند یک نود. | روی همان پنل بسازید. |
 | `… needs AmneziaWG, and this kernel has no …` | حالت مبهم‌سازی ماژول `amneziawg` یا `amneziawg-go` می‌خواهد. | نصب‌کننده را دوباره اجرا کنید (هر دو را نصب می‌کند)؛ یا وایرگارد ساده. |
@@ -355,7 +355,9 @@ description: "همه‌ی پیام‌هایی که پنل، نصاب، اسکر�
 | `sing-box refused the config: …` | sing-box تنظیمات را رد کرد؛ نمونهٔ در حال اجرا ادامه می‌دهد. | متن، فیلد را نام می‌برد؛ معمولاً مسیر گواهی یا قاعدهٔ لایه‌گذاری. |
 | `starting xray: …` / `starting sing-box: …` / `writing the xray config: …` / `writing the sing-box config: …` / `writing the xray unit: …` / `writing the sing-box unit: …` | عامل نتوانست موتور را راه بیندازد. | `journalctl` یونیت موتور. |
 | `preparing geo data: …` / `a geosite/geoip rule is set but … is not in …; place it there or set geo data to automatic` / `fetching …: …` / `the download was empty` / `the file is larger than the …-byte ceiling` | فایل‌های geo. | بگذاریدشان، یا منبع را بررسی کنید. |
-| `adding a device: …` / `removing a device: …` / `building the device to add: …` | xray یک تغییر زنده را نپذیرفت؛ در دور بعد دوباره راه می‌افتد. | اگر تکرار شد لاگ xray را ببینید. |
+| `adding devices: …` / `removing devices: …` / `building the devices to add: …` | xray یک تغییر زنده را نپذیرفت؛ در دور بعد دوباره راه می‌افتد. | اگر تکرار شد لاگ xray را ببینید. |
+| `a device cut off is still connected and nothing else ends it; restarting xray` | مشتریِ قطع‌شده روی اتصال بازی مانده بود که کرنل نتوانست ببندد. | کاری لازم نیست: همهٔ کاربران xray لحظه‌ای بعد دوباره وصل می‌شوند. |
+| `could not end the connections of devices cut off` / `this server's kernel cannot end a connection` | مشتریِ قطع‌شده ممکن است تا راه‌اندازی دوبارهٔ xray روی اتصال باز بماند. | کاری لازم نیست؛ اگر علت کرنل باشد، کرنل تازه‌تر آن‌ها را فوراً می‌بندد. |
 | `an xray device was left out: it has no identity` (log) / `an xray device was left out: its identity is not unique` (log) | دستگاهی آسیب‌دیده. | حذف و دوباره اضافه‌اش کنید. |
 | `could not read the panel's routing for native xray; this inbound keeps its own` (log) | دیتابیس خوانده نشد. | دیتابیس پنل را بررسی کنید. |
 | `reading the panel's state: …` / `the panel's state was refused: …` / `state version …, this build reads …` | عامل و پنل با هم نمی‌خوانند. | بعد از به‌روزرسانی، عامل را دوباره راه بیندازید. |

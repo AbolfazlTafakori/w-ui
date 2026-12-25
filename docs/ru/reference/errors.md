@@ -267,7 +267,7 @@ description: "Все сообщения, которые могут показа�
 | `an L2TP subnet is IPv4 with room for at least two devices` | Подсеть слишком мала. | /30 или крупнее. |
 | `an inbound of a 3x-ui or Pasarguard node; change it on that panel` / `an inbound of a 3x-ui or Pasarguard node; remove it on that panel` | Принадлежит другой панели. | Делайте это там. |
 | `choose the tunnel to move them to` / `there is no tunnel … to move them to` / `the tunnel … is on the server being removed; choose a tunnel on another` / `the tunnel … is an inbound of another panel; choose one of this panel's tunnels` / `customer(s) are on … and no other server: move them to another tunnel, or remove them` | Удаление туннеля или узла с клиентами. | Выберите другой туннель или удалите клиентов. |
-| `no free internal subnet for the xray inbound` | Не осталось диапазона адресов для прокси-входа. | Удалите неиспользуемые туннели. |
+| `no free internal subnet for the inbound` | Не осталось диапазона адресов для прокси-входа. | Удалите неиспользуемые туннели. |
 | `this panel's own server cannot be removed` | Локальный сервер постоянен. | — |
 | `… belongs to another panel and cannot be copied here` | Клонирование входа узла. | Сделайте его на той панели. |
 | `… needs AmneziaWG, and this kernel has no …` | Обфусцированному режиму нужен модуль `amneziawg` или `amneziawg-go`. | Перезапустите установщик (он ставит оба); или обычный WireGuard. |
@@ -355,7 +355,9 @@ description: "Все сообщения, которые могут показа�
 | `sing-box refused the config: …` | sing-box отклонил настройки; работающий продолжает работать. | Текст называет поле; часто путь к сертификату или правило набивки. |
 | `starting xray: …` / `starting sing-box: …` / `writing the xray config: …` / `writing the sing-box config: …` / `writing the xray unit: …` / `writing the sing-box unit: …` | Агент не смог запустить движок. | `journalctl` юнита движка. |
 | `preparing geo data: …` / `a geosite/geoip rule is set but … is not in …; place it there or set geo data to automatic` / `fetching …: …` / `the download was empty` / `the file is larger than the …-byte ceiling` | Гео-файлы. | Положите их или проверьте источник. |
-| `adding a device: …` / `removing a device: …` / `building the device to add: …` | xray отклонил изменение на лету; на следующем проходе его перезапустят. | При повторении смотрите журнал xray. |
+| `adding devices: …` / `removing devices: …` / `building the devices to add: …` | xray отклонил изменение на лету; на следующем проходе его перезапустят. | При повторении смотрите журнал xray. |
+| `a device cut off is still connected and nothing else ends it; restarting xray` | Отключённый клиент оставался на открытом соединении, которое ядро не смогло оборвать. | Ничего: все на xray переподключатся через мгновение. |
+| `could not end the connections of devices cut off` / `this server's kernel cannot end a connection` | Отключённый клиент может оставаться на открытом соединении до перезапуска xray. | Ничего; если дело в ядре, более новое обрывает их сразу. |
 | `an xray device was left out: it has no identity` (log) / `an xray device was left out: its identity is not unique` (log) | Повреждённое устройство. | Удалите и добавьте снова. |
 | `could not read the panel's routing for native xray; this inbound keeps its own` (log) | База не читалась. | Проверьте базу панели. |
 | `reading the panel's state: …` / `the panel's state was refused: …` / `state version …, this build reads …` | Агент и панель не совпадают. | Перезапустите агента после обновления. |

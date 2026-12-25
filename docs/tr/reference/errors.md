@@ -267,7 +267,7 @@ Sahip bir bayiyi, her müşterisiyle birlikte, başka bir yöneticinin altına t
 | `an L2TP subnet is IPv4 with room for at least two devices` | Alt ağ çok küçük. | /30 veya daha büyük. |
 | `an inbound of a 3x-ui or Pasarguard node; change it on that panel` / `an inbound of a 3x-ui or Pasarguard node; remove it on that panel` | Diğer panele aittir. | Orada yapın. |
 | `choose the tunnel to move them to` / `there is no tunnel … to move them to` / `the tunnel … is on the server being removed; choose a tunnel on another` / `the tunnel … is an inbound of another panel; choose one of this panel's tunnels` / `customer(s) are on … and no other server: move them to another tunnel, or remove them` | Müşterisi olan bir tünel veya düğümü kaldırmak. | Başka bir tünel seçin veya müşterileri kaldırın. |
-| `no free internal subnet for the xray inbound` | Proxy girişi için adres aralığı kalmadı. | Kullanılmayan tünelleri kaldırın. |
+| `no free internal subnet for the inbound` | Proxy girişi için adres aralığı kalmadı. | Kullanılmayan tünelleri kaldırın. |
 | `this panel's own server cannot be removed` | Yerel sunucu kalıcıdır. | — |
 | `… belongs to another panel and cannot be copied here` | Bir düğümün girişini kopyalamak. | O panelde yapın. |
 | `… needs AmneziaWG, and this kernel has no …` | Gizlemeli mod `amneziawg` modülünü veya `amneziawg-go`'yu ister. | Kurulum betiğini yeniden çalıştırın (ikisini de kurar) ya da düz WireGuard. |
@@ -355,7 +355,9 @@ Panel bunları tünelde gösterir ve günlüğüne yazar; ajanların kendi satı
 | `sing-box refused the config: …` | sing-box ayarları reddetti; çalışan devam ediyor. | Metin alanı adlandırır; çoğunlukla bir sertifika yolu veya dolgu kuralı. |
 | `starting xray: …` / `starting sing-box: …` / `writing the xray config: …` / `writing the sing-box config: …` / `writing the xray unit: …` / `writing the sing-box unit: …` | Ajan motoru başlatamadı. | Motor biriminin `journalctl`'i. |
 | `preparing geo data: …` / `a geosite/geoip rule is set but … is not in …; place it there or set geo data to automatic` / `fetching …: …` / `the download was empty` / `the file is larger than the …-byte ceiling` | Geo dosyaları. | Yerine koyun veya kaynağı kontrol edin. |
-| `adding a device: …` / `removing a device: …` / `building the device to add: …` | xray canlı bir değişikliği reddetti; bir sonraki turda yeniden başlatılır. | Tekrarlanırsa xray günlüğüne bakın. |
+| `adding devices: …` / `removing devices: …` / `building the devices to add: …` | xray canlı bir değişikliği reddetti; bir sonraki turda yeniden başlatılır. | Tekrarlanırsa xray günlüğüne bakın. |
+| `a device cut off is still connected and nothing else ends it; restarting xray` | Kesilen bir müşteri, çekirdeğin sonlandıramadığı açık bir bağlantıda kalmıştı. | Bir şey yapmayın: xray'deki herkes bir an sonra yeniden bağlanır. |
+| `could not end the connections of devices cut off` / `this server's kernel cannot end a connection` | Kesilen bir müşteri, xray yeniden başlatılana kadar açık bağlantıda kalabilir. | Bir şey yapmayın; neden çekirdekse daha yenisi onları hemen sonlandırır. |
 | `an xray device was left out: it has no identity` (log) / `an xray device was left out: its identity is not unique` (log) | Bozuk bir cihaz. | Silip yeniden ekleyin. |
 | `could not read the panel's routing for native xray; this inbound keeps its own` (log) | Veritabanı okunamadı. | Panelin veritabanını kontrol edin. |
 | `reading the panel's state: …` / `the panel's state was refused: …` / `state version …, this build reads …` | Ajan ile panel uyuşmuyor. | Güncellemeden sonra ajanı yeniden başlatın. |

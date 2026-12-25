@@ -285,7 +285,7 @@ Links are on the customer's [subscription page](/panel/subscription), with QR co
 ## Metering and limits
 
 - Each engine counts bytes per device. Allowance, expiry and pausing work as for any tunnel: the device is removed from the inbound.
-- **Xray**: devices are added and removed without a restart. Changing an inbound, adding or removing one, restarts xray and drops the sessions of all Xray inbounds.
+- **Xray**: devices are added and removed without a restart. Changing an inbound, adding or removing one, restarts xray and drops the sessions of all Xray inbounds. Cutting a device off ends its open connections within seconds; a customer behind the same address reconnects by itself. Where the kernel cannot end them (mKCP, or a CDN or relay in front), xray is restarted, at most once in ten minutes.
 - **One bad inbound costs only itself.** An inbound the engine refuses, or whose port another program holds, is left out and shown as not running with the reason; the others go on, and it is tried again every minute. Updating the panel does not end xray or sing-box sessions.
 - **Customers are kept off the server itself.** Through a proxy nobody reaches `127.0.0.1`, link-local addresses or the server's local services. Sing-box inbounds also follow the blocked IPs, blocked ports and BitTorrent block of the [Routing](/panel/routing) page; an Xray inbound follows them with **Panel-wide** routing.
 - **Sing-box**: every change, including adding or removing one device, restarts sing-box and drops the sessions of all sing-box inbounds for a moment. Apps reconnect.

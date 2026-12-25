@@ -133,7 +133,7 @@ DNS 可能通过设备原有的解析器、明文 UDP 或 TCP，或回退查询�
 
 ## 可能出的问题 {#what-can-go-wrong}
 
-- **监听地址显示 *未监听*。** 您尚未带至少一个 DNS 服务器保存过，或解析器无法绑定端口 53。绑定失败时服务按地址记录一次 `dns: cannot answer on the tunnel address`；解决办法是服务需要 `CAP_NET_BIND_SERVICE`，且该处不能有其他程序占用端口 53。修复前该隧道上的客户拿到接口自己的 DNS。
+- **监听地址显示 *未监听*。** 您尚未带至少一个 DNS 服务器保存过，或解析器无法绑定端口 53。绑定失败时服务按地址记录一次 `dns: cannot answer on the tunnel address`；解决办法是服务需要 `CAP_NET_BIND_SERVICE`，且该处不能有其他程序占用端口 53。修复前该隧道上的客户拿到接口自己的 DNS。在 Debian 和 Ubuntu 上，`dnsmasq` 随 OpenConnect 的软件包一起安装，并在下次启动时占用该端口；若它仍是软件包的原样，更新面板会将其关闭。若您自己在用它，请设置 `bind-interfaces` 和它自己的 `listen-address`。
 - **负载均衡器成员或出站测试 URL 显示错误。** 到达服务器但得到 HTTP 错误的探测报告 `the test URL answered <status>`。选一个返回 200 的 URL，例如 Cloudflare trace。
 - **DNS 保存被拒。** **启用 DNS** 开启时服务器列表不能为空。
 - **保存时某设置被拒。** 采集间隔须为 `0`–`3600`，在线判定时长 `10`–`86400`，探测间隔 `10`–`86400`，测试 URL 须以 `http://` 或 `https://` 开头。

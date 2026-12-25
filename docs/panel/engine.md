@@ -133,7 +133,7 @@ The panel's last 200 lines, filtered by **Level** (All, INFO, WARN, ERROR), with
 
 ## What can go wrong
 
-- **Answering On reads *not listening*.** You have not saved with at least one DNS server yet, or the resolver could not bind port 53. On bind failure the service logs `dns: cannot answer on the tunnel address` once per address; the fix is that the service needs `CAP_NET_BIND_SERVICE` and nothing else may hold port 53 there. Customers on that tunnel get the interface's own DNS until it is fixed.
+- **Answering On reads *not listening*.** You have not saved with at least one DNS server yet, or the resolver could not bind port 53. On bind failure the service logs `dns: cannot answer on the tunnel address` once per address; the fix is that the service needs `CAP_NET_BIND_SERVICE` and nothing else may hold port 53 there. Customers on that tunnel get the interface's own DNS until it is fixed. On Debian and Ubuntu, `dnsmasq` came with OpenConnect's package and took the port at the next boot; updating the panel turns it off when it is as the package left it. If you use it yourself, set `bind-interfaces` and its own `listen-address`.
 - **A balancer member or the Outbound Test URL shows an error.** A probe that reaches the server but gets an HTTP error reports `the test URL answered <status>`. Pick a URL that returns 200, such as the Cloudflare trace.
 - **Save refused on DNS.** With **Enable DNS** on, the list of servers cannot be empty.
 - **A setting is rejected on Save.** Collection Interval must be `0`–`3600`, Online Window `10`–`86400`, Probe Interval `10`–`86400`, and the test URL must begin with `http://` or `https://`.

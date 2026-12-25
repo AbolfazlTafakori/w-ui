@@ -267,7 +267,7 @@ W-UI 显示的每个错误都是一句说明哪里出错的话。本页按出现
 | `an L2TP subnet is IPv4 with room for at least two devices` | 子网太小。 | /30 或更大。 |
 | `an inbound of a 3x-ui or Pasarguard node; change it on that panel` / `an inbound of a 3x-ui or Pasarguard node; remove it on that panel` | 它属于另一个面板。 | 在那里操作。 |
 | `choose the tunnel to move them to` / `there is no tunnel … to move them to` / `the tunnel … is on the server being removed; choose a tunnel on another` / `the tunnel … is an inbound of another panel; choose one of this panel's tunnels` / `customer(s) are on … and no other server: move them to another tunnel, or remove them` | 删除带客户的隧道或节点。 | 选另一条隧道，或删除客户。 |
-| `no free internal subnet for the xray inbound` | 没有可给代理入站的地址段。 | 删除不用的隧道。 |
+| `no free internal subnet for the inbound` | 没有可给代理入站的地址段。 | 删除不用的隧道。 |
 | `this panel's own server cannot be removed` | 本地服务器是永久的。 | — |
 | `… belongs to another panel and cannot be copied here` | 克隆节点的入站。 | 在那个面板上创建。 |
 | `… needs AmneziaWG, and this kernel has no …` | 混淆模式需要 `amneziawg` 模块或 `amneziawg-go`。 | 重新运行安装程序（两者都装）；或用原版 WireGuard。 |
@@ -355,7 +355,9 @@ W-UI 显示的每个错误都是一句说明哪里出错的话。本页按出现
 | `sing-box refused the config: …` | sing-box 拒绝了设置；正在运行的继续运行。 | 文本指明字段；常是证书路径或填充规则。 |
 | `starting xray: …` / `starting sing-box: …` / `writing the xray config: …` / `writing the sing-box config: …` / `writing the xray unit: …` / `writing the sing-box unit: …` | 代理进程无法启动引擎。 | 查看引擎单元的 `journalctl`。 |
 | `preparing geo data: …` / `a geosite/geoip rule is set but … is not in …; place it there or set geo data to automatic` / `fetching …: …` / `the download was empty` / `the file is larger than the …-byte ceiling` | geo 文件。 | 放置文件，或检查来源。 |
-| `adding a device: …` / `removing a device: …` / `building the device to add: …` | xray 拒绝了热更改；下一轮会重启它。 | 反复出现时查 xray 日志。 |
+| `adding devices: …` / `removing devices: …` / `building the devices to add: …` | xray 拒绝了热更改；下一轮会重启它。 | 反复出现时查 xray 日志。 |
+| `a device cut off is still connected and nothing else ends it; restarting xray` | 被切断的客户仍留在内核无法结束的连接上。 | 无需处理：xray 上的所有人片刻后重连。 |
+| `could not end the connections of devices cut off` / `this server's kernel cannot end a connection` | 被切断的客户可能留在已打开的连接上，直到 xray 重启。 | 无需处理；若原因是内核，更新的内核会立即结束它们。 |
 | `an xray device was left out: it has no identity` (log) / `an xray device was left out: its identity is not unique` (log) | 设备数据损坏。 | 删除后重新添加。 |
 | `could not read the panel's routing for native xray; this inbound keeps its own` (log) | 数据库不可读。 | 检查面板数据库。 |
 | `reading the panel's state: …` / `the panel's state was refused: …` / `state version …, this build reads …` | 代理进程与面板不匹配。 | 更新后重启代理进程。 |

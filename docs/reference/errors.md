@@ -267,7 +267,7 @@ The owner moves a reseller, with every customer, under another admin. See [Resel
 | `an L2TP subnet is IPv4 with room for at least two devices` | The subnet is too small. | A /30 or larger. |
 | `an inbound of a 3x-ui or Pasarguard node; change it on that panel` / `an inbound of a 3x-ui or Pasarguard node; remove it on that panel` | It belongs to the other panel. | Do it there. |
 | `choose the tunnel to move them to` / `there is no tunnel … to move them to` / `the tunnel … is on the server being removed; choose a tunnel on another` / `the tunnel … is an inbound of another panel; choose one of this panel's tunnels` / `customer(s) are on … and no other server: move them to another tunnel, or remove them` | Removing a tunnel or node with customers. | Choose another tunnel, or remove the customers. |
-| `no free internal subnet for the xray inbound` | No address range is left for a proxy inbound. | Remove unused tunnels. |
+| `no free internal subnet for the inbound` | No address range is left for a proxy inbound. | Remove unused tunnels. |
 | `this panel's own server cannot be removed` | The local server is permanent. | — |
 | `… belongs to another panel and cannot be copied here` | Cloning a node's inbound. | Make it on that panel. |
 | `… needs AmneziaWG, and this kernel has no …` | The obfuscated mode needs the `amneziawg` module or `amneziawg-go`. | Re-run the installer (it installs both); or plain WireGuard. |
@@ -355,7 +355,9 @@ The panel shows these on the tunnel and writes them in its log; the agents' own 
 | `sing-box refused the config: …` | sing-box rejected the settings; the running one keeps going. | The text names the field; often a certificate path or padding rule. |
 | `starting xray: …` / `starting sing-box: …` / `writing the xray config: …` / `writing the sing-box config: …` / `writing the xray unit: …` / `writing the sing-box unit: …` | The agent could not start the engine. | `journalctl` of the engine unit. |
 | `preparing geo data: …` / `a geosite/geoip rule is set but … is not in …; place it there or set geo data to automatic` / `fetching …: …` / `the download was empty` / `the file is larger than the …-byte ceiling` | The geo files. | Place them, or check the source. |
-| `adding a device: …` / `removing a device: …` / `building the device to add: …` | xray refused a live change; it is restarted on the next pass. | Look at the xray log if it repeats. |
+| `adding devices: …` / `removing devices: …` / `building the devices to add: …` | xray refused a live change; it is restarted on the next pass. | Look at the xray log if it repeats. |
+| `a device cut off is still connected and nothing else ends it; restarting xray` | A customer cut off went on using an open connection the kernel could not end. | Nothing: everybody on xray reconnects in a moment. |
+| `could not end the connections of devices cut off` / `this server's kernel cannot end a connection` | A cut-off customer may stay on an open connection until xray is restarted. | Nothing; if the kernel is the cause, a newer one ends them at once. |
 | `an xray device was left out: it has no identity` (log) / `an xray device was left out: its identity is not unique` (log) | A damaged device. | Delete and add it again. |
 | `could not read the panel's routing for native xray; this inbound keeps its own` (log) | The database was not readable. | Check the panel's database. |
 | `reading the panel's state: …` / `the panel's state was refused: …` / `state version …, this build reads …` | The agent and panel do not match. | Restart the agent after an update. |

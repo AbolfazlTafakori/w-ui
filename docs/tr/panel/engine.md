@@ -133,7 +133,7 @@ Panelin son 200 satırı, **Düzey** (Tümü, INFO, WARN, ERROR) ile süzülür 
 
 ## Ne ters gidebilir {#what-can-go-wrong}
 
-- **Yanıt verdiği adresler *dinlemiyor* diyor.** Henüz en az bir DNS sunucusuyla kaydetmediniz veya çözümleyici 53 portuna bağlanamadı. Bağlanma hatasında servis adres başına bir kez `dns: cannot answer on the tunnel address` yazar; çözüm servisin `CAP_NET_BIND_SERVICE` hakkına sahip olması ve orada 53 portunu başka bir şeyin tutmamasıdır. O tüneldeki müşteriler düzelene kadar arayüzün kendi DNS'ini alır.
+- **Yanıt verdiği adresler *dinlemiyor* diyor.** Henüz en az bir DNS sunucusuyla kaydetmediniz veya çözümleyici 53 portuna bağlanamadı. Bağlanma hatasında servis adres başına bir kez `dns: cannot answer on the tunnel address` yazar; çözüm servisin `CAP_NET_BIND_SERVICE` hakkına sahip olması ve orada 53 portunu başka bir şeyin tutmamasıdır. O tüneldeki müşteriler düzelene kadar arayüzün kendi DNS'ini alır. Debian ve Ubuntu'da `dnsmasq`, OpenConnect paketiyle birlikte geliyor ve bir sonraki açılışta portu alıyordu; panel güncellemesi, paketin bıraktığı gibiyse onu kapatır. Kendiniz kullanıyorsanız `bind-interfaces` ve kendi `listen-address` değerini ayarlayın.
 - **Dengeleyici üyesi veya Giden bağlantı test URL'si hata gösteriyor.** Sunucuya ulaşan ama HTTP hatası alan yoklama `the test URL answered <status>` bildirir. Cloudflare trace gibi 200 döndüren bir URL seçin.
 - **DNS'te kayıt reddediliyor.** **DNS'i etkinleştir** açıkken sunucu listesi boş olamaz.
 - **Bir ayar kaydederken reddediliyor.** Toplama aralığı `0`–`3600`, Çevrimiçi penceresi `10`–`86400`, Yoklama aralığı `10`–`86400` olmalı ve test URL'si `http://` veya `https://` ile başlamalıdır.

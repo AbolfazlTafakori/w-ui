@@ -10,11 +10,21 @@ All notable changes to W-UI are recorded here. The format follows
 - **A proxy's customers cannot reach the server itself.** Asked for `127.0.0.1`, or for a name that resolves to it, xray and sing-box connected them: to the server's database, to xray's own control port, to the counters they are billed by. The kernel refuses it now, whatever the name; a fallback to a local web server goes on working. Sing-box inbounds also follow the panel's blocked IPs, blocked ports and BitTorrent block.
 - **A proxy inbound's private keys no longer leave the panel.** The owner's interface list and form answered with Reality's private key and the TLS keys of the xray, sing-box and MASQUE inbounds in them; they are taken out now, as every other protocol's are. An edit that does not send a key keeps the one there.
 
+- **A customer cut off is off.** xray lets go of a removed user only for connections to come: an app that carries everything over one went on, free, for hours past the end of the plan. What a cut-off device has open is ended with it, and a cut-off xray refused is no longer taken for done.
+
 ### Added
 - **Documentation in five languages.** Russian, Turkish and Chinese beside English and Persian, a new page on the proxy protocols, and an errors reference that covers their messages. The tests hold every language to the same pages and the same messages.
 - **A TLS xray inbound has a server name of its own** in the form. Its links used to ask for the Reality site's name.
 
 ### Fixed
+- **An xray or sing-box inbound takes more than 253 devices.** A range of addresses it has no use for capped it, with no field in the form to widen it. Inbounds already made are widened at the first start; no link changes.
+- **The sing-box agent no longer runs a server out of connections.** It opened one a second to read the usage and closed none, which used up the local ports within hours, and the counting with them.
+- **xray stays light with many customers online.** Every second it was asked about each of them by a command of its own, half a processor for 250; it is asked over one connection now, and customers are added and cut off together.
+- **OpenVPN comes up when it is made.** The panel could start its server twice at once and lose hold of the first, which kept the device, so the tunnel never came up. A server lost that way is found and replaced, and after a reboot one tunnel's server is not taken for another's.
+- **Customers have DNS after a reboot.** `dnsmasq`, which comes with OpenConnect's package on Debian and Ubuntu, took port 53 at the next boot. It is turned off when it is as the package left it, and the panel's resolver answers within seconds of a tunnel coming up rather than up to thirty.
+- **Tunnels made in quick succession all get through ufw and firewalld.** One made while the firewall was being changed for another stayed shut.
+- **A proxy inbound can be cloned**, with its settings and keys of its own; it was refused. A clone of an IKEv2, OpenConnect or L2TP tunnel keeps its sign-in ways, DTLS, camouflage and plain L2TP.
+- **The OpenConnect and IKEv2 setup files no longer end with L2TP's one-device-per-address limit.**
 - **Proxy traffic is charged in full, and once.** The agents wrote their counts over before the panel had read them, so more than half of what xray, sing-box and MASQUE customers transferred was never counted. Usage is handed over in batches the panel signs for, across a restart of either side.
 - **Customers have internet with ufw on.** The panel opened a tunnel's port, and ufw went on dropping what the server passes on, its default: WireGuard, OpenVPN and every other tunnel connected and carried nothing, and the panel's DNS did not answer them. Both are let through for each tunnel's range.
 - **An edited proxy inbound serves its new settings.** They were saved, shown and written into the links, and the engine kept the old ones until the panel restarted.

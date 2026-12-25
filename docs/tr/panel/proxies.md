@@ -285,7 +285,7 @@ Bağlantılar müşterinin [abonelik sayfasında](/tr/panel/subscription), sığ
 ## Ölçüm ve sınırlar {#metering-and-limits}
 
 - Her motor baytları cihaz başına sayar. Kota, bitiş ve duraklatma her tünelde olduğu gibi çalışır: cihaz girişten kaldırılır.
-- **Xray**: cihazlar yeniden başlatma olmadan eklenir ve kaldırılır. Bir girişi değiştirmek, eklemek veya kaldırmak xray'i yeniden başlatır ve tüm Xray girişlerinin oturumlarını düşürür.
+- **Xray**: cihazlar yeniden başlatma olmadan eklenir ve kaldırılır. Bir girişi değiştirmek, eklemek veya kaldırmak xray'i yeniden başlatır ve tüm Xray girişlerinin oturumlarını düşürür. Bir cihazı kesmek açık bağlantılarını da saniyeler içinde sonlandırır; aynı adresin arkasındaki başka bir müşteri kendiliğinden yeniden bağlanır. Çekirdeğin sonlandıramadığı yerde (mKCP, öndeki bir CDN veya aktarıcı) xray yeniden başlatılır, en fazla on dakikada bir.
 - **Bozuk bir giriş yalnızca kendini etkiler.** Motorun kabul etmediği veya portunu başka bir programın tuttuğu giriş dışarıda bırakılır ve nedeniyle birlikte çalışmıyor gösterilir; diğerleri sürer ve o her dakika yeniden denenir. Paneli güncellemek xray ve sing-box oturumlarını bitirmez.
 - **Müşteriler sunucunun kendisine ulaşamaz.** Proxy üzerinden kimse `127.0.0.1`'e, link-local adreslere veya sunucunun yerel servislerine erişemez. Sing-box girişleri [Yönlendirme](/tr/panel/routing) sayfasının IP, port ve BitTorrent engellerine de uyar; Xray girişi **panel geneli** yönlendirmeyle uyar.
 - **Sing-box**: tek bir cihaz eklemek veya kaldırmak dahil her değişiklik sing-box'ı yeniden başlatır ve tüm sing-box girişlerinin oturumlarını bir an düşürür. Uygulamalar yeniden bağlanır.
