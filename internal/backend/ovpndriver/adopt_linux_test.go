@@ -4,6 +4,9 @@ package ovpndriver
 
 import (
 	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -37,5 +40,29 @@ func TestReadOnlyCheckOnlyAnswersForAReadOnlyFilesystem(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Fatalf("the probe was left on disk: %v", entries)
+	}
+}
+
+// A server is known by the configuration it runs, not by a number: after a
+// reboot the number in the pid file is another tunnel's server.
+func TestAServerIsKnownByItsConfiguration(t *testing.T) {
+	proc := t.TempDir()
+	run := func(pid string, args ...string) {
+		if err := os.MkdirAll(filepath.Join(proc, pid), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(proc, pid, "cmdline"), []byte(strings.Join(args, "\x00")+"\x00"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("10", "openvpn", "--config", "/d/a/server.conf", "--daemon")
+	run("11", "/usr/sbin/openvpn", "--config", "/d/b/server.conf", "--daemon")
+	run("12", "openvpn", "--config", "/d/a/server.conf", "--daemon")
+	run("13", "tail", "--config", "/d/a/server.conf")
+	run("14", "")
+	got := serversOf(proc, "/d/a/server.conf")
+	slices.Sort(got)
+	if !slices.Equal(got, []int{10, 12}) {
+		t.Fatalf("servers of a = %v, want 10 and the forgotten 12", got)
 	}
 }

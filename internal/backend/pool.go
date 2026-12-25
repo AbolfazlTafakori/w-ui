@@ -39,6 +39,28 @@ type Pool struct {
 	// close leaves standing, so a restart does not drop customers -- would
 	// hold its port with nothing in the database to say so.
 	destroyed map[uint]time.Time
+	// turns is held, per interface, while its tunnel is brought up or taken
+	// down. An operator making one and the pass that woke for it both opened it,
+	// a few milliseconds apart: two OpenVPN servers were started, the panel kept
+	// hold of the second, and the first had the device and the port for ever.
+	turns map[uint]*sync.Mutex
+}
+
+// turn waits for whoever is bringing the interface up or down, and returns what
+// lets the next one go.
+func (p *Pool) turn(id uint) (done func()) {
+	p.mu.Lock()
+	if p.turns == nil {
+		p.turns = map[uint]*sync.Mutex{}
+	}
+	m := p.turns[id]
+	if m == nil {
+		m = new(sync.Mutex)
+		p.turns[id] = m
+	}
+	p.mu.Unlock()
+	m.Lock()
+	return m.Unlock
 }
 
 type entry struct {
@@ -97,6 +119,7 @@ func (p *Pool) ErrorFor(id uint) error {
 // Used when an operator creates an interface or asks for one to be restarted,
 // so neither has to wait for the next reconciler tick to see whether it worked.
 func (p *Pool) Open(ctx context.Context, iface *model.Interface) error {
+	defer p.turn(iface.ID)()
 	if err := p.openLocked(ctx, iface, true); err != nil {
 		return err
 	}
@@ -192,6 +215,7 @@ func (p *Pool) Down(ctx context.Context, iface *model.Interface) {
 // Down; forGood is what tells a deletion, which must not be reopened, from a
 // disable, which is brought back the moment it is enabled again.
 func (p *Pool) takeDown(ctx context.Context, iface *model.Interface, forGood bool) {
+	defer p.turn(iface.ID)()
 	p.mu.Lock()
 	e, ok := p.open[iface.ID]
 	delete(p.open, iface.ID)
@@ -257,7 +281,7 @@ func (p *Pool) Sync(ctx context.Context, ifaces []model.Interface) {
 		}
 		// Its failure is kept on the tunnel (ErrorFor) and shown with it;
 		// the next pass tries again.
-		_ = p.openLocked(ctx, &iface, false)
+		p.reopen(ctx, &iface, e.drv)
 	}
 
 	// Anything no longer wanted.
@@ -282,6 +306,24 @@ func (p *Pool) Sync(ctx context.Context, ifaces []model.Interface) {
 			"interface", id)
 		p.Close(id)
 	}
+}
+
+// reopen opens an interface for a pass that saw it carried by saw, unless that
+// was settled while the pass waited its turn: opened by the operator who made
+// or changed it, or deleted.
+func (p *Pool) reopen(ctx context.Context, iface *model.Interface, saw Backend) {
+	defer p.turn(iface.ID)()
+	p.mu.RLock()
+	now := p.open[iface.ID]
+	gone, wasDestroyed := p.destroyed[iface.ID]
+	p.mu.RUnlock()
+	if wasDestroyed && !iface.CreatedAt.After(gone) {
+		return
+	}
+	if now.drv != nil && now.drv != saw {
+		return // the next pass sees to anything still amiss
+	}
+	_ = p.openLocked(ctx, iface, false)
 }
 
 // openLocked does the work. `loud` reports a failure to the caller as well as

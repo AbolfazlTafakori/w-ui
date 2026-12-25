@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -161,7 +162,7 @@ func (d *Driver) ensureRunning(ctx context.Context, iface *model.Interface, l ov
 	}
 	stampPath := filepath.Join(l.Dir, "config.fingerprint")
 
-	pid, alive := runningPID(l.PIDFile())
+	pid, alive := runningPID(l)
 	if alive {
 		// A file that may not be there yet: missing is the empty case handled below.
 		have, _ := os.ReadFile(stampPath)
@@ -181,6 +182,10 @@ func (d *Driver) ensureRunning(ctx context.Context, iface *model.Interface, l ov
 				"interface", iface.Name, "pid", pid)
 			return nil
 		}
+	}
+	// The one recorded, and any other: a server the panel lost track of holds
+	// the device, and each one started beside it exits at once.
+	for _, pid := range serversOf("/proc", l.ServerConf()) {
 		stop(pid)
 	}
 
@@ -219,7 +224,7 @@ func (d *Driver) start(ctx context.Context, iface *model.Interface, l ovpnconf.L
 	deadline := time.Now().Add(startupGrace)
 	for time.Now().Before(deadline) {
 		if _, err := os.Stat(l.Management()); err == nil {
-			pid, _ := runningPID(l.PIDFile())
+			pid, _ := runningPID(l)
 			d.log.Info("started openvpn", "interface", iface.Name, "pid", pid)
 			return nil
 		}
@@ -452,7 +457,7 @@ func (d *Driver) Health(ctx context.Context) error {
 	if !open {
 		return backend.ErrNotOpen
 	}
-	if pid, alive := runningPID(l.PIDFile()); !alive {
+	if pid, alive := runningPID(l); !alive {
 		return fmt.Errorf("ovpndriver: the server process is not running (last pid %d)", pid)
 	}
 	_, err := d.management(ctx, l, "pid\n")
@@ -542,9 +547,9 @@ func (d *Driver) management(ctx context.Context, l ovpnconf.Layout, command stri
 	return b.String(), nil
 }
 
-// runningPID reads the pid file and reports whether that process is alive.
-func runningPID(path string) (int, bool) {
-	raw, err := os.ReadFile(path)
+// runningPID is the server recorded for a tunnel, and whether it is alive.
+func runningPID(l ovpnconf.Layout) (int, bool) {
+	raw, err := os.ReadFile(l.PIDFile())
 	if err != nil {
 		return 0, false
 	}
@@ -552,12 +557,28 @@ func runningPID(path string) (int, bool) {
 	if err != nil || pid <= 0 {
 		return 0, false
 	}
-	// Signal 0 performs the permission and existence checks without delivering
-	// anything, which is the standard way to ask whether a pid is live.
-	if err := syscall.Kill(pid, 0); err != nil {
-		return pid, false
+	// Alive is not enough. The file outlives a reboot, after which the number is
+	// somebody else's -- another tunnel's server, as they start side by side --
+	// and that was adopted in this one's place, or stopped.
+	return pid, slices.Contains(serversOf("/proc", l.ServerConf()), pid)
+}
+
+// serversOf is every OpenVPN process running a configuration.
+func serversOf(proc, conf string) []int {
+	files, _ := filepath.Glob(filepath.Join(proc, "[0-9]*", "cmdline"))
+	var out []int
+	for _, f := range files {
+		// One that ended meanwhile, or is not ours to look at, is not ours.
+		raw, _ := os.ReadFile(f)
+		args := strings.Split(string(raw), "\x00")
+		if i := slices.Index(args, "--config"); i < 1 || i+1 >= len(args) || args[i+1] != conf || filepath.Base(args[0]) != "openvpn" {
+			continue
+		}
+		if pid, err := strconv.Atoi(filepath.Base(filepath.Dir(f))); err == nil {
+			out = append(out, pid)
+		}
 	}
-	return pid, true
+	return out
 }
 
 // dirIsReadOnlyFor reports whether the process holding pid sees dir as a
@@ -689,7 +710,7 @@ func (d *Driver) Destroy(ctx context.Context) error {
 // tun device of that name if one is left behind.
 func StopServer(ctx context.Context, iface *model.Interface) error {
 	l := ovpnconf.NewLayout(backend.DataDir, iface.Name)
-	if pid, alive := runningPID(l.PIDFile()); alive {
+	for _, pid := range serversOf("/proc", l.ServerConf()) {
 		stop(pid)
 	}
 	if exec.CommandContext(ctx, "ip", "link", "show", "dev", iface.Name).Run() == nil {
