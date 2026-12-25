@@ -10,13 +10,13 @@ This page documents the `wui` program itself: running the panel, every subcomman
 
 `wui` is one file, `/usr/local/bin/wui`: a static binary with the web interface built in, needing no other library. Run with no arguments, it **is** the panel. Run with a subcommand, it is a tool the `w-ui` menu, the installer and you can use from a terminal.
 
-::: warning Run subcommands as the menu does
-Subcommands read the same `WUI_*` environment as the panel (see [Configuration](/reference/configuration)), including the database location. On a server installed by the installer, load it first, or the tool looks for a database in `./data`:
+::: tip Which panel a subcommand acts on
+`setting`, `admin`, `token` and `backup` act on the panel installed on this server: they read where its database is from its service, `wui.service`. Run them as root. To name another panel, set its `WUI_*` environment (see [Configuration](/reference/configuration)):
 ```bash
 set -a; . /etc/wui/wui.env 2>/dev/null; . /etc/wui/db.env; set +a
 WUI_DATA_DIR=/var/lib/wui wui setting show
 ```
-The `w-ui` menu does this for you, so most people use `w-ui` instead. Running bare `wui` while the service runs starts a second panel, which refuses: `another W-UI panel is already running here`.
+The `w-ui` menu covers the same tasks. Up to 3.4.4 a subcommand run without that environment made an empty database in `./data` and reported success on it. Running bare `wui` while the service runs starts a second panel, which refuses: `another W-UI panel is already running here`.
 :::
 
 ## Every subcommand
@@ -41,6 +41,9 @@ wui verify <binary> <sig>        check a build against the key this panel was bu
 wui apply-update DATA_DIR        run by wui-update.service
 wui l2tp-agent DATA_DIR          run by wui-l2tp.service
 wui pptpd CONF                   started by the l2tp agent
+wui xray-agent DATA_DIR          run by wui-xray-agent.service
+wui singbox-agent DATA_DIR       run by wui-singbox-agent.service
+wui masque-agent DATA_DIR        run by wui-masque.service
 wui firewall-sync DATA_DIR       run by wui-firewall.service
 ```
 
@@ -144,6 +147,9 @@ You do not run these by hand.
 | `wui apply-update DATA_DIR` | `wui-update.service`, as root | Installs the update the panel downloaded into `DATA_DIR/update` and restarts it. |
 | `wui l2tp-agent DATA_DIR` | `wui-l2tp.service`, as root, while such a tunnel exists | Runs the L2TP/IPsec, PPTP, IKEv2 and OpenConnect tunnels the panel describes in `DATA_DIR/l2tp`. See [How enforcement works](/reference/how-it-works). |
 | `wui pptpd CONF` | The agent | W-UI's own PPTP server, with a tunnel's configuration. |
+| `wui xray-agent DATA_DIR` | `wui-xray-agent.service`, as root, while an Xray inbound exists | Writes xray's configuration from `DATA_DIR/xray` and runs it as `wui-xray.service`. |
+| `wui singbox-agent DATA_DIR` | `wui-singbox-agent.service`, as root, while a sing-box inbound exists | The same for `DATA_DIR/singbox` and `wui-singbox.service`. |
+| `wui masque-agent DATA_DIR` | `wui-masque.service`, as root, while a MASQUE inbound exists | Is the MASQUE server, from `DATA_DIR/masque`. |
 | `wui firewall-sync DATA_DIR` | `wui-firewall.service`, as root | Lets the tunnels' ports through ufw or firewalld, when one is on. |
 
 ## Signals

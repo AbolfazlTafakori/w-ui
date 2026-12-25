@@ -27,6 +27,9 @@ A **port** is a numbered door on the server; each service listens on its own num
 | *veil port* | UDP | A WireGuard tunnel's veil transport. Opened by the panel. |
 | *anchor / mirror port* | TCP | A WireGuard tunnel's anchor or mirror transport (443 looks most like a web server). Opened by the panel. |
 | `443` on your web server | TCP | drift, relay, mold and bare reach their gateway through your web server or CDN. The gateway's own port listens on 127.0.0.1 and stays shut, unless the front is on another machine. |
+| `443`, or as chosen | TCP | An Xray, AnyTLS or ShadowTLS inbound. mKCP uses UDP. |
+| `443`, or as chosen | UDP | A Hysteria2, TUIC or MASQUE inbound. |
+| `10085`, `18639` | TCP | Control ports of xray and sing-box, on 127.0.0.1 only. Open nothing. |
 | *own port* | as the protocol | An L2TP, PPTP or IKEv2 tunnel given a port of its own. The standard port stays needed too; see [Interfaces](/panel/interfaces#ports-of-their-own-l2tp-pptp-and-ikev2). |
 
 To see what is actually listening on the server:
@@ -37,7 +40,7 @@ ss -tulpn
 
 ## What is opened for you
 
-- **The panel.** With ufw or firewalld on, the panel lets its tunnels' ports through by itself, GRE and ESP included: `wui-firewall.service` opens what a new tunnel needs and closes what it opened for a tunnel that is gone, and never closes a rule of yours.
+- **The panel.** With ufw or firewalld on, the panel lets its tunnels' ports through by itself, GRE and ESP included: `wui-firewall.service` opens what a new tunnel needs and closes what it opened for a tunnel that is gone, and never closes a rule of yours. The ports of [proxy inbounds](/panel/proxies) are let through the same way. It also lets each VPN tunnel's customers through: what they send on to the internet, which ufw drops by default, and their questions to the panel's DNS on the tunnel's address.
 - **The installer.** In a firewall that is already on, it opens the panel's port, the subscription port, and port 80 when the certificate is renewed over it. A panel bound to 127.0.0.1 gets no port opened.
 - **You.** SSH is yours to keep open, and so is anything at your cloud provider.
 
@@ -70,6 +73,8 @@ ufw allow 1701/udp           # L2TP
 ufw allow proto esp from any # IPsec without NAT
 ufw allow 1723/tcp           # PPTP
 ufw allow proto gre from any # PPTP's data
+ufw route allow from 10.66.0.0/16             # each VPN tunnel's subnet: its internet
+ufw allow from 10.66.0.0/16 to any port 53    # and its DNS
 ufw --force enable
 ufw status verbose
 ```

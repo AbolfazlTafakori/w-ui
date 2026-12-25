@@ -2,13 +2,13 @@
 <h1 align="center">W-UI</h1>
 
 <p align="center">
-  A WireGuard, AmneziaWG and OpenVPN panel for selling access — quotas the kernel enforces, expiry, device limits, subscription links, and a management script with the classic panel layout.
+  A VPN and proxy panel (WireGuard, AmneziaWG, OpenVPN, OpenConnect, IKEv2, L2TP/IPsec, PPTP, VLESS, VMess, Trojan, Shadowsocks, Hysteria2, TUIC, AnyTLS, ShadowTLS, MASQUE) for selling access — quotas the kernel enforces, expiry, device limits, subscription links, and a management script with the classic panel layout.
 </p>
 
 <p align="center">
   <a href="https://github.com/AbolfazlTafakori/w-ui/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/AbolfazlTafakori/w-ui?color=e02e3d&label=release"></a>
   <a href="https://github.com/AbolfazlTafakori/w-ui/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/AbolfazlTafakori/w-ui/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://abolfazltafakori.github.io/w-ui/"><img alt="Docs" src="https://img.shields.io/badge/docs-en%20%7C%20fa-blue"></a>
+  <a href="https://abolfazltafakori.github.io/w-ui/"><img alt="Docs" src="https://img.shields.io/badge/docs-en%20%7C%20fa%20%7C%20ru%20%7C%20tr%20%7C%20zh-blue"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-green"></a>
   <a href="https://t.me/wuipanel"><img alt="Telegram" src="https://img.shields.io/badge/Telegram-@wuipanel-26A5E4?logo=telegram&logoColor=white"></a>
   <img alt="Go" src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white">
@@ -198,7 +198,7 @@ Releases are built by CI, signed, and published with a `SHA256SUMS`; the install
 
 ## Support W-UI
 
-W-UI is built and released for free, in the open, by one developer. Every feature, every fix, the documentation in two languages and the CI that installs it on ten Linux distributions before each release are done on personal time and paid for out of pocket.
+W-UI is built and released for free, in the open, by one developer. Every feature, every fix, the documentation in five languages and the CI that installs it on eight Linux distributions before each release are done on personal time and paid for out of pocket.
 
 We want to keep going — the W-UI app, more protocols, and a panel that stays ahead of every block put in your customers' way — but **whether this project continues depends on your support.** If W-UI runs your business or keeps your own connection open, keeping it alive is as much in your hands as ours. A donation of any size decides whether the next release comes.
 

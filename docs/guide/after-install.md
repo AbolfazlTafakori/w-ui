@@ -116,6 +116,7 @@ The file holds the password in plain text. Once the values are somewhere safer, 
 - **The certificate's renewal**, by acme.sh's cron entry and by `wui-cert-renew.timer`, every six hours. The panel picks up a renewed certificate on its own and nothing restarts. See [Certificates](/guide/certificates).
 - **The subscription service**, on at the Sub Port with the panel's certificate.
 - **Firewall rules** in ufw or firewalld, if one is active, for the panel port, the subscription port and TCP 80. If your provider has its own firewall (a "security group"), open the same ports there.
+- **The proxy agents**, `wui-xray-agent.path`, `wui-singbox-agent.path` and `wui-masque.path`, which start nothing until a [proxy inbound](/panel/proxies) exists.
 - **The `w-ui` command.** The installer ends by printing its main subcommands:
 
 ```

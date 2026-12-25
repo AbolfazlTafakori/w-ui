@@ -1,8 +1,12 @@
 import { defineConfig } from 'vitepress'
 import postcssRTLCSS from 'postcss-rtlcss'
+import { locale as ru, search as ruSearch } from './locales/ru.mjs'
+import { locale as tr, search as trSearch } from './locales/tr.mjs'
+import { locale as zh, search as zhSearch } from './locales/zh.mjs'
 
 // The documentation site, served from GitHub Pages at /w-ui/. English is
-// the root; Persian sits under /fa/ with its own sidebar, right to left.
+// the root; Persian sits under /fa/ with its own sidebar, right to left, and
+// Russian, Turkish and Chinese under theirs, each from its file in locales/.
 // The sections follow what the panels people already know document --
 // getting started, the panel page by page, operations, worked examples,
 // reference, help -- so a reader coming from another panel's docs
@@ -27,6 +31,7 @@ const enSidebar = [
     items: [
       { text: 'Overview', link: '/panel/overview' },
       { text: 'Interfaces', link: '/panel/interfaces' },
+      { text: 'Proxy protocols', link: '/panel/proxies' },
       { text: 'Clients', link: '/panel/clients' },
       { text: 'Groups', link: '/panel/groups' },
       { text: 'Hosts', link: '/panel/hosts' },
@@ -121,6 +126,7 @@ const faSidebar = [
     items: [
       { text: 'نمای کلی', link: '/fa/panel/overview' },
       { text: 'اینترفیس‌ها', link: '/fa/panel/interfaces' },
+      { text: 'پروتکل‌های پراکسی', link: '/fa/panel/proxies' },
       { text: 'کلاینت‌ها', link: '/fa/panel/clients' },
       { text: 'گروه‌ها', link: '/fa/panel/groups' },
       { text: 'میزبان‌ها (هاست‌ها)', link: '/fa/panel/hosts' },
@@ -260,7 +266,7 @@ export default defineConfig({
     ['meta', { property: 'og:site_name', content: 'W-UI' }],
   ],
   sitemap: { hostname: 'https://abolfazltafakori.github.io/w-ui/' },
-  locales: { root: en, fa },
+  locales: { root: en, fa, ru, tr, zh },
   themeConfig: {
     logo: '/logo.png',
     siteTitle: false,
@@ -280,6 +286,9 @@ export default defineConfig({
               },
             },
           },
+          ru: ruSearch,
+          tr: trSearch,
+          zh: zhSearch,
         },
       },
     },

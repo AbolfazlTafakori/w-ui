@@ -134,12 +134,12 @@ If port 80 is already in use when a certificate is requested, the manual install
 ```
 Protocols
   WireGuard always; besides it OpenVPN, AmneziaWG, L2TP/IPsec, IKEv2, PPTP,
-  OpenConnect, and xray with sing-box for the proxy outbounds. Each stays off
+  OpenConnect, and xray with sing-box for the proxy protocols. Each stays off
   until a tunnel uses it.
 ▸ Install every protocol? [Y/n]:
 ```
 
-Answer `n` and each is asked on its own (each default yes): **OpenVPN?**, **AmneziaWG (obfuscated WireGuard; builds a kernel module)?**, **L2TP/IPsec?**, **IKEv2?**, **PPTP?**, **OpenConnect (Cisco AnyConnect compatible)?**, **xray and sing-box (proxy outbounds: VLESS, VMess, Trojan, Shadowsocks...)?**
+Answer `n` and each is asked on its own (each default yes): **OpenVPN?**, **AmneziaWG (obfuscated WireGuard; builds a kernel module)?**, **L2TP/IPsec?**, **IKEv2?**, **PPTP?**, **OpenConnect (Cisco AnyConnect compatible)?**, **xray and sing-box (proxy outbounds: VLESS, VMess, Trojan, Shadowsocks...)?** Saying no also leaves the [proxy inbounds](/panel/proxies) of Xray and Sing-box without their program.
 
 A protocol you leave out is not lost: the panel installs it when you create the first tunnel of that kind. Installing everything only costs disk space, because nothing runs until a tunnel uses it.
 
@@ -202,13 +202,13 @@ After the questions it runs these steps, each printed as `==> step`:
 3. **AmneziaWG**, obfuscated WireGuard: the kernel module through DKMS (Ubuntu's `ppa:amnezia/ppa`, or the `amneziavpn/amneziawg` COPR on the RHEL family), with matching kernel headers. Where the module cannot be built or loaded, it builds `amneziawg-go`, which runs the same protocol in userspace: a little slower, but it works. It also installs `wui-amnezia-kmod.service`, which rebuilds the module at boot after a kernel upgrade.
 4. **OpenVPN** with `easy-rsa`, and makes sure `/dev/net/tun` exists.
 5. **L2TP/IPsec** (strongSwan, `xl2tpd`, `ppp`), **IKEv2** (strongSwan and its EAP plugins), **PPTP** (`ppp`), **OpenConnect** (`ocserv`): installed and then stopped and disabled, so they hold no port until a tunnel uses them. A service of the same kind that was already running is yours and is left as it was. If UDP 500, 4500 or 1701 is held by something else, you are told.
-6. **xray** (v26.3.27) and **sing-box** (1.14.1), from their GitHub releases, each checked against its SHA-256.
+6. **xray** (v26.3.27, from XTLS's GitHub release) and **sing-box** (1.14.7, W-UI's own build of that source with per-user statistics, from W-UI's releases), each checked against its SHA-256. amd64 and arm64 only.
 7. **Forwarding:** IPv4 and IPv6 forwarding on, written to `/etc/sysctl.d/99-wui.conf` so it survives a reboot.
 8. **The enforcement check:** confirms `nft` works, that the kernel supports quota objects (exact data limits) and HTB (speed limits).
 9. **The panel:** the binary from the latest release to `/usr/local/bin/wui`, checked against the release's `SHA256SUMS` (a mismatch stops the install). The `w-ui` menu to `/usr/local/bin/w-ui`.
 10. **The service account** `wui` (no login shell) and the directories `/var/lib/wui` (data), `/etc/wui` (configuration) and `/var/backups/wui` (backups).
 11. **The database** and **the certificate**, as you chose.
-12. **systemd units:** `wui.service`, hardened, running as `wui` with only `CAP_NET_ADMIN` and `CAP_NET_BIND_SERVICE`; `wui-update.path` (lets the panel install its own updates); `wui-l2tp.path` (runs the L2TP, PPTP, IKEv2 and OpenConnect tunnels when they exist); `wui-firewall.path` (opens your tunnels' ports in ufw or firewalld); and `wui-cert-renew.timer` when a Let's Encrypt certificate was issued.
+12. **systemd units:** `wui.service`, hardened, running as `wui` with only `CAP_NET_ADMIN` and `CAP_NET_BIND_SERVICE`; `wui-update.path` (lets the panel install its own updates); `wui-l2tp.path` (runs the L2TP, PPTP, IKEv2 and OpenConnect tunnels when they exist); `wui-firewall.path` (opens your VPN tunnels' ports in ufw or firewalld); `wui-xray-agent.path`, `wui-singbox-agent.path` and `wui-masque.path` (run the [proxy inbounds](/panel/proxies#on-the-server) when they exist); and `wui-cert-renew.timer` when a Let's Encrypt certificate was issued.
 13. **The administrator** account and **the subscription service**, turned on at its port with the panel's certificate, so a customer's link works from the first minute.
 14. **The firewall:** if ufw or firewalld is active, the panel port, the subscription port, the owner port and (for Let's Encrypt) TCP 80 are allowed. If neither is active, you are reminded to open the ports in your provider's firewall.
 15. **Start**, an **API token** named `installer`, and **fail2ban** for the sign-in form (skip with `WUI_ENABLE_FAIL2BAN=false`).

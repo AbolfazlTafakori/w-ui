@@ -24,8 +24,8 @@ features:
     details: A customer's data allowance is an nftables quota object on their own address. The packet that crosses it is dropped in the kernel, and the panel is never in the data path.
     link: /reference/how-it-works
     linkText: How it works
-  - title: Seven protocols in one panel
-    details: WireGuard, and AmneziaWG where plain WireGuard is blocked; OpenVPN; IKEv2, L2TP/IPsec and PPTP for the VPN built into phones, computers and routers; and OpenConnect for the Cisco app.
+  - title: VPN and proxy protocols in one panel
+    details: WireGuard, and AmneziaWG where plain WireGuard is blocked; OpenVPN; IKEv2, L2TP/IPsec and PPTP for the VPN built into phones, computers and routers; and OpenConnect for the Cisco app; plus VLESS, VMess, Trojan, Shadowsocks, Hysteria2, TUIC, AnyTLS, ShadowTLS and MASQUE.
     link: /panel/interfaces
     linkText: Interfaces
   - title: WireGuard where WireGuard is blocked
@@ -53,7 +53,7 @@ features:
     link: /panel/telegram
     linkText: Bots
   - title: Five languages
-    details: English, Persian, Chinese, Russian and Turkish, for the panel, the bots and each customer's subscription page.
+    details: English, Persian, Chinese, Russian and Turkish, for the panel and each customer's subscription page; the bots speak English and Persian.
 ---
 
 ## What W-UI is
@@ -80,7 +80,7 @@ Most panels read a byte counter every second or two and cut a customer off once 
 W-UI hands the limit to the Linux kernel as a quota object in `nftables`. Whatever the line speed, the overshoot is **one packet**. See [How enforcement works](/reference/how-it-works).
 :::
 
-If you have used 3x-ui, Pasarguard or Marzban, the layout will be familiar: interfaces, clients, hosts, outbounds, routing, settings tabs, and a `w-ui` menu on the server numbered 0 to 28. The difference is what runs underneath: VPN tunnels in the kernel rather than Xray proxies. W-UI can still manage a 3x-ui or Pasarguard panel as a node, so one customer can be sold both. See [Coming from another panel](/help/migration).
+If you have used 3x-ui, Pasarguard or Marzban, the layout will be familiar: interfaces, clients, hosts, outbounds, routing, settings tabs, and a `w-ui` menu on the server numbered 0 to 28. The difference is what runs underneath: VPN tunnels in the kernel, with [proxy protocols](/panel/proxies) beside them on their own engines. W-UI can still manage a 3x-ui or Pasarguard panel as a node, so one customer can be sold both. See [Coming from another panel](/help/migration).
 
 ## What you need
 

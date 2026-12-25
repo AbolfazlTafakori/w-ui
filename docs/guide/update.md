@@ -22,7 +22,7 @@ There are four ways, and they all do the same thing:
 1. Finds the latest release with a build for your architecture and shows `installed:` and `available:`.
 2. Downloads it and checks it against the release's `SHA256SUMS`. A mismatch stops the update.
 3. Checks the release's **signature** with the key built into your installed panel. A build this project did not sign is refused: `signature check failed: the download is not a build this project signed`. An older panel that cannot check signatures says so and relies on the checksum.
-4. Replaces `/usr/local/bin/wui` and the `w-ui` command, refreshes the helper units, makes sure L2TP/IPsec and the proxy cores are installed (left off until used), and restarts the panel.
+4. Replaces `/usr/local/bin/wui` and the `w-ui` command, refreshes the helper units, makes sure L2TP/IPsec and the proxy cores are installed (left off until used), installs the agent units of the [proxy inbounds](/panel/proxies#on-the-server), and restarts the panel.
 5. Prints the panel's settings and an **Access URL**.
 
 ### What it keeps
@@ -70,7 +70,7 @@ There are two ways, and they differ in what they delete:
 | Command | Removes | Keeps |
 |---------|---------|-------|
 | `w-ui uninstall`, or menu **6. Uninstall** (asks first, default no) | The service, the certificate renewal timer, the binary, `/etc/wui` and `/var/lib/wui` | `/var/backups/wui` |
-| Installer `--uninstall` | The service and its helper units, the binary and the `w-ui` command | The database in `/var/lib/wui`, and `/var/backups/wui` |
+| Installer `--uninstall` | The service and its helper units, the proxy agents and engine units included, the binary and the `w-ui` command | The database in `/var/lib/wui`, and `/var/backups/wui` |
 | Installer `--purge` | Everything `--uninstall` removes, plus `/var/lib/wui`, `/etc/wui` and the `wui` user | `/var/backups/wui` |
 
 Whenever the data is deleted, a copy of the database and every key is first written to `/root/wui-last-copy-<date>-<time>.tar.gz` (mode 600). An uninstall typed on the wrong server is a mistake you can undo: install again and restore that archive ([Backup and restore](/operations/backup-restore)).
@@ -96,4 +96,6 @@ From the shell, `w-ui backup` makes or restores one. An archive is a consistent 
 | `W-UI is not installed on this machine; run install.sh instead` | Use the [installer](/guide/install) |
 | `no release … with a build for <arch> was found` | Check the version you typed, or GitHub access from the server |
 | `could not fetch the installer library from GitHub` | The server cannot reach GitHub; check its network or DNS |
+| `Could not download … from GitHub. Nothing was changed; check the server's connection and try again.` | `w-ui update` could not download the script. Nothing was run; try again |
+| `The update did not finish; the reason is above.` | The update failed and the command ends with an error. Fix the reason printed above it |
 | `the panel did not come back — see: journalctl -u wui -n 50 --no-pager` | Read the log; going back with `w-ui legacy` to the version you had is safe |

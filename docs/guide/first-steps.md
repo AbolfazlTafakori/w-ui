@@ -21,7 +21,7 @@ Two words first:
 | Field | What it is |
 |-------|------------|
 | Server | This server, or one of your nodes. On a 3x-ui or Pasarguard node, the form makes that panel's own inbounds instead. |
-| Protocol | WireGuard, OpenVPN, OpenConnect, IKEv2, L2TP/IPsec or PPTP. The protocols installed on the server are offered. |
+| Protocol | WireGuard, OpenVPN, OpenConnect, IKEv2, L2TP/IPsec, PPTP, Xray or Sing-box (see [Proxy protocols](/panel/proxies)). The protocols installed on the server are offered. |
 | Interface | The tunnel's name, which is also the network device's name (`wg0`) |
 | Endpoint | The hostname or IP address written into customers' files |
 | Port | UDP for WireGuard. OpenVPN can use TCP instead, and on 443 it gets through where little else does. Open this port in your provider's firewall. |

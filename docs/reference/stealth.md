@@ -51,8 +51,7 @@ An app of W-UI's own reads the customer's subscription with `?format=wui`:
     {
       "name": "wg0",
       "device": "phone",
-      "wireguard": "[Interface]
-PrivateKey = ...",
+      "wireguard": "[Interface]\nPrivateKey = ...",
       "transports": [
         {"type": "veil", "endpoints": ["vpn.example.com:2096"], "secret": "base64", "mtu": 1420}
       ]

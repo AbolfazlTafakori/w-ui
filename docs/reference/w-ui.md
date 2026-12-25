@@ -17,7 +17,7 @@ w-ui
 It shows a numbered menu; type a number and press Enter. Run `w-ui <subcommand>` instead to do one thing and return, which is what scripts use. The menu is the classic one, number for number; what is the core there is the tunnels here.
 
 ```text
-  W-UI  ·  WireGuard · OpenVPN · OpenConnect · IKEv2 · L2TP · PPTP   v3.0.0
+  W-UI  ·  WireGuard · OpenVPN · OpenConnect · IKEv2 · L2TP · PPTP   v3.4.4
 
   ╭──────────────────────────────────────────────────────╮
   │   0  Exit                                            │

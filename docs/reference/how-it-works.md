@@ -50,6 +50,10 @@ So the panel heals itself. If the machine reboots, someone flushes nftables by h
 
 The panel runs as an unprivileged user and cannot start strongSwan, ocserv or pppd. For the last four protocols it describes the tunnel in a file in its data directory, and a root agent (`wui l2tp-agent`, run by `wui-l2tp.service`) carries it out. Systemd starts the agent the moment such a tunnel exists, and it stops on its own when none is left, so nothing runs and no port is held on a server without one. The agent treats everything it reads from the panel's directory as untrusted and checks it in full before any of it reaches a file. It reports back who is connected, and ends the sessions the panel asks it to end.
 
+## Proxy inbounds
+
+Xray, Sing-box and MASQUE work differently. The traffic ends in a program in user space, so nftables cannot count it per customer. Each engine counts the bytes of each device and a root agent (`wui xray-agent`, `wui singbox-agent`, `wui masque-agent`) writes them in a report file, which the panel reads and charges to the customer. A customer out of traffic or time is removed from the inbound on the next pass, so the overshoot is what passes before that, not one packet. See [Proxy protocols](/panel/proxies#metering-and-limits).
+
 ## Design notes
 
 - **Peers are diffed, never replaced.** WireGuard keeps session state per peer. Replacing the whole list on every tick tears down live handshakes, and the tunnel then looks connected from both ends while moving no traffic. The driver sends only what changed.

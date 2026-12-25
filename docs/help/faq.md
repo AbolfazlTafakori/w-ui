@@ -34,13 +34,13 @@ SQLite by default, a single file under `/var/lib/wui`, which needs no setup. Pos
 
 ### Which languages does the panel speak?
 
-English, Persian, Chinese, Russian and Turkish. Each operator picks their own; customers' subscription pages and the bots speak the customer's language.
+English, Persian, Chinese, Russian and Turkish. Each operator picks their own; customers' subscription pages speak the customer's language. The Telegram and Bale bots speak English or Persian, as chosen in **Settings**.
 
 ## Protocols and apps
 
 ### Which protocols does it serve?
 
-WireGuard, AmneziaWG (WireGuard with obfuscation against filtering), OpenVPN, OpenConnect (the Cisco AnyConnect protocol), IKEv2, L2TP/IPsec and PPTP. You can run several tunnels of each on one server, each on its own port. See [Interfaces](/panel/interfaces).
+WireGuard, AmneziaWG (WireGuard with obfuscation against filtering), OpenVPN, OpenConnect (the Cisco AnyConnect protocol), IKEv2, L2TP/IPsec and PPTP, and the proxy protocols VLESS, VMess, Trojan, Shadowsocks, Hysteria2, TUIC, AnyTLS, ShadowTLS and MASQUE. You can run several tunnels of most of them on one server, each on its own port; L2TP, PPTP and IKEv2 are one to a server. See [Interfaces](/panel/interfaces) and [Proxy protocols](/panel/proxies).
 
 ### Which one should I use?
 
@@ -52,7 +52,7 @@ Seven ways (veil, anchor, mirror, drift, relay, mold, bare) of carrying a WireGu
 
 ### Does it serve VLESS, VMess, Trojan or REALITY?
 
-Not by itself: W-UI runs VPN tunnels, not Xray. Add a 3x-ui or Pasarguard panel as a [node](/panel/nodes), and its inbounds appear here; one customer's subscription then carries both.
+Yes. Choose **Xray** when you add an interface; see [Proxy protocols](/panel/proxies). A 3x-ui or Pasarguard panel can also be added as a [node](/panel/nodes), and its inbounds appear here.
 
 ### Which client apps work?
 
@@ -60,6 +60,7 @@ Not by itself: W-UI runs VPN tunnels, not Xray. Add a 3x-ui or Pasarguard panel 
 - The WireGuard app, and the AmneziaWG or AmneziaVPN app for AmneziaWG tunnels.
 - OpenVPN Connect for OpenVPN; Cisco Secure Client or an OpenConnect client for OpenConnect.
 - The VPN built into Android, iPhone, Mac, Windows and most routers for IKEv2, L2TP/IPsec and PPTP.
+- v2rayNG, v2rayN, Hiddify, NekoBox or Streisand for the [proxy protocols](/panel/proxies#links-and-apps).
 
 See [Client apps](/guide/client-apps).
 
@@ -149,7 +150,7 @@ It runs as an unprivileged `wui` user under a hardened systemd unit, serves HTTP
 
 ### How is it different from 3x-ui, Pasarguard or Marzban?
 
-Those manage Xray proxies; W-UI manages VPN tunnels, with pages laid out the way their users know. Limits are enforced in the kernel rather than by polling. W-UI can also sit over a 3x-ui or Pasarguard panel as a node. See [Coming from another panel](/help/migration).
+Those manage Xray proxies; W-UI manages VPN tunnels and [proxy protocols](/panel/proxies) together, with pages laid out the way their users know. A VPN tunnel's limits are enforced in the kernel rather than by polling. W-UI can also sit over a 3x-ui or Pasarguard panel as a node. See [Coming from another panel](/help/migration).
 
 ### Can I bring my existing users?
 

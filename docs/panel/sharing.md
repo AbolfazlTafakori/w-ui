@@ -16,6 +16,10 @@ Why three? Two is normal. A phone moving between Wi-Fi and mobile data changes a
 
 This is separate from the live [limit on users](/panel/clients#users-and-devices), which holds a file to one device at a time and acts on its own within seconds. This page catches what slips past that limit over a longer window, for you to follow up on.
 
+::: info
+Hysteria2, TUIC, AnyTLS and ShadowTLS report bytes only, with no source addresses, so their devices are not checked. See [Proxy protocols](/panel/proxies#metering-and-limits).
+:::
+
 ## The summary card
 
 | Figure | What it is |

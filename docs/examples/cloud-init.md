@@ -72,4 +72,4 @@ Every question the installer asks has a flag or an environment variable, and `-y
 With `-y` and neither a domain nor `WUI_SSL_MODE=ip`, the panel serves plain HTTP. Always give one of them unless a proxy handles TLS.
 :::
 
-For every flag, see [Install → Unattended](/guide/install#unattended-installs).
+For every flag, see [Install → Unattended](/guide/install#unattended-installs-flags-and-environment).

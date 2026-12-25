@@ -30,6 +30,7 @@ W-UI has no configuration file to edit and keep in sync. Its configuration lives
 | `WUI_DEFAULT_LOCALE` | `en` | `en`, `fa`, `zh`, `ru`, `tr` | The interface language for new administrators. |
 | `WUI_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` | How much the panel logs. |
 | `WUI_LOG_FORMAT` | `text` | `text`, `json` | The log line format. |
+| `WUI_PPROF` | (empty, off) | `host:port` | A profiling server (Go's pprof) for finding a leak or a hang. It asks for no sign-in: give it a loopback address only, such as `127.0.0.1:6060`, and remove it afterwards. |
 | `WUI_DEBUG` | (empty) | A list of areas, `all`, or `true`/`false` | See below. |
 | `WUI_SIGNING_KEY` | (empty) | The value `wui keygen` printed | Read only by `wui sign`, to sign a release build. The panel never reads it. |
 

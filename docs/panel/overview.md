@@ -9,7 +9,7 @@ This page covers **Overview**, the first page you see after signing in. It tells
 The page refreshes every 3 seconds from one request, so every number on it is from the same moment.
 
 ::: tip A few words first
-- A **tunnel** is the encrypted connection between a customer's device and this server. Each tunnel type (WireGuard, OpenVPN, L2TP/IPsec, IKEv2, OpenConnect, PPTP) runs on an **interface**: one listener on one **port**, the numbered door on the server that the customer's app knocks on.
+- A **tunnel** is the encrypted connection between a customer's device and this server. Each tunnel type (WireGuard, OpenVPN, L2TP/IPsec, IKEv2, OpenConnect, PPTP, or a [proxy inbound](/panel/proxies)) runs on an **interface**: one listener on one **port**, the numbered door on the server that the customer's app knocks on.
 - A **customer** (also called a client) is one person or account you sell to; see [Clients](/panel/clients).
 - An **allowance** is how much traffic a plan may use; the **end date** is when it stops.
 :::
@@ -28,7 +28,7 @@ At the start of the bar is what this server is running; at the end are the butto
 | Item | What it does |
 |------|--------------|
 | **● Tunnels · 3 / 3** | How many interfaces on this server are carrying traffic, out of how many exist. The dot is green when all are up and red when one is not. |
-| **v3.0.0** (the version) | This panel's version. Click it to open the [update window](#updating). |
+| **v3.4.4** (the version) | This panel's version. Click it to open the [update window](#updating). |
 | **Update** | Shown only while a newer release is published; it opens the update window. During an install it reads **Updating…**. |
 | **Restart** | Reopens every tunnel on this server from its stored settings. No record changes, and customers reconnect within seconds. |
 | **Stop** | Switches every tunnel off, after a confirmation. Every customer on this server is disconnected and cannot reconnect until the tunnels are on again, and they stay off across a restart of the panel or the server. Nothing is deleted and no allowance changes. Once the tunnels are stopped, the button becomes **Start**, which switches them back on. |

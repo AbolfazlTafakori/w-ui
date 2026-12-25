@@ -23,7 +23,7 @@ This page is for you if you already run 3x-ui, Pasarguard, Marzban, wireguard-ui
 
 ## What is different
 
-- **The protocols.** W-UI runs VPN tunnels itself (WireGuard, AmneziaWG, OpenVPN, OpenConnect, IKEv2, L2TP/IPsec, PPTP), not Xray. For VLESS, VMess, Trojan, Shadowsocks or REALITY, keep your Xray panel and add it as a [node](/panel/nodes).
+- **The protocols.** W-UI runs VPN tunnels itself (WireGuard, AmneziaWG, OpenVPN, OpenConnect, IKEv2, L2TP/IPsec, PPTP) and serves [proxy protocols](/panel/proxies), VLESS with REALITY among them. You can also keep your Xray panel and add it as a [node](/panel/nodes).
 - **Enforcement in the kernel.** A data limit overshoots by one packet, not by whatever passed between two readings of a counter.
 - **A default outbound that fails closed.** When the hop all traffic leaves through is down, traffic can be dropped rather than leaked from the server's own address.
 - **HTTPS without a domain**, with a certificate for the server's IP address.
@@ -90,14 +90,14 @@ Each of your files on a Pasarguard inbound is a user there, in a group W-UI keep
 
 ## From Marzban
 
-There is no importer for Marzban. Its users' credentials are Xray proxies, which W-UI does not run, and Marzban cannot be added as a node.
+There is no importer for Marzban, and Marzban cannot be added as a node. W-UI runs the same Xray protocols itself (see [Proxy protocols](/panel/proxies)), but the users' existing credentials are not brought over.
 
 1. Install W-UI on a server.
 2. Create the tunnels you want to sell: [First tunnel, first customer](/guide/first-steps).
 3. Create the customers. For many at once use **Clients** → **Add Bulk**, which takes a prefix and a count; set the allowance and days for all of them together. Turn on **Start when they first connect** if you do not want their time to run before they switch.
 4. Hand each customer their new subscription link. Their Marzban link does not carry over.
 
-If you want to keep selling Xray protocols, move to Pasarguard (Marzban's successor) and add that as a node instead.
+If the existing links must keep working, move to Pasarguard (Marzban's successor) and add that as a node instead.
 
 ## From wireguard-ui
 

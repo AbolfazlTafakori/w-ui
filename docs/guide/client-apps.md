@@ -94,7 +94,7 @@ PPTP is for routers and modems that have nothing else. It needs MS-CHAPv2 with 1
 
 ## Proxy apps and subscriptions
 
-v2rayNG, v2rayN, Hiddify, NekoBox, Streisand and similar apps take the **subscription link** itself. Add it as a subscription in the app, and it reads the list of links the panel serves for it: the proxy inbounds of 3x-ui and Pasarguard nodes, and each WireGuard file as a `wireguard://` link. A file that has no link form, such as an OpenVPN profile, stays on the subscription page.
+v2rayNG, v2rayN, Hiddify, NekoBox, Streisand and similar apps take the **subscription link** itself. Add it as a subscription in the app, and it reads the list of links the panel serves for it: the Xray inbounds of this panel and of 3x-ui and Pasarguard nodes, the Hysteria2, TUIC and AnyTLS inbounds, and each WireGuard file as a `wireguard://` link. The ShadowTLS and MASQUE files have no link form: take them from the subscription page. See [Links and apps](/panel/proxies#links-and-apps). A file that has no link form, such as an OpenVPN profile, stays on the subscription page.
 
 ## Subscription links
 

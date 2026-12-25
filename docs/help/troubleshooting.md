@@ -66,9 +66,14 @@ Check these in order. Each one takes a minute.
 6. **Too many devices at once.** A file used on more devices at the same time than the customer's **Users** allows is held off for two minutes. The log says `connection limit reached; device held off`. Raise **Users** or ask the customer to disconnect a device.
 7. **Two L2TP devices behind one address.** L2TP/IPsec cannot carry two devices reaching the server from the same public address at once; only one works. Give those customers IKEv2, WireGuard or OpenConnect.
 
+### A proxy inbound does not work
+
+Check that the port is open in your provider's firewall, on the right protocol (TCP or UDP); in `ufw` and firewalld the panel opens it. Then read the agent's log and see [Proxy protocols](/panel/proxies#troubleshooting).
+
 ## The customer connects but has no internet
 
 - **Forwarding is off.** `sysctl net.ipv4.ip_forward` must print `1`. The installer sets it; if something reset it, run `sysctl -w net.ipv4.ip_forward=1`.
+- **A firewall drops what passes through.** With `ufw` on, a panel up to 3.4.4 opened the tunnel's port only, and customers connected without internet. Update the panel, or run `ufw route allow from SUBNET` with the tunnel's subnet.
 - **The wrong egress card.** The interface's **Egress interface** must be the server's public network card. `ip route get 1.1.1.1` shows which one it is (the name after `dev`).
 - **The default outbound is down.** With *Block traffic while the default outbound is down* on, traffic is dropped while the hop at the top of **Outbounds** is unreachable. Fix the hop, or move `direct` to the top. See [Outbounds](/panel/outbounds).
 - **DNS.** Customers resolve names through the tunnel. **Settings → Engine → DNS** shows the upstream servers.
@@ -107,6 +112,10 @@ w-ui update
 ```
 
 This runs `update.sh` as root. It checks the download's SHA-256 checksum, and the signature when the installed panel can check it. With a keyless panel it prints `the installed panel cannot check signatures; the checksum is what was verified` and carries on. The new binary carries the key, so the next update from the panel works.
+
+### `w-ui update` says it could not download
+
+`Could not download … from GitHub. Nothing was changed; check the server's connection and try again.` means nothing was run. Check that the server reaches GitHub, then run it again.
 
 ### Other update messages
 

@@ -38,6 +38,8 @@ Each layer uses only the ones below it.
 
 The **root agent** (`l2tpagent`, the `wui-l2tp` service) runs apart from the panel, as root, because pppd, strongSwan and ocserv need root. The panel never does. They talk through files in the data directory: the panel writes what each tunnel should be, the agent writes back a report, every second. `agentkit` is the panel's side of that.
 
+The proxy inbounds have root agents of their own in the same pattern: `internal/xrayagent`, `internal/singboxagent` and `internal/masqueagent`. `internal/xraygen` and `internal/singboxgen` write the engines' configurations, and `internal/xraylink`, `internal/sblink` and `internal/masquelink` write what the customer imports.
+
 ## What each layer may do
 
 - **An entry point reads, checks who is asking, and answers.** A handler decodes the request, calls a service, and writes the result. A rule that lives in a handler is one the bot, the CLI and the node sync do not keep. `api` never queries the database; only `api.go` names it, to build the services.

@@ -13,7 +13,7 @@ A release reaches every server that presses **Update** in its panel, runs `w-ui 
 - [ ] **CHANGELOG**: a `## [X.Y.Z] — YYYY-MM-DD` section with what changed, under *Added*, *Fixed*, *Changed*, *Deprecated*, *Removed* or *Updating*. The release workflow refuses a tag without one, and its text becomes the release notes. Anything an operator must do by hand (an update order, a node to update itself) goes under *Updating*, in plain words.
 - [ ] The compare link for `[X.Y.Z]` at the bottom of the CHANGELOG, and `[Unreleased]` moved on.
 - [ ] The version shown in the menu banner in `docs/reference/w-ui.md` and `docs/fa/reference/w-ui.md`.
-- [ ] Docs, in English and Persian, for anything an operator sees; `docs/reference/errors.md` for any new message (a test checks every documented message exists in the source).
+- [ ] Docs, in English, Persian, Russian, Turkish and Chinese, for anything an operator sees; `docs/reference/errors.md` for any new message (a test checks every documented message exists in the source).
 - [ ] An API, setting, link or CLI change follows the [deprecation policy](./deprecation-policy).
 
 ## 2. main is green

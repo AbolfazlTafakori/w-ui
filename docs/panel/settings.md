@@ -49,7 +49,7 @@ Before changing the port or the path, write down the new address. After the rest
 | **Trusted proxy CIDRs** | The addresses allowed to tell the panel the real client address, host and scheme, through the `X-Forwarded-*` headers. Only for a reverse proxy in front of the panel. | Comma-separated CIDRs or addresses. At restart. |
 | **Panel Outbound** | The [outbound](/panel/outbounds) the panel's own traffic leaves through: its checks, the Telegram bot, and talking to nodes. | Empty (direct). Must exist. |
 | **Pagination Size** | Rows per page in the tables. | `25`. `0` shows everything; max `1000`. |
-| **Language** | The language the panel opens in: English, Persian (فارسی), Chinese (中文), Russian (Русский) or Turkish (Türkçe). The same menu is in the sidebar and the mobile drawer. | Saved to your account, so it follows you to another browser; a choice made on the sign-in screen is kept too. |
+| **Language** | The language the panel opens in: English, Persian (فارسی), Chinese (中文), Russian (Русский) or Turkish (Türkçe). The same menu is in the sidebar and the mobile drawer. | It applies at once, without **Save**. Saved to your account, so it follows you to another browser; a choice made on the sign-in screen is kept too. |
 
 ### Notifications
 
@@ -72,7 +72,7 @@ Before changing the port or the path, write down the new address. After the rest
 
 ### Customer defaults
 
-What the client form starts with for a new customer: **Default traffic allowance** (GB, `0` for unlimited), **Default duration** (days, `0` for no end date, up to 3650), **Default users** (1 to 64), **Default speed limit** (Mbit/s, `0` for unlimited) and **Default traffic reset** (never, daily, weekly or monthly).
+What the client form starts with for a new customer: **Default traffic allowance** (GB, `0` for unlimited), **Default duration** (days, `0` for no end date, up to 3650), **Default users** (1 to 64; a customer can have at most 50, so keep it at 50 or below), **Default speed limit** (Mbit/s, `0` for unlimited) and **Default traffic reset** (never, daily, weekly or monthly).
 
 ## Authentication
 

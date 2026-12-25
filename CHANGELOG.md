@@ -6,6 +6,35 @@ All notable changes to W-UI are recorded here. The format follows
 
 ## [Unreleased]
 
+### Security
+- **A proxy's customers cannot reach the server itself.** Asked for `127.0.0.1`, or for a name that resolves to it, xray and sing-box connected them: to the server's database, to xray's own control port, to the counters they are billed by. The kernel refuses it now, whatever the name; a fallback to a local web server goes on working. Sing-box inbounds also follow the panel's blocked IPs, blocked ports and BitTorrent block.
+- **A proxy inbound's private keys no longer leave the panel.** The owner's interface list and form answered with Reality's private key and the TLS keys of the xray, sing-box and MASQUE inbounds in them; they are taken out now, as every other protocol's are. An edit that does not send a key keeps the one there.
+
+### Added
+- **Documentation in five languages.** Russian, Turkish and Chinese beside English and Persian, a new page on the proxy protocols, and an errors reference that covers their messages. The tests hold every language to the same pages and the same messages.
+- **A TLS xray inbound has a server name of its own** in the form. Its links used to ask for the Reality site's name.
+
+### Fixed
+- **Proxy traffic is charged in full, and once.** The agents wrote their counts over before the panel had read them, so more than half of what xray, sing-box and MASQUE customers transferred was never counted. Usage is handed over in batches the panel signs for, across a restart of either side.
+- **Customers have internet with ufw on.** The panel opened a tunnel's port, and ufw went on dropping what the server passes on, its default: WireGuard, OpenVPN and every other tunnel connected and carried nothing, and the panel's DNS did not answer them. Both are let through for each tunnel's range.
+- **An edited proxy inbound serves its new settings.** They were saved, shown and written into the links, and the engine kept the old ones until the panel restarted.
+- **An xray inbound made with the form's defaults works on a new server.** Its block of private ranges asked for `geoip.dat`, which nothing installs, and the engine took no change at all until it was there.
+- **mKCP inbounds work, and no inbound takes the others down.** xray 26 refuses the settings mKCP was given, and with them its whole configuration. They are written its way now. An inbound the engine refuses, or whose port another program holds, is left out and shown as down with the reason, and an engine that has stopped is no longer reported as running.
+- **MASQUE clients can connect.** The server turned away every request that did not name it `0.0.0.0`, on a node no file's user name was known, and the first customer added after it started left it down with its tunnel device "busy". Adding or removing a device no longer ends the others' sessions.
+- **Updating the panel does not end xray or sing-box sessions**, and an xray that crashes comes back with every customer.
+- **Post-quantum Reality** is given a site whose certificate is long enough to carry it; with the default one no app connected.
+- **A `wui` command typed on a server acts on the panel installed there.** Without its environment, `wui admin reset` and `wui token issue` made an empty database in the current directory and reported success.
+- **"Unlimited" lets a customer who ran out back on**, as a larger allowance did.
+- **The installer resumes a panel download that was cut short** instead of ending there.
+- **The firewall lets proxy inbounds through.** With ufw or firewalld on, the port of an Xray, Hysteria2, TUIC, AnyTLS, ShadowTLS or MASQUE inbound is opened and closed with it, on the network it uses. Before, the inbound was reported as running and nobody reached it.
+- **"Use the panel's certificate" works on an xray inbound.** The certificate never reached xray, so every handshake failed. It is served now and follows its renewals, and an inbound the panel has no certificate for is refused with the name it needs.
+- **The QR and information windows open for every customer.** One sing-box or MASQUE device made both fail for the whole customer. Proxy links have a QR code there too.
+- **Proxy apps receive the Hysteria2, TUIC and AnyTLS links** from the subscription, and a Hysteria2 link names the Gecko obfuscation.
+- **The MASQUE file has its password.**
+- **A proxy inbound on a W-UI node works.** It was sent to the node without its settings, and handed over from one without them. Update the nodes as well as the panel.
+- **A TCP and a UDP inbound can share a port number**, such as VLESS and Hysteria2 on 443, and two that would collide are refused.
+- **An IPv6 endpoint** no longer comes out in two pairs of brackets in the sing-box links.
+
 ## [3.4.4] — 2026-12-24
 
 ### Added

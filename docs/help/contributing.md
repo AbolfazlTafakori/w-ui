@@ -83,4 +83,4 @@ This site is `docs/`, built with VitePress: English at the root, Persian under `
 cd docs && npm ci && npm run dev
 ```
 
-Every page exists in English and Persian and is listed in the sidebar in `docs/.vitepress/config.mjs`. A Go test fails when a page is missing in either language or absent from the sidebar, and when a development page names a file that does not exist. Run `npm run build` in `docs/` before you send a change.
+Every page exists in English, Persian, Russian, Turkish and Chinese and is listed in the sidebar in `docs/.vitepress/config.mjs`. A Go test fails when a page is missing in one of the languages or absent from the sidebar, and when a development page names a file that does not exist. Run `npm run build` in `docs/` before you send a change.

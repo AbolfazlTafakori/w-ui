@@ -2,7 +2,7 @@
 description: "یک گواهی برای example.com و ‎*.example.com از طریق چالش DNS-01 با یک توکن API محدودشده‌ی Cloudflare، بدون نیاز به پورت 80."
 ---
 
-# گواهی wildcard از طریق Cloudflare
+# گواهی wildcard از طریق Cloudflare {#a-wildcard-certificate-through-cloudflare}
 
 این راهنما یک گواهی می‌گیرد که `example.com` و هر نامی زیر آن (`*.example.com`) را پوشش می‌دهد، برای دامنه‌ای که DNSش در Cloudflare است. به هیچ پورت بازی نیاز ندارد: Let's Encrypt به جای آن یک رکورد DNS را بررسی می‌کند (**چالش DNS-01**) که acme.sh آن را از راه API کلادفلر می‌سازد و پاک می‌کند.
 

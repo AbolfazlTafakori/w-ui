@@ -4,7 +4,7 @@ description: "The tunnels this server offers. One interface is one protocol on o
 
 # Interfaces
 
-An interface is a tunnel the server listens on: one protocol on one port, handing out addresses from one range. The protocols are WireGuard (plain or AmneziaWG), OpenVPN, OpenConnect, IKEv2, L2TP/IPsec and PPTP. Other panels call this an *inbound*. A customer can be on several interfaces at once and has one allowance across all of them.
+An interface is a tunnel the server listens on: one protocol on one port, handing out addresses from one range. The protocols are WireGuard (plain or AmneziaWG), OpenVPN, OpenConnect, IKEv2, L2TP/IPsec and PPTP. The panel also serves [proxy inbounds](/panel/proxies): VLESS, VMess, Trojan, Shadowsocks, Hysteria2, TUIC, AnyTLS, ShadowTLS and MASQUE. Other panels call all of these an *inbound*. A customer can be on several interfaces at once and has one allowance across all of them.
 
 Nothing can be sold until at least one interface exists, because a customer always lives on an interface.
 
@@ -41,6 +41,8 @@ If the save is refused, the reason is shown in red under the field it concerns, 
 | **IKEv2** | The VPN built into iPhone, Mac, Windows and Android 12+, with nothing to install. | Built-in VPN settings. |
 | **L2TP/IPsec** | Built-in VPN of older devices, and many routers and modems. | Built-in VPN settings. |
 | **PPTP** | Only old routers and modems that have nothing else. Not secure. | Built-in VPN settings. |
+| **Xray** (VLESS, VMess, Trojan, Shadowsocks) | Filtered networks, for customers who use proxy apps; see [Proxy protocols](/panel/proxies). | v2rayNG, v2rayN, Hiddify and similar. |
+| **Sing-box** (Hysteria2, TUIC, AnyTLS, ShadowTLS, MASQUE) | Lossy links and QUIC or TLS disguises; see [Proxy protocols](/panel/proxies#which-to-choose). | An app for that protocol. |
 
 The protocol list offers only what is installed on the chosen server.
 
@@ -87,11 +89,11 @@ A yellow banner above the card says when quota enforcement or another part of th
 | **Remark** | The interface's name. Sortable. |
 | **Node** | Shown only when [nodes](/panel/nodes) exist. *Local panel* for this server, otherwise the node's name, blue while the node answers and red while it does not. Sortable. |
 | **Port** | The port it listens on. Sortable. |
-| **Protocol** | The protocol, its transport (`UDP`, `TCP`, or both for OpenConnect), and **AmneziaWG** when that mode is on. An inbound on a 3x-ui or Pasarguard node shows its own kind, such as `vless` with its network and security. Sortable. |
+| **Protocol** | The protocol, its transport (`UDP`, `TCP`, or both for OpenConnect), and **AmneziaWG** when that mode is on. A proxy inbound is named by its own protocol (`vless`, `vmess`, `trojan`, `shadowsocks`, `hysteria2`, `tuic`, `anytls`, `shadowtls`, `masque`) with `TCP` or `UDP`; an Xray one shows its transport and security, such as `TCP · reality`. An inbound on a 3x-ui or Pasarguard node shows its own kind, such as `vless` with its network and security. Sortable. |
 | **Clients** | Badges: 👥 every customer on it, green active, grey switched off, red out of traffic or time, blue online now. A customer counts as online when one of their devices has spoken to the server within the online window (*Engine → Online Window*, 3 minutes unless changed). Sortable by the total. |
-| **Traffic** | What crossed *this* interface, from its own counters; hover for up ↑ and down ↓. A customer on two interfaces spends one allowance, but each interface is charged only with its own bytes, on this server and on nodes alike. Interfaces have no traffic limit of their own, so the limit always reads ∞. Sortable. |
+| **Traffic** | What crossed *this* interface, from its own counters; hover for up ↑ and down ↓. A customer on two interfaces spends one allowance, but each interface is charged only with its own bytes, on this server and on nodes alike. The limit column always reads ∞, also for a proxy inbound that has a [cap of its own](/panel/proxies#allowance-and-lifetime). Sortable. |
 | **Speed** | What the customers on this interface are moving right now, ↑ up / ↓ down per second, averaged over the last few collections. "—" while nothing moves. For an interface on a node it comes from that node's reports, about every 20 seconds. Sortable. |
-| **Duration** | Always ∞: interfaces do not expire; customers do. |
+| **Duration** | Always ∞ in the table. VPN tunnels do not expire; a proxy inbound can have an [expiry](/panel/proxies#allowance-and-lifetime), shown in its form. |
 
 The table is paged by *Settings → Pagination Size*; 0 shows everything on one page.
 
@@ -142,13 +144,13 @@ An inbound of a 3x-ui or Pasarguard node cannot be removed this way: it is that 
 
 ## The form
 
-**Add Interface** and ✎ open the same form. A field marked * is required. A value the server refuses is shown in red under its own field.
+**Add Interface** and ✎ open the same form. Choosing **Xray** or **Sing-box** turns it into a tabbed form, described under [Proxy protocols](/panel/proxies); the table below is for the VPN tunnels. A field marked * is required. A value the server refuses is shown in red under its own field.
 
 | Field | Default | What it is | Limits |
 |-------|---------|------------|--------|
 | **Enabled** | On | Off creates the interface, or keeps it, without serving anyone. | |
 | **Server** | This server | Shown only when [nodes](/panel/nodes) exist: which server runs it. On a 3x-ui or Pasarguard node, the form becomes that panel's own inbound form instead; see [Nodes](/panel/nodes). | A switched-off node is refused. It cannot change after creation, since every customer on it would be stranded. |
-| **Protocol** * | WireGuard | WireGuard, OpenVPN, OpenConnect, IKEv2, L2TP/IPsec or PPTP; only the protocols the server has installed are offered. Changing it resets the name, port, range and MTU to that protocol's defaults. | It cannot change after creation. |
+| **Protocol** * | WireGuard | WireGuard, OpenVPN, OpenConnect, IKEv2, L2TP/IPsec, PPTP, Xray or Sing-box; only the protocols the server has installed are offered. Changing it resets the name, port, range and MTU to that protocol's defaults. | It cannot change after creation. |
 | **Interface** (name) * | [by protocol](#defaults-by-protocol) | Its name, which is also the network device's name on the server. | Up to 15 characters, no spaces or slashes; unique on its server. |
 | **Endpoint** * | | The hostname or IP address customers connect to, written into every configuration. | Up to 253 characters. A hostname or an IP; an IPv6 address goes in brackets, `[2001:db8::1]`. |
 | **Port** * | [by protocol](#defaults-by-protocol) | The port it listens on. | 1 to 65535. Refused when something on this server already listens on it, checked for the right transport. Not checked for a tunnel on a node. |
@@ -172,6 +174,10 @@ Choosing a protocol fills these in. When a value is already taken by another tun
 | IKEv2 | `ike0` | UDP 500 and 4500 | `10.79.0.0/16` | 1400 |
 | L2TP/IPsec | `l2tp0` | UDP 1701 | `10.77.0.0/16` | 1400 |
 | PPTP | `pptp0` | TCP 1723 | `10.78.0.0/16` | 1400 |
+| Xray | `xray0` | 443 | chosen by the panel | 1420 |
+| Hysteria2 / TUIC | `hy0` / `tuic0` | UDP 443 | chosen by the panel | 1420 |
+| AnyTLS / ShadowTLS | `anytls0` / `stls0` | TCP 443 | chosen by the panel | 1420 |
+| MASQUE | `masque0` | UDP 443 | `10.95.0.0/16` | 1280 |
 
 **DNS** defaults to `1.1.1.1` and **Egress interface** to `eth0`. A subnet is at most a /10; the subnet of an OpenConnect, IKEv2, L2TP or PPTP tunnel must also be IPv4 and a /30 or larger.
 
@@ -301,7 +307,7 @@ L2TP/IPsec cannot carry two devices that reach the server from the same public a
 
 ### The server's firewall
 
-With ufw or firewalld on, a tunnel's port is dropped there whatever the panel's own rules say. So the panel lets each tunnel's ports through: every change of the tunnels is written for `wui-firewall.service`, which opens what is new and closes what it opened before and no tunnel uses now. A rule that was there before, yours, is never closed. With neither firewall on, nothing is changed. PPTP's GRE and IPsec's ESP are let through as well.
+With ufw or firewalld on, a tunnel's port is dropped there whatever the panel's own rules say. So the panel lets each tunnel's ports through: every change of the tunnels is written for `wui-firewall.service`, which opens what is new and closes what it opened before and no tunnel uses now. A rule that was there before, yours, is never closed. With neither firewall on, nothing is changed. PPTP's GRE and IPsec's ESP are let through as well. The ports of [proxy inbounds](/panel/proxies#what-every-proxy-inbound-shares) are let through the same way. So is what a VPN tunnel's customers send on to the internet, which ufw drops by default, and their questions to the panel's DNS.
 
 ### Changing an interface later
 

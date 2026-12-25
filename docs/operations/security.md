@@ -19,6 +19,7 @@ This page describes what W-UI already does to protect itself and your customers,
 - **Secrets stay put.** Passwords are bcrypt hashes. API tokens are stored as hashes and shown once. Interface and device private keys never appear in anything the panel renders for display, only in the customer's own file.
 - **Nothing below TLS 1.2** is offered.
 - **A word before the certificate runs out.** The security warnings at the top of Settings say when the certificate the panel or the subscription service is served with has less than two weeks left, and say it louder once it has passed. Renewal is still the job of acme.sh; this makes sure an expiry is not something you hear about from a customer.
+- **Proxy engines run as root services.** xray, sing-box and the MASQUE server are started by root agents, which check what the panel wrote before using it. An Xray raw override goes into xray's configuration as written.
 - **Signed releases.** A panel built with the project's public key refuses an update whose signature does not match.
 
 ## Where the secrets are
