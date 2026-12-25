@@ -82,6 +82,12 @@ type Hop struct {
 	Enabled bool
 }
 
+// TunnelMTU is the largest packet a tunnel's customers can be sent.
+type TunnelMTU struct {
+	Net netip.Prefix
+	MTU int
+}
+
 // Policy is everything the router needs to know, already resolved.
 //
 // Domains do not appear here. A kernel cannot match a name, so the service
@@ -137,6 +143,9 @@ type Policy struct {
 	// came from one of them, so nothing this panel does can reach the routing
 	// of any other service sharing the machine.
 	CustomerNets []netip.Prefix
+
+	// TunnelMTUs is how big a packet each tunnel carries.
+	TunnelMTUs []TunnelMTU
 
 	// TunnelDevices are the interface names those subnets live on. Used only
 	// to keep customer-to-customer traffic out of the masquerade: see nat.go.
@@ -259,8 +268,20 @@ func BuildRuleset(p Policy) (string, error) {
 	// plenty of them do, behind load balancers that drop ICMP -- stalls on
 	// every large response: the page starts and never finishes. Clamping
 	// the MSS makes the size known up front, so nothing has to be said
-	// later. Both directions, so what the customer sends fits too.
+	// later.
+	//
+	// The route is the way the handshake is going, so for a customer's own it
+	// is the server's uplink, and says nothing of the tunnel the answer comes
+	// back through. A device whose tunnel has an MTU says so itself; IPsec on
+	// Linux has none, and a computer behind a router that is the customer does
+	// not know of one. Theirs is held to the tunnel's. The kernel only ever
+	// lowers it.
 	b.WriteString("\t\ttcp flags syn tcp option maxseg size set rt mtu\n")
+	for _, t := range p.TunnelMTUs {
+		if t.Net.Addr().Is4() && t.MTU >= 576 {
+			fmt.Fprintf(&b, "\t\tip saddr %s tcp flags syn tcp option maxseg size set %d\n", t.Net.Masked(), t.MTU-40)
+		}
+	}
 
 	// Named destinations an operator has forbidden.
 	//

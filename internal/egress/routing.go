@@ -755,6 +755,9 @@ func tunnelNets(db *gorm.DB, p *routing.Policy) ([]model.Interface, error) {
 		}
 		if pfx, err := netip.ParsePrefix(i.Subnet); err == nil {
 			p.CustomerNets = append(p.CustomerNets, pfx)
+			if i.Protocol.Overlay() {
+				p.TunnelMTUs = append(p.TunnelMTUs, routing.TunnelMTU{Net: pfx, MTU: i.MTU})
+			}
 			p.TunnelDevices = append(p.TunnelDevices, i.Name)
 		}
 		if haveLocal && i.NodeID == local.ID {

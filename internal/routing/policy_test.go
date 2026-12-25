@@ -390,12 +390,22 @@ func TestPortRangesAreCheckedBothWays(t *testing.T) {
 // a segment fits, so a site that ignores "fragmentation needed" does not
 // stall on its large responses.
 func TestTCPSegmentsAreClampedToTheRouteMTU(t *testing.T) {
-	out, err := BuildRuleset(customerPolicy())
+	p := customerPolicy()
+	p.TunnelMTUs = []TunnelMTU{{netip.MustParsePrefix("10.79.0.0/16"), 1400}, {netip.MustParsePrefix("10.66.0.0/16"), 0}}
+	out, err := BuildRuleset(p)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out, "tcp flags syn tcp option maxseg size set rt mtu") {
 		t.Fatal("the MSS is not clamped")
+	}
+	// The customer's own handshake leaves by the uplink, whose MTU is not the
+	// tunnel's: an IKEv2 device on Linux had every large response stall.
+	if !strings.Contains(out, "ip saddr 10.79.0.0/16 tcp flags syn tcp option maxseg size set 1360\n") {
+		t.Error("what a customer says it can take is not held to its tunnel")
+	}
+	if strings.Contains(out, "10.66.0.0/16 tcp") {
+		t.Error("a tunnel of no known size was clamped")
 	}
 }
 
