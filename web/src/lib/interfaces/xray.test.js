@@ -54,9 +54,14 @@ describe('the xray form, folded to the wire', () => {
   })
 
   it('drops the flow when the transport is not raw TCP, and carries path and host', () => {
-    const got = xrayPayload({ variant: 'vless', transport: 'ws', security: 'tls', site: 's.example.com', path: '/x', host: 'cdn.example.com' })
+    const got = xrayPayload({ variant: 'vless', transport: 'ws', security: 'tls', site: 'www.speedtest.net', tlsServerName: ' s.example.com ', path: '/x', host: 'cdn.example.com' })
     expect(got).not.toHaveProperty('flow')
     expect(got).toMatchObject({ path: '/x', host: 'cdn.example.com', tls: { serverName: 's.example.com' } })
+  })
+
+  it('never gives a TLS inbound the Reality site as its name', () => {
+    const got = xrayPayload({ variant: 'vless', transport: 'tcp', security: 'tls', site: 'www.speedtest.net' })
+    expect(got.tls.serverName).toBe('')
   })
 
   it('keeps a fallback only for VLESS or Trojan over raw TCP', () => {

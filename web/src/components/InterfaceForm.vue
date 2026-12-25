@@ -99,7 +99,8 @@ const xrayExternalProxyRow = () => ({ dest: '', port: '', forceTls: '', remark: 
 // The operator's raw per-section overrides as the form holds them: three JSON
 // textareas, each empty by default so an untouched inbound carries no raw block.
 const XRAY_RAW_DEFAULTS = () => ({ settings: '', stream: '', sniffing: '' })
-const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', listen: '', disableFlow: false, shareAddrStrategy: 'node', shareAddr: '', subSortIndex: 0, excludeFromSub: false, site: 'www.speedtest.net', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '', headerType: 'none', seed: '', fallbackDest: '', xhttpMode: 'auto', sniffing: false, vlessEnc: false, ech: false, echPublicName: '', routingMode: 'global', routing: null, geoMode: 'manual', geoSource: '', stream: XRAY_STREAM_DEFAULTS(), sockopt: XRAY_SOCKOPT_DEFAULTS(),
+const XRAY_PQ_SITE = 'dl.google.com'
+const XRAY_DEFAULTS = { variant: 'vless', transport: 'tcp', security: 'reality', listen: '', disableFlow: false, shareAddrStrategy: 'node', shareAddr: '', subSortIndex: 0, excludeFromSub: false, site: 'www.speedtest.net', tlsServerName: '', path: '', host: '', serviceName: '', usePanelCert: true, method: '2022-blake3-aes-128-gcm', fingerprint: 'chrome', alpn: '', spiderX: '', headerType: 'none', seed: '', fallbackDest: '', xhttpMode: 'auto', sniffing: false, vlessEnc: false, ech: false, echPublicName: '', routingMode: 'global', routing: null, geoMode: 'manual', geoSource: '', stream: XRAY_STREAM_DEFAULTS(), sockopt: XRAY_SOCKOPT_DEFAULTS(),
   // TLS detail beyond serverName/alpn/ECH: version bounds, cipher suites, the
   // operator certificate (inline PEM or file paths when the panel's own is off),
   // OCSP stapling and chain building. Blank by default.
@@ -235,7 +236,11 @@ const xrayForm = (x) =>
         subSortIndex: x.sub?.sortIndex || 0,
         excludeFromSub: !!x.sub?.exclude,
         method: x.method || '2022-blake3-aes-128-gcm',
-        site: (x.reality?.serverNames || []).join(', ') || x.tls?.serverName || '',
+        site: (x.reality?.serverNames || []).join(', ') || XRAY_DEFAULTS.site,
+        // Until the field was there, a TLS inbound was saved with the Reality
+        // site's default as its name. It is nobody's: shown empty, it is put
+        // right by the next save.
+        tlsServerName: x.tls?.serverName === XRAY_DEFAULTS.site ? '' : x.tls?.serverName || '',
         path: x.path || '',
         host: x.host || '',
         serviceName: x.serviceName || '',
@@ -557,6 +562,14 @@ watch(() => form.value.xray?.variant, (variant) => {
   if (!xrayVisibleTabs.value.some((tb) => tb.key === xrayTab.value)) {
     xrayTab.value = 'basics'
   }
+})
+// The post-quantum signature travels in the borrowed site's certificate, which
+// has to be long enough to hold it (about 3500 bytes). The default site's is
+// not, so turned on beside it no app ever connected; one the operator chose is
+// theirs.
+watch(() => form.value.xray?.realityPq, (on) => {
+  const x = form.value.xray
+  if (on && x && x.site === XRAY_DEFAULTS.site) x.site = XRAY_PQ_SITE
 })
 // None of this panel's own tunnel sections belongs to an xray node's
 // inbound; going back to a W-UI server starts it as a new tunnel again.
@@ -2090,10 +2103,19 @@ defineExpose({ showError })
 
                 <template v-else-if="form.xray.security === 'tls'">
                   <div class="aform-item">
+                    <label class="aform-label" for="if-xray-sni">{{ t('interface.singboxServerName') }}</label>
+                    <label class="ainput block has-ic" :class="{ invalid: fieldName === 'xrayNative' }">
+                      <span class="in-ic mono-ic">@</span>
+                      <input id="if-xray-sni" v-model="form.xray.tlsServerName" data-field="xrayNative" class="ltr" autocomplete="off" spellcheck="false" :placeholder="form.endpointHost || 'vpn.example.com'" @input="clearError('xrayNative')" />
+                    </label>
+                    <p v-if="fieldName === 'xrayNative'" class="field-error" role="alert">{{ fieldError }}</p>
+                    <p v-else class="field-hint">{{ t('interface.xrayTlsNameHint') }}</p>
+                  </div>
+                  <div class="aform-item">
                     <div class="opt-card" :class="{ on: form.xray.usePanelCert }">
                       <div class="opt-text">
                         <div class="opt-title">{{ t('interface.ocPanelCert') }}</div>
-                        <div class="opt-desc">{{ t('interface.ocPanelCertDesc') }}</div>
+                        <div class="opt-desc">{{ t('interface.xrayPanelCertDesc') }}</div>
                       </div>
                       <Toggle v-model="form.xray.usePanelCert" :label="t('interface.ocPanelCert')" />
                     </div>

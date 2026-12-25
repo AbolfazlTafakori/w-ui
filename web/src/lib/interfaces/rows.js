@@ -587,7 +587,9 @@ export function xrayPayload(x) {
   } else if (security === 'tls') {
     out.fingerprint = x?.fingerprint || 'chrome'
     const usePanelCert = x?.usePanelCert !== false
-    out.tls = { usePanelCert, serverName: sites[0] || '' }
+    // Its own field: the Reality site is another site's name, and a link
+    // that asks this inbound for it is refused by every app that checks.
+    out.tls = { usePanelCert, serverName: (x?.tlsServerName || '').trim() }
     const alpn = (x?.alpn || '').split(/[,\s]+/).map((s) => s.trim()).filter(Boolean)
     if (alpn.length) out.tls.alpn = alpn
     // The panel draws the ECH key pair; the form sends only that it is on and

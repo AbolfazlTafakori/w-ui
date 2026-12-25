@@ -12,6 +12,7 @@ import AntIcon from './AntIcon.vue'
 import QrPanel from './QrPanel.vue'
 import DeviceSetup from './DeviceSetup.vue'
 import { copyText } from '../lib/clipboard.js'
+import { scannable } from '../lib/links.js'
 
 const props = defineProps({
   client: { type: Object, required: true },
@@ -170,6 +171,8 @@ const groupTag = {
   wireguard: { cls: 'cyan', key: 'client.wireguardConfig' },
   openvpn: { cls: 'orange', key: 'client.openvpnConfig' },
   l2tp: { cls: 'purple', key: 'client.l2tpConfig' },
+  // A proxy inbound's is a link or an app's file, under the protocol's name.
+  ...Object.fromEntries(['xray-native', 'hysteria2', 'tuic', 'anytls', 'shadowtls', 'masque'].map((p) => [p, { cls: 'blue', key: `protocol.${p}` }])),
 }
 function tagOf(protocol) {
   return groupTag[protocol] || groupTag.openvpn
@@ -352,7 +355,7 @@ const expiryText = computed(() => {
                     <div class="config-block-actions">
                       <button class="abtn small icon" :title="t('action.copy')" :aria-label="t('action.copy')" @click="copy(cf.body)"><AntIcon name="CopyOutlined" /></button>
                       <button class="abtn small icon" :title="t('action.download')" :aria-label="t('action.download')" @click="downloadText(cf.body, cf.filename)"><AntIcon name="DownloadOutlined" /></button>
-                      <button v-if="cf.protocol === 'wireguard'" class="abtn small icon" :title="t('client.qrCode')" :aria-label="t('client.qrCode')" @click="toggleQr(`cfg-${cf.key}`, cf.body, `${c.name} — ${cf.device.deviceName}${cf.hostName ? ' — ' + cf.hostName : ''}`)"><AntIcon name="QrcodeOutlined" /></button>
+                      <button v-if="cf.protocol === 'wireguard' || scannable(cf.body)" class="abtn small icon" :title="t('client.qrCode')" :aria-label="t('client.qrCode')" @click="toggleQr(`cfg-${cf.key}`, cf.body, `${c.name} — ${cf.device.deviceName}${cf.hostName ? ' — ' + cf.hostName : ''}`)"><AntIcon name="QrcodeOutlined" /></button>
                       <button class="abtn small icon cfg-show" :title="t('client.show')" :aria-label="t('client.show')" :aria-expanded="openCfg.has(cf.key)" @click="toggleCfg(cf.key)"><AntIcon name="RightOutlined" /></button>
                     </div>
                   </div>

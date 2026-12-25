@@ -14,6 +14,7 @@ import AntIcon from './AntIcon.vue'
 import QrPanel from './QrPanel.vue'
 import DeviceSetup from './DeviceSetup.vue'
 import { copyText } from '../lib/clipboard.js'
+import { scannable } from '../lib/links.js'
 
 const props = defineProps({
   client: { type: Object, required: true },
@@ -107,9 +108,9 @@ onMounted(async () => {
           value: p.body,
           remark: `${fresh.name} — ${d.deviceName}${p.hostName ? ' — ' + p.hostName : ''}`,
           downloadName: p.filename,
-          // Only WireGuard imports from a camera; an OpenVPN profile is
-          // installed from the file, with the login carried inside it.
-          showQr: wg,
+          // A camera imports a WireGuard file or a proxy link; an OpenVPN
+          // profile is installed from the file, with the login inside it.
+          showQr: wg || scannable(p.body),
           username: wg ? '' : d.username || '',
           password: wg ? '' : d.password || '',
           guides: p.guides || null,
