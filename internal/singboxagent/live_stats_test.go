@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/abolfazl/w-ui/internal/enginekit"
 	"github.com/abolfazl/w-ui/internal/sbcert"
 	"github.com/abolfazl/w-ui/internal/singboxgen"
 	"golang.org/x/net/proxy"
@@ -111,9 +112,10 @@ func TestLiveStatsAgainstRealSingbox(t *testing.T) {
 
 	// Read per-user stats with the agent's own client.
 	time.Sleep(1 * time.Second)
-	stats, err := queryStats(context.Background(), singboxgen.StatsAddr)
+	counters := enginekit.NewStats(singboxgen.StatsAddr, "v2ray.core.app.stats.command.StatsService")
+	stats, err := counters.Take(context.Background())
 	if err != nil {
-		t.Fatalf("queryStats: %v", err)
+		t.Fatalf("reading the counters: %v", err)
 	}
 	t.Logf("stats: %+v", stats)
 	up := stats["user>>>acct-1>>>traffic>>>uplink"]
@@ -125,7 +127,7 @@ func TestLiveStatsAgainstRealSingbox(t *testing.T) {
 		t.Errorf("uplink = %d, want > 0", up)
 	}
 	// Read-and-zero: a second query right after should be ~0.
-	stats2, err := queryStats(context.Background(), singboxgen.StatsAddr)
+	stats2, err := counters.Take(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

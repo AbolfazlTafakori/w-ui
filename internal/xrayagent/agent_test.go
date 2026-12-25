@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/abolfazl/w-ui/internal/xrayconf"
 )
@@ -21,6 +23,9 @@ type fakeEngine struct {
 	removedTag []string // the tag of each removal, parallel to removed
 	stopped    int
 	stats      []byte
+	removeErr  error
+	dropped    []string // "port address"
+	calls      int      // to add or remove devices, however many each
 	online     map[string][]string
 	addErr     error
 
@@ -91,25 +96,63 @@ func (e *fakeEngine) Restart(_ context.Context, cfg []byte) error {
 }
 func (e *fakeEngine) Stop(context.Context) error { e.stopped++; e.running = false; return nil }
 func (e *fakeEngine) Running() bool              { return e.running }
-func (e *fakeEngine) AddUser(_ context.Context, doc []byte) error {
+func (e *fakeEngine) AddUsers(_ context.Context, doc []byte) error {
+	e.calls++
 	if e.addErr != nil {
 		err := e.addErr
 		e.addErr = nil // fails once, then recovers
 		return err
 	}
-	e.added = append(e.added, doc)
-	return nil
-}
-func (e *fakeEngine) RemoveUser(_ context.Context, tag, email string) error {
-	e.removed = append(e.removed, email)
-	e.removedTag = append(e.removedTag, tag)
-	return nil
-}
-func (e *fakeEngine) StatsQuery(context.Context) ([]byte, error) {
-	if e.stats == nil {
-		return []byte(`{"stat":[]}`), nil
+	// Recorded a device at a time, whatever they came in.
+	var all map[string][]map[string]any
+	if err := json.Unmarshal(doc, &all); err != nil {
+		return err
 	}
-	return e.stats, nil
+	in := all["inbounds"][0]
+	settings := in["settings"].(map[string]any)
+	for _, c := range settings["clients"].([]any) {
+		settings["clients"] = []any{c}
+		one, _ := json.Marshal(all)
+		e.added = append(e.added, one)
+	}
+	return nil
+}
+func (e *fakeEngine) RemoveUsers(_ context.Context, tag string, emails []string) error {
+	e.calls++
+	if e.removeErr != nil {
+		err := e.removeErr
+		e.removeErr = nil
+		return err
+	}
+	for _, email := range emails {
+		e.removed = append(e.removed, email)
+		e.removedTag = append(e.removedTag, tag)
+	}
+	return nil
+}
+func (e *fakeEngine) Drop(_ context.Context, port int, ips []string) error {
+	for _, ip := range ips {
+		e.dropped = append(e.dropped, fmt.Sprint(port, " ", ip))
+	}
+	return nil
+}
+func (e *fakeEngine) Stats(context.Context) (map[string]int64, error) {
+	var doc struct {
+		Stat []struct {
+			Name  string
+			Value int64 `json:",string"`
+		}
+	}
+	if e.stats != nil {
+		if err := json.Unmarshal(e.stats, &doc); err != nil {
+			return nil, err
+		}
+	}
+	out := map[string]int64{}
+	for _, s := range doc.Stat {
+		out[s.Name] = s.Value
+	}
+	return out, nil
 }
 func (e *fakeEngine) OnlineIPs(context.Context) (map[string][]string, error) { return e.online, nil }
 
@@ -174,17 +217,14 @@ func newAgent() (*Agent, *fakeEngine, *fakeFiles) {
 	return New(e, f, slog.New(slog.NewTextHandler(io.Discard, nil))), e, f
 }
 
-func TestParseStatsSumsPerEmailAndIgnoresTheRest(t *testing.T) {
-	raw := []byte(`{"stat":[
-		{"name":"user>>>acct-1@wui>>>traffic>>>uplink","value":"300"},
-		{"name":"user>>>acct-1@wui>>>traffic>>>downlink","value":"700"},
-		{"name":"inbound>>>inbound-7>>>traffic>>>uplink","value":"9999"},
-		{"name":"user>>>acct-2@wui>>>traffic>>>downlink","value":"50"}
-	]}`)
-	got, err := parseStats(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestUsageIsSummedPerEmailAndTheRestIgnored(t *testing.T) {
+	got := perUser(map[string]int64{
+		"user>>>acct-1@wui>>>traffic>>>uplink":   300,
+		"user>>>acct-1@wui>>>traffic>>>downlink": 700,
+		"inbound>>>inbound-7>>>traffic>>>uplink": 9999,
+		"user>>>acct-2@wui>>>traffic>>>downlink": 50,
+		"user>>>acct-3@wui>>>traffic>>>uplink":   -1,
+	})
 	if got["acct-1@wui"].up != 300 || got["acct-1@wui"].down != 700 {
 		t.Fatalf("acct-1: %+v", got["acct-1@wui"])
 	}
@@ -332,20 +372,37 @@ func TestARefusedApiAddRecoversByRestart(t *testing.T) {
 	}
 }
 
-// The two online-api outputs parse: statsgetallonlineusers names the online
-// devices, statsonlineiplist gives one's addresses. (Formats captured from a
-// real xray.)
-func TestParseOnlineUsersAndIPs(t *testing.T) {
-	users := parseOnlineUsers([]byte(`{"users":["user>>>a1@wui>>>online","user>>>a2@wui>>>online","inbound>>>x>>>whatever"]}`))
-	if len(users) != 2 || users[0] != "a1@wui" || users[1] != "a2@wui" {
-		t.Fatalf("online users: %v", users)
+// A few hundred customers added at once, or run out at once, are one command
+// and not one each; and a cut-off xray refused is not taken for done.
+func TestDevicesChangeTogetherAndARefusedCutOffIsNotForgotten(t *testing.T) {
+	a, e, f := newAgent()
+	many := func(n int) []xrayconf.Account {
+		var out []xrayconf.Account
+		for i := 1; i <= n; i++ {
+			out = append(out, xrayconf.Account{ID: uint(i), Secret: fmt.Sprintf("s%d", i), Email: fmt.Sprintf("acct-%d@wui", i)})
+		}
+		return out
 	}
-	ips := parseOnlineIPs([]byte(`{"ips":{"65.109.191.144":1796100264,"203.0.113.7":1796100300},"name":"user>>>a1@wui>>>online"}`))
-	if len(ips) != 2 || ips[0] != "203.0.113.7" || ips[1] != "65.109.191.144" {
-		t.Fatalf("online ips: %v", ips)
+	pass := func(n int) error {
+		f.set(t, stateOf(many(n)...))
+		return a.Step(t.Context())
 	}
-	if len(parseOnlineUsers([]byte(`{}`))) != 0 || len(parseOnlineIPs([]byte(`{"name":"x"}`))) != 0 {
-		t.Fatal("empty should yield no entries")
+	if err := pass(1); err != nil {
+		t.Fatal(err)
+	}
+	if err := pass(300); err != nil || len(e.added) != 299 || e.calls != 1 {
+		t.Fatalf("299 more devices: %v, %d added in %d calls; want one call", err, len(e.added), e.calls)
+	}
+	e.removeErr = errors.New("xray refused")
+	before := e.restarts
+	if err := pass(1); err == nil {
+		t.Fatal("a refused cut-off passed for done")
+	}
+	if err := pass(1); err != nil || e.restarts != before+1 {
+		t.Fatalf("after a refused cut-off: %v, %d restarts; want one, on a config without them", err, e.restarts-before)
+	}
+	if strings.Contains(string(e.lastConfig), "acct-200@wui") {
+		t.Error("a device cut off is still in xray's config")
 	}
 }
 
@@ -595,4 +652,56 @@ func perAccount(r *xrayconf.Report) []xrayconf.ReportAccount {
 		out[i].Up, out[i].Down = c.Up, c.Down
 	}
 	return out
+}
+
+// Cut off means cut off: what the device had open is ended with it, and one that
+// goes on carrying bytes all the same has xray restarted, once, and not again
+// for the next.
+func TestADeviceCutOffDoesNotStayConnected(t *testing.T) {
+	a, e, f := newAgent()
+	now := time.Now()
+	a.now = func() time.Time { return now }
+	step := func(accs ...xrayconf.Account) {
+		t.Helper()
+		f.set(t, stateOf(accs...))
+		if err := a.Step(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	step(acct(1, "u1"), acct(2, "u2"), acct(3, "u3"))
+	e.online = map[string][]string{acct(2, "").Email: {"203.0.113.9", "2001:db8::1"}, acct(1, "").Email: {"198.51.100.1"}}
+	step(acct(1, "u1"), acct(3, "u3"))
+	if len(e.dropped) != 2 || !strings.HasSuffix(e.dropped[0], "2001:db8::1") || !strings.HasSuffix(e.dropped[1], "203.0.113.9") {
+		t.Fatalf("connections ended = %v, want the cut-off device's two and nobody else's", e.dropped)
+	}
+
+	// It carries on: over UDP, say.
+	e.stats = fmt.Appendf(nil, `{"stat":[{"name":"user>>>%s>>>traffic>>>uplink","value":"9"}]}`, acct(2, "").Email)
+	before := e.restarts
+	for range overrunPasses + 5 {
+		step(acct(1, "u1"), acct(3, "u3"))
+	}
+	if e.restarts != before+1 {
+		t.Fatalf("%d restarts over a device that stayed, want one", e.restarts-before)
+	}
+	for range overrunPasses + 5 {
+		step(acct(1, "u1"), acct(3, "u3"))
+	}
+	if e.restarts != before+1 {
+		t.Fatal("restarted again at once")
+	}
+	now = now.Add(overrunEvery)
+	step(acct(1, "u1"), acct(3, "u3"))
+	step(acct(1, "u1"), acct(3, "u3"))
+	if e.restarts != before+2 {
+		t.Fatal("never tried again")
+	}
+
+	// Switched on again, what it carries is no overrun.
+	for range overrunPasses + 5 {
+		step(acct(1, "u1"), acct(2, "u2"), acct(3, "u3"))
+	}
+	if len(a.overrun) != 0 {
+		t.Errorf("a device that is back is counted as cut off: %v", a.overrun)
+	}
 }

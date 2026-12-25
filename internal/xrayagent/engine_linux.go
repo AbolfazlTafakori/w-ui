@@ -4,17 +4,22 @@ package xrayagent
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"github.com/abolfazl/w-ui/internal/enginekit"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/abolfazl/w-ui/internal/enginekit"
 )
 
 // The engine's places on the machine.
@@ -45,12 +50,15 @@ const (
 // live inbound through `xray api adu`/`rmu`, which reach xray's gRPC
 // HandlerService on the loopback, so no device change restarts anyone.
 type linuxEngine struct {
-	log *slog.Logger
-	bin string // the xray binary, resolved once
+	log   *slog.Logger
+	bin   string // the xray binary, resolved once
+	stats *enginekit.Stats
 }
 
 // NewEngine is the engine on this machine.
-func NewEngine(log *slog.Logger) Engine { return &linuxEngine{log: log} }
+func NewEngine(log *slog.Logger) Engine {
+	return &linuxEngine{log: log, stats: enginekit.NewStats(apiServer, "xray.app.stats.command.StatsService")}
+}
 
 func (e *linuxEngine) run(ctx context.Context, timeout time.Duration, stdin, name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -229,11 +237,24 @@ func (e *linuxEngine) Running() bool {
 	return strings.TrimSpace(string(out)) == "active"
 }
 
-// AddUser adds one device to the live inbound through `xray api adu`, which
+// refusedBy is what one of xray's user commands was refused, nil when nothing
+// was but what the user already was. The command ends well whatever xray said
+// to it: one that failed to cut a customer off passed for one that had.
+func refusedBy(out []byte, already string) error {
+	for line := range strings.Lines(string(out)) {
+		line = strings.TrimSpace(line)
+		if strings.Contains(line, "rpc error:") && !strings.HasSuffix(line, already) && !strings.HasSuffix(line, already+".") {
+			return fmt.Errorf("xray refused: %s", tail([]byte(line)))
+		}
+	}
+	return nil
+}
+
+// AddUsers adds devices to the live inbound through `xray api adu`, which
 // reaches xray's HandlerService -- no restart. adu takes a file, and builds the
-// whole inbound detour from it, so doc is the served inbound carrying the one
-// device (the agent built it); a bare user list fails its validation.
-func (e *linuxEngine) AddUser(ctx context.Context, doc []byte) error {
+// whole inbound detour from it, so doc is the served inbound carrying those
+// devices (the agent built it); a bare user list fails its validation.
+func (e *linuxEngine) AddUsers(ctx context.Context, doc []byte) error {
 	f, err := os.CreateTemp("", "wui-adu-*.json")
 	if err != nil {
 		return fmt.Errorf("xrayagent: adu temp: %w", err)
@@ -247,49 +268,74 @@ func (e *linuxEngine) AddUser(ctx context.Context, doc []byte) error {
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("xrayagent: adu temp: %w", err)
 	}
-	_, err = e.run(ctx, 15*time.Second, "", e.bin, "api", "adu", "--server="+apiServer, name)
-	return err
-}
-
-// RemoveUser removes one device from the live inbound by its email through
-// `xray api rmu -tag`, which takes the tag and the email as arguments -- no
-// restart.
-func (e *linuxEngine) RemoveUser(ctx context.Context, tag, email string) error {
-	_, err := e.run(ctx, 15*time.Second, "", e.bin, "api", "rmu", "--server="+apiServer, "-tag="+tag, email)
-	return err
-}
-
-// StatsQuery is `xray api statsquery --reset`: every counter's name and value,
-// read-and-zeroed, as JSON.
-func (e *linuxEngine) StatsQuery(ctx context.Context) ([]byte, error) {
-	return e.run(ctx, 15*time.Second, "", e.bin, "api", "statsquery", "--server="+apiServer, "-reset")
-}
-
-// OnlineIPs maps each online device's email to the source addresses it is live
-// from. `xray api statsgetallonlineusers` names the online devices in one call;
-// each one's addresses then come from `xray api statsonlineiplist`. Best-effort:
-// a build or policy without online tracking reports nobody, and the report
-// simply carries no addresses that pass.
-func (e *linuxEngine) OnlineIPs(ctx context.Context) (map[string][]string, error) {
-	out, err := e.run(ctx, 15*time.Second, "", e.bin, "api", "statsgetallonlineusers", "--server="+apiServer)
+	out, err := e.run(ctx, time.Minute, "", e.bin, "api", "adu", "--server="+apiServer, name)
 	if err != nil {
-		return nil, nil
+		return err
 	}
-	emails := parseOnlineUsers(out)
-	if len(emails) == 0 {
-		return nil, nil
+	return refusedBy(out, "already exists")
+}
+
+// RemoveUsers removes devices from the live inbound by their emails through
+// `xray api rmu -tag` -- no restart.
+func (e *linuxEngine) RemoveUsers(ctx context.Context, tag string, emails []string) error {
+	// Within what one command line holds.
+	for some := range slices.Chunk(emails, 1000) {
+		out, err := e.run(ctx, time.Minute, "", e.bin, append([]string{"api", "rmu", "--server=" + apiServer, "-tag=" + tag}, some...)...)
+		if err != nil {
+			return err
+		}
+		if err := refusedBy(out, "not found"); err != nil {
+			return err
+		}
 	}
-	online := make(map[string][]string, len(emails))
-	for _, email := range emails {
-		ipOut, err := e.run(ctx, 15*time.Second, "", e.bin, "api", "statsonlineiplist", "--server="+apiServer, "-email="+email)
+	return nil
+}
+
+// Drop has the kernel end every connection to port from these addresses.
+func (e *linuxEngine) Drop(ctx context.Context, port int, ips []string) error {
+	for some := range slices.Chunk(ips, 200) {
+		out, err := e.run(ctx, 15*time.Second, "", "ss", append([]string{"-K", "-tnH", "state", "connected"}, dropFilter(port, some)...)...)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(out), "not supported") {
+			return errors.New("this server's kernel cannot end a connection")
+		}
+	}
+	return nil
+}
+
+// dropFilter is ss's words for connections to a port from any of some addresses.
+func dropFilter(port int, ips []string) []string {
+	out := []string{"sport", "=", ":" + strconv.Itoa(port), "and", "("}
+	n := 0
+	for _, s := range ips {
+		ip, err := netip.ParseAddr(s)
 		if err != nil {
 			continue
 		}
-		if ips := parseOnlineIPs(ipOut); len(ips) > 0 {
-			online[email] = ips
+		if n++; n > 1 {
+			out = append(out, "or")
 		}
+		out = append(out, "dst", ip.Unmap().WithZone("").String())
 	}
-	return online, nil
+	if n == 0 {
+		// Nobody named must never read as everybody.
+		return []string{"sport", "=", ":0"}
+	}
+	return append(out, ")")
+}
+
+// Stats is every counter, read-and-zeroed.
+func (e *linuxEngine) Stats(ctx context.Context) (map[string]int64, error) {
+	return e.stats.Take(ctx)
+}
+
+// OnlineIPs maps each online device's email to the source addresses it is live
+// from. Asked of xray directly: a command for each device online, every second,
+// was half a processor with 250 of them.
+func (e *linuxEngine) OnlineIPs(ctx context.Context) (map[string][]string, error) {
+	return e.stats.Online(ctx)
 }
 
 // EnsureGeo makes geoip.dat and geosite.dat available to xray in the asset

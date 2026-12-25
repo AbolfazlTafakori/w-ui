@@ -21,13 +21,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
+	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -75,17 +74,21 @@ type Engine interface {
 	// Running reports whether xray is up.
 	Running() bool
 
-	// AddUser adds a device to the live inbound with no restart, through
-	// `xray api adu`, which reads it out of doc -- the served inbound carrying
-	// the one device, built by the agent. RemoveUser removes a device by its
-	// email through `xray api rmu -tag`.
-	AddUser(ctx context.Context, doc []byte) error
-	RemoveUser(ctx context.Context, tag, email string) error
+	// AddUsers adds devices to a live inbound with no restart, through
+	// `xray api adu`, which reads them out of doc -- the served inbound carrying
+	// those devices, built by the agent. RemoveUsers removes devices by their
+	// emails through `xray api rmu -tag`; one that is not there is no error.
+	AddUsers(ctx context.Context, doc []byte) error
+	RemoveUsers(ctx context.Context, tag string, emails []string) error
 
-	// StatsQuery is `xray api statsquery --reset`: every counter's name and
-	// value, read-and-zeroed, as JSON. OnlineIPs maps each online device's
-	// email to the source addresses it is live from, for the sharing detector.
-	StatsQuery(ctx context.Context) ([]byte, error)
+	// Drop ends the connections to a port that come from these addresses. xray
+	// lets go of a user it was told to remove only for connections to come.
+	Drop(ctx context.Context, port int, ips []string) error
+
+	// Stats is every counter, read-and-zeroed. OnlineIPs maps each online
+	// device's email to the source addresses it is live from, for the sharing
+	// detector.
+	Stats(ctx context.Context) (map[string]int64, error)
 	OnlineIPs(ctx context.Context) (map[string][]string, error)
 }
 
@@ -138,6 +141,10 @@ type Agent struct {
 	// before retryAt: each try ends every session.
 	broken    string
 	brokenErr error
+	// overrun is, by email, how many passes a device that was cut off has gone
+	// on carrying bytes for; forced is when xray was last restarted over one.
+	overrun map[string]int
+	forced  time.Time
 	// down is how many passes in a row found xray not running.
 	down int
 	// idle is whether the last pass found no inbound and took xray down.
@@ -211,6 +218,7 @@ func (a *Agent) Step(ctx context.Context) error {
 	if err != nil {
 		a.log.Warn("could not read xray's usage", "error", err)
 	}
+	a.endOverruns()
 	a.report(xrayconf.StateRunning, "", usage)
 	return nil
 }
@@ -447,43 +455,58 @@ func (a *Agent) diffUsers(ctx context.Context, iface xrayconf.Iface) (changed bo
 		applied = map[uint]xrayconf.Account{}
 		a.applied[iface.ID] = applied
 	}
-	for id, acc := range desired {
-		prev, had := applied[id]
-		if had && prev == acc {
-			continue
-		}
-		if had {
-			// A changed device: drop the old identity before the new one.
-			_ = a.sys.RemoveUser(ctx, tag, prev.Email)
-		}
-		doc, err := xraygen.AddUserDoc(oneAccount(iface, acc))
-		if err != nil {
-			return changed, fmt.Errorf("building the device to add: %w", err)
-		}
-		if err := a.sys.AddUser(ctx, doc); err != nil {
-			return changed, fmt.Errorf("adding a device: %w", err)
-		}
-		applied[id] = acc
-		changed = true
-	}
+	// Together, and not a command for each: a few hundred customers added or run
+	// out at once kept the agent from everything else for as many commands.
+	var gone []string
+	fresh := iface
+	fresh.Accounts = nil
 	for id, acc := range applied {
-		if _, keep := desired[id]; keep {
-			continue
+		if now, keep := desired[id]; !keep || now != acc {
+			// A changed device's old identity goes before the new one comes.
+			gone = append(gone, acc.Email)
 		}
-		if err := a.sys.RemoveUser(ctx, tag, acc.Email); err != nil {
-			return changed, fmt.Errorf("removing a device: %w", err)
+	}
+	for _, acc := range iface.Accounts {
+		if prev, had := applied[acc.ID]; !had || prev != acc {
+			fresh.Accounts = append(fresh.Accounts, acc)
 		}
-		delete(applied, id)
+	}
+	if len(gone) > 0 {
+		online, err := a.sys.OnlineIPs(ctx)
+		if err != nil {
+			a.log.Warn("could not read who is online on xray", "error", err)
+		}
+		if err := a.sys.RemoveUsers(ctx, tag, gone); err != nil {
+			return false, fmt.Errorf("removing devices: %w", err)
+		}
+		changed = true
+		// Removed is not gone: what a device has open it keeps, and one app
+		// that carries everything over one connection kept its customer online
+		// for hours past the end of the plan. Somebody else behind the same
+		// address reconnects by itself.
+		var from []string
+		for _, email := range gone {
+			from = append(from, online[email]...)
+		}
+		slices.Sort(from)
+		if from = slices.Compact(from); len(from) > 0 {
+			if err := a.sys.Drop(ctx, iface.Port, from); err != nil {
+				a.log.Warn("could not end the connections of devices cut off", "interface", iface.Name, "error", err)
+			}
+		}
+	}
+	if len(fresh.Accounts) > 0 {
+		doc, err := xraygen.AddUserDoc(fresh)
+		if err != nil {
+			return changed, fmt.Errorf("building the devices to add: %w", err)
+		}
+		if err := a.sys.AddUsers(ctx, doc); err != nil {
+			return changed, fmt.Errorf("adding devices: %w", err)
+		}
 		changed = true
 	}
+	a.applied[iface.ID] = desired
 	return changed, nil
-}
-
-// oneAccount is iface with a single device on it, for the adu document that adds
-// that device to this inbound.
-func oneAccount(iface xrayconf.Iface, acc xrayconf.Account) xrayconf.Iface {
-	iface.Accounts = []xrayconf.Account{acc}
-	return iface
 }
 
 // collect reads what each device carried since the last pass and who is
@@ -496,15 +519,16 @@ func (a *Agent) collect(ctx context.Context, want *xrayconf.State) ([]xrayconf.R
 		}
 	}
 
-	raw, err := a.sys.StatsQuery(ctx)
+	raw, err := a.sys.Stats(ctx)
 	if err != nil {
 		return nil, err
 	}
-	perEmail, err := parseStats(raw)
+	perEmail := perUser(raw)
+	// Without it the counts still stand; the sharing detector waits a pass.
+	online, err := a.sys.OnlineIPs(ctx)
 	if err != nil {
-		return nil, err
+		a.log.Warn("could not read who is online on xray", "error", err)
 	}
-	online, _ := a.sys.OnlineIPs(ctx)
 
 	byAccount := map[uint]*xrayconf.ReportAccount{}
 	get := func(id uint) *xrayconf.ReportAccount {
@@ -513,9 +537,18 @@ func (a *Agent) collect(ctx context.Context, want *xrayconf.State) ([]xrayconf.R
 		}
 		return byAccount[id]
 	}
+	for email := range a.overrun {
+		if _, back := accountOf[email]; back {
+			delete(a.overrun, email)
+		}
+	}
 	for email, u := range perEmail {
 		id, ok := accountOf[email]
 		if !ok {
+			if a.overrun == nil {
+				a.overrun = map[string]int{}
+			}
+			a.overrun[email]++
 			// A device cut off since the last pass: what it carried up to then
 			// is still its customer's.
 			if _, err := fmt.Sscanf(email, "acct-%d@wui", &id); err != nil {
@@ -543,77 +576,47 @@ func (a *Agent) collect(ctx context.Context, want *xrayconf.State) ([]xrayconf.R
 
 type usage struct{ up, down uint64 }
 
-// parseStats reads `xray api statsquery` output into per-email totals. A stat
-// name is "user>>><email>>>>traffic>>>uplink" or "...>>>downlink"; anything
-// else (inbound totals, api traffic) is ignored.
-func parseStats(raw []byte) (map[string]usage, error) {
-	var doc struct {
-		Stat []struct {
-			Name  string      `json:"name"`
-			Value json.Number `json:"value"`
-		} `json:"stat"`
+// A device cut off is given overrunPasses to fall silent, and xray restarted
+// over one no more often than overrunEvery: that ends everybody's session.
+const (
+	overrunPasses = 10
+	overrunEvery  = 10 * time.Minute
+)
+
+// endOverruns restarts xray when a device that was cut off is still being
+// served: over UDP, or through a CDN or relay whose address is not the one xray
+// names, there was no connection of its own to end.
+func (a *Agent) endOverruns() {
+	for email, n := range a.overrun {
+		if n < overrunPasses || a.now().Sub(a.forced) < overrunEvery {
+			continue
+		}
+		a.log.Warn("a device cut off is still connected and nothing else ends it; restarting xray", "device", email)
+		a.forced, a.overrun = a.now(), nil
+		a.appliedInbound = nil // the next pass starts it again, without them
+		return
 	}
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return nil, fmt.Errorf("xrayagent: stats are not readable: %w", err)
-	}
+}
+
+// perUser sums the counters by email. A user's is named
+// "user>>><email>>>>traffic>>>uplink" or "...>>>downlink"; anything else
+// (inbound totals, api traffic) is left out.
+func perUser(counters map[string]int64) map[string]usage {
 	out := map[string]usage{}
-	for _, s := range doc.Stat {
-		parts := strings.Split(s.Name, ">>>")
-		if len(parts) != 4 || parts[0] != "user" || parts[2] != "traffic" {
-			continue
-		}
-		email, dir := parts[1], parts[3]
-		v, err := strconv.ParseUint(string(s.Value), 10, 64)
-		if err != nil {
-			continue
-		}
-		u := out[email]
-		switch dir {
-		case "uplink":
-			u.up += v
-		case "downlink":
-			u.down += v
-		default:
-			continue
-		}
-		out[email] = u
-	}
-	return out, nil
-}
-
-// parseOnlineUsers reads `xray api statsgetallonlineusers` output -- a list of
-// stat names "user>>><email>>>>online" -- into the emails that are online.
-func parseOnlineUsers(raw []byte) []string {
-	var doc struct {
-		Users []string `json:"users"`
-	}
-	if json.Unmarshal(raw, &doc) != nil {
-		return nil
-	}
-	out := make([]string, 0, len(doc.Users))
-	for _, name := range doc.Users {
+	for name, v := range counters {
 		parts := strings.Split(name, ">>>")
-		if len(parts) == 3 && parts[0] == "user" && parts[2] == "online" {
-			out = append(out, parts[1])
+		if len(parts) != 4 || parts[0] != "user" || parts[2] != "traffic" || v <= 0 {
+			continue
 		}
+		u := out[parts[1]]
+		switch parts[3] {
+		case "uplink":
+			u.up += uint64(v)
+		case "downlink":
+			u.down += uint64(v)
+		}
+		out[parts[1]] = u
 	}
-	return out
-}
-
-// parseOnlineIPs reads `xray api statsonlineiplist` output -- {"ips":{"addr":
-// lastSeen, ...}} -- into the addresses a device is live from.
-func parseOnlineIPs(raw []byte) []string {
-	var doc struct {
-		IPs map[string]int64 `json:"ips"`
-	}
-	if json.Unmarshal(raw, &doc) != nil {
-		return nil
-	}
-	out := make([]string, 0, len(doc.IPs))
-	for ip := range doc.IPs {
-		out = append(out, ip)
-	}
-	sort.Strings(out)
 	return out
 }
 

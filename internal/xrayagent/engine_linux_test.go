@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -101,8 +102,8 @@ func TestRealXrayUserLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("statsquery: %v: %s", err, out)
 	}
-	if _, err := parseStats(out); err != nil {
-		t.Fatalf("statsquery output did not parse: %v: %s", err, out)
+	if !json.Valid(out) {
+		t.Fatalf("statsquery output did not parse: %s", out)
 	}
 }
 
@@ -114,4 +115,27 @@ func freePort(t *testing.T) int {
 	}
 	defer l.Close()
 	return l.Addr().(*net.TCPAddr).Port
+}
+
+// What xray says when it refuses, with an exit code of 0 (from 26.3.27).
+func TestAUserCommandXrayRefusedIsSeen(t *testing.T) {
+	const ok = "remove user: a@wui\nremove user: b@wui\nrpc error: code = Unknown desc = proxy/vless: User b@wui not found.\nRemoved 1 user(s) in total.\n"
+	if err := refusedBy([]byte(ok), "not found"); err != nil {
+		t.Errorf("a user already gone was taken for a refusal: %v", err)
+	}
+	const bad = "remove user: a@wui\nrpc error: code = Unknown desc = app/proxyman/command: failed to get handler: nope > app/proxyman/inbound: handler not found: nope\nRemoved 0 user(s) in total.\n"
+	if err := refusedBy([]byte(bad), "not found"); err == nil {
+		t.Error("an inbound xray does not have passed for a cut-off")
+	}
+}
+
+// Only the connections named are ended.
+func TestDropNamesItsConnections(t *testing.T) {
+	got := strings.Join(dropFilter(443, []string{"203.0.113.9", "::ffff:198.51.100.2", "nonsense", "2001:db8::1"}), " ")
+	if want := "sport = :443 and ( dst 203.0.113.9 or dst 198.51.100.2 or dst 2001:db8::1 )"; got != want {
+		t.Errorf("filter = %q, want %q", got, want)
+	}
+	if got := strings.Join(dropFilter(443, []string{"nonsense"}), " "); got != "sport = :0" {
+		t.Errorf("nobody named reads as %q", got)
+	}
 }

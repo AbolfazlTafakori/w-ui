@@ -30,12 +30,17 @@ const (
 // up until the config actually changes. Because sing-box has no live user API,
 // every state change rewrites the config and reloads the service.
 type linuxEngine struct {
-	log *slog.Logger
-	bin string // the sing-box binary, resolved once
+	log   *slog.Logger
+	bin   string // the sing-box binary, resolved once
+	stats *enginekit.Stats
 }
 
 // NewEngine is the engine on this machine.
-func NewEngine(log *slog.Logger) Engine { return &linuxEngine{log: log} }
+func NewEngine(log *slog.Logger) Engine {
+	return &linuxEngine{log: log, stats: enginekit.NewStats(singboxgen.StatsAddr, statsService)}
+}
+
+const statsService = "v2ray.core.app.stats.command.StatsService"
 
 func (e *linuxEngine) run(ctx context.Context, timeout time.Duration, name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -191,7 +196,7 @@ func (e *linuxEngine) Running() bool {
 // Stats reads every counter from sing-box's V2Ray stats service, read-and-
 // zeroed, over the loopback gRPC the generated config always carries.
 func (e *linuxEngine) Stats(ctx context.Context) (map[string]int64, error) {
-	return queryStats(ctx, singboxgen.StatsAddr)
+	return e.stats.Take(ctx)
 }
 
 // writeAtomicFile writes through a temporary file renamed into place.
