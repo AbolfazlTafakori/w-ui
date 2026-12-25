@@ -23,6 +23,7 @@ func firewallSyncCommand(args []string) error {
 		return errors.New("firewall-sync runs as root: the firewall is root's")
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	parkDnsmasq("/", runQuiet, log)
 	file := filepath.Join(args[0], fwsync.DesiredFile)
 	return syncUntilSettled(file, func(want []fwsync.Rule) error {
 		return fwsync.Sync(want, fwsync.Active(), log)

@@ -9,9 +9,11 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/abolfazl/w-ui/internal/enginekit"
 	"github.com/abolfazl/w-ui/internal/fwsync"
 	"github.com/abolfazl/w-ui/internal/l2tpagent"
 	"github.com/abolfazl/w-ui/internal/l2tpconf"
@@ -19,11 +21,24 @@ import (
 )
 
 // setupUnits is what a setup request to the update helper does, in this
-// build: the L2TP agent's units and the firewall helper's. Handed to the
-// helper's run and to a panel that is root already and does it itself.
+// build: the units of the L2TP agent, the proxy agents and the firewall helper,
+// and the proxy agents brought onto this build. Handed to the helper's run and
+// to a panel that is root already and does it itself.
 func setupUnits(dataDir, binary string) error {
-	return errors.Join(l2tpagent.InstallUnits(binary, dataDir), fwsync.InstallUnits(binary, dataDir))
+	systemctl := func(args ...string) (string, error) { return runQuiet("systemctl", args...) }
+	err := errors.Join(
+		l2tpagent.InstallUnits(binary, dataDir),
+		fwsync.InstallUnits(binary, dataDir),
+		enginekit.InstallUnits(systemdDir, binary, dataDir, systemctl),
+	)
+	restarted, stale := enginekit.RestartStale("/proc", binary, systemctl)
+	if len(restarted) > 0 {
+		fmt.Println("apply-update: brought onto this build:", strings.Join(restarted, ", "))
+	}
+	return errors.Join(err, stale)
 }
+
+const systemdDir = "/etc/systemd/system"
 
 // l2tpAgentInterval is how often the agent looks at what the panel asked for
 // and reports back: faster than the panel's collection tick, so a device the
@@ -76,15 +91,15 @@ func l2tpAgentCommand(args []string) error {
 	return l2tpagent.Run(ctx, l2tpAgentInterval, agents...)
 }
 
-// ensureL2TPUnits puts the L2TP agent's systemd units in place when they are
-// missing or are not what this build writes.
+// ensureUnits puts the agents' systemd units in place when they are missing or
+// are not what this build writes, and brings the agents onto this build.
 //
-// The installer and the update script write them. A server updated from the
-// panel's own button ran neither -- the release that installed this build
-// knew nothing of L2TP -- so the panel asks the update helper, the root
-// channel it already has, to have this binary write them. Once, at start, and
-// only where systemd runs.
-func ensureL2TPUnits(ctx context.Context, log *slog.Logger, dataDir string) {
+// The installer writes them. A server updated from the panel's own button or
+// from the menu ran no installer, and the release that did the updating knew
+// only its own agents, so the panel asks the update helper, the root channel it
+// already has, to have this binary see to them. Once for each build, at its
+// first start, and only where systemd runs.
+func ensureUnits(ctx context.Context, log *slog.Logger, dataDir string) {
 	if runtime.GOOS != "linux" {
 		return
 	}
@@ -101,13 +116,28 @@ func ensureL2TPUnits(ctx context.Context, log *slog.Logger, dataDir string) {
 	if dir, err := filepath.Abs(dataDir); err == nil {
 		dataDir = dir
 	}
-	if l2tpagent.UnitsInPlace(self, dataDir) && fwsync.UnitsInPlace("/etc/systemd/system", self, dataDir) {
+	inPlace := l2tpagent.UnitsInPlace(self, dataDir) && fwsync.UnitsInPlace(systemdDir, self, dataDir) &&
+		enginekit.UnitsInPlace(systemdDir, self, dataDir)
+	mark := filepath.Join(dataDir, "update", "units-for")
+	build := ""
+	if st, err := os.Stat(self); err == nil {
+		build = fmt.Sprintf("%s %d %d\n", version, st.Size(), st.ModTime().Unix())
+	}
+	if done, err := os.ReadFile(mark); inPlace && err == nil && string(done) == build {
 		return
 	}
 	if err := update.RequestSetup(ctx, dataDir, setupUnits); err != nil {
-		log.Warn("the L2TP agent's service is not in place; an L2TP tunnel will not start "+
-			"until the update script has been run once on this server", "error", err)
+		if inPlace {
+			log.Warn("the engines' agents could not be checked after an update; restart them if they run an older version: "+
+				"systemctl try-restart wui-xray-agent wui-singbox-agent wui-masque", "error", err)
+			return
+		}
+		log.Warn("the engines' services are not in place; L2TP, IKEv2, OpenConnect and proxy inbounds may not start "+
+			"until the installer has been run once on this server", "error", err)
 		return
 	}
-	log.Info("the L2TP agent's service was put in place")
+	if err := os.WriteFile(mark, []byte(build), 0o600); err != nil {
+		log.Warn("could not note that the engines' services are in place; they are looked at again at the next start", "error", err)
+	}
+	log.Info("the engines' services are in place, on this build")
 }
