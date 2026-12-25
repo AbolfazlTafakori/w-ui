@@ -1099,6 +1099,22 @@ fetch_checked() {
   return 1
 }
 
+# fetch_whole downloads a file, going on from where it was when the connection
+# drops. The panel is the last thing downloaded and by far the largest, and one
+# transfer cut short ended an install that had done everything else.
+fetch_whole() {
+  local url="$1" out="$2" try
+  rm -f "$out"
+  for try in 1 2 3 4 5; do
+    curl -fsSL -C - --connect-timeout 20 "$url" -o "$out" && return 0
+    # 22 is the server's own answer, "no such file": asking again changes nothing.
+    [[ $? != 22 ]] || break
+    [[ "$try" == 5 ]] || sleep 3
+  done
+  rm -f "$out"
+  return 1
+}
+
 # unpack_zip_file takes one file out of a zip, with unzip where there is one
 # and python3's zipfile where there is not.
 unpack_zip_file() {
@@ -3101,7 +3117,7 @@ install_binary() {
 
   elif [[ -n "$RELEASE_URL" ]]; then
     info "downloading $RELEASE_URL"
-    curl -fsSL "$RELEASE_URL" -o /tmp/wui.new || die "download failed"
+    fetch_whole "$RELEASE_URL" /tmp/wui.new || die "download failed"
     install -m 0755 /tmp/wui.new "$BIN_PATH"
     rm -f /tmp/wui.new
     ok "installed from release"
@@ -3116,7 +3132,7 @@ install_binary() {
     # stopped there having installed WireGuard, OpenVPN and nothing else.
     if release_asset_url; then
       info "downloading $ASSET_URL"
-      curl -fsSL "$ASSET_URL" -o /tmp/wui.new || die "download failed"
+      fetch_whole "$ASSET_URL" /tmp/wui.new || die "download failed"
       verify_download /tmp/wui.new "${ASSET_URL##*/}"
       install -m 0755 /tmp/wui.new "$BIN_PATH"
       rm -f /tmp/wui.new
