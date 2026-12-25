@@ -326,7 +326,9 @@ func (e *Engine) RunDNS(ctx context.Context) {
 		return
 	}
 	go func() {
-		t := time.NewTicker(30 * time.Second)
+		// Soon: a tunnel comes up after the panel does, at a boot and when one
+		// is made, and its customers look names up from their first second.
+		t := time.NewTicker(5 * time.Second)
 		defer t.Stop()
 		for {
 			select {

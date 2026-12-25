@@ -142,6 +142,9 @@ var packagedUnits = []string{
 	// ocserv's package starts its own on 443 (Debian by socket activation):
 	// the agent runs ocserv from its own files instead.
 	"ocserv.socket", "ocserv.service",
+	// And it brings dnsmasq, which takes port 53 on every address from the
+	// next boot: the panel's resolver answers customers there.
+	"dnsmasq.service",
 }
 
 // servicesKnowRadius reports whether /etc/services names the radius port.

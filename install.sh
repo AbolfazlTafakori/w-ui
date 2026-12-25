@@ -1203,7 +1203,24 @@ install_pptp() {
 # agent runs ocserv from its own files instead. netbase carries the "radius"
 # service name ocserv's sign-in looks up, which a minimal image lacks.
 install_openconnect() {
-  install_parked "OpenConnect" "ocserv.socket ocserv.service" "ocserv netbase" "ocserv" "ocserv occtl"
+  park_dnsmasq
+  install_parked "OpenConnect" "ocserv.socket ocserv.service dnsmasq.service" "ocserv netbase" "ocserv" "ocserv occtl"
+}
+
+# ocserv brings dnsmasq along, whose own service takes port 53 on every address
+# from the next boot: the panel's resolver then had no address to answer
+# customers on. Releases up to 3.4.4 left it on. Turned off here only when it is
+# still as the package made it, nobody asked for it, and this server does not
+# look names up through it.
+park_dnsmasq() {
+  [[ "$FAMILY" == debian ]] && have_systemd && have ocserv || return 0
+  systemctl is-enabled --quiet dnsmasq.service 2>/dev/null || return 0
+  apt-mark showauto dnsmasq 2>/dev/null | grep -qx dnsmasq || return 0
+  [[ -z "$(dpkg -V dnsmasq 2>/dev/null)" ]] || return 0
+  [[ -z "$(find /etc/dnsmasq.d -type f ! -name README 2>/dev/null)" ]] || return 0
+  if grep -qE '^nameserver[[:space:]]+(127\.0\.0\.1|::1)[[:space:]]*$' /etc/resolv.conf 2>/dev/null; then return 0; fi
+  systemctl disable --now dnsmasq.service >/dev/null 2>&1 || return 0
+  info "turned off dnsmasq, which came with ocserv and held port 53 from the panel's resolver"
 }
 
 install_l2tp() {
