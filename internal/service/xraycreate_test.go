@@ -61,8 +61,8 @@ func TestCreateNativeXrayAssignsHiddenSubnet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("no subnet was assigned: %q (%v)", iface.Subnet, err)
 	}
-	if !xrayInternalBlock.Overlaps(pfx) || pfx.Bits() != 24 {
-		t.Fatalf("subnet %s is not a /24 in %s", iface.Subnet, xrayInternalBlock)
+	if !xrayInternalBlock.Overlaps(pfx) || pfx.Bits() > 24 {
+		t.Fatalf("subnet %s is not within %s", iface.Subnet, xrayInternalBlock)
 	}
 	if iface.MTU != 1420 || iface.DNS == "" || iface.NATInterface == "" {
 		t.Fatalf("tunnel defaults not filled: mtu=%d dns=%q nat=%q", iface.MTU, iface.DNS, iface.NATInterface)

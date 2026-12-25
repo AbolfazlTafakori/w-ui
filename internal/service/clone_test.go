@@ -283,3 +283,60 @@ func TestResettingATunnelBringsBackWhoRanOut(t *testing.T) {
 		}
 	}
 }
+
+// Copying a proxy was refused outright, for want of the settings it is made of.
+// The copy behaves the same and shares no key with the original.
+func TestAProxyInboundIsCopiedWithItsSettingsAndNotItsKeys(t *testing.T) {
+	svc := newInterfaces(t, testDB(t))
+	ctx := context.Background()
+	inputs := map[string]CreateInterfaceInput{
+		"reality": {Protocol: model.ProtocolXrayNative, XrayNative: &model.XrayParams{Variant: model.XrayVLESS, Transport: model.XrayTCP,
+			Security: model.XraySecurityReality, Flow: "xtls-rprx-vision",
+			Reality: model.XrayReality{Dest: "www.speedtest.net:443", ServerNames: []string{"www.speedtest.net"}}}},
+		"ss":     {Protocol: model.ProtocolXrayNative, XrayNative: &model.XrayParams{Variant: model.XrayShadowsocks, Method: "2022-blake3-aes-128-gcm"}},
+		"hy":     {Protocol: model.ProtocolHysteria2, Hysteria2: &model.Hysteria2Params{UpMbps: 77, Obfs: model.Hysteria2Obfs{Type: model.Hysteria2ObfsSalamander}}},
+		"tuic":   {Protocol: model.ProtocolTUIC, TUIC: &model.TUICParams{HeartbeatSeconds: 7}},
+		"anytls": {Protocol: model.ProtocolAnyTLS, AnyTLS: &model.AnyTLSParams{}},
+		"stls": {Protocol: model.ProtocolShadowTLS, ShadowTLS: &model.ShadowTLSParams{
+			Handshake: model.ShadowTLSHandshake{Server: "www.speedtest.net", Port: 443}}},
+		"masque": {Protocol: model.ProtocolMASQUE, Subnet: "10.95.0.0/16", MASQUE: &model.MASQUEParams{TLS: model.MasqueTLS{ServerName: "cdn.example.com"}}},
+	}
+	for name, in := range inputs {
+		t.Run(name, func(t *testing.T) {
+			in.Name, in.EndpointHost, in.ListenPort = name, "vpn.example.com", freeTCPPort(t)
+			src, err := svc.Create(ctx, in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			subnet := "100.64.77.0/24" // the dialog's guess
+			if name == "masque" {
+				subnet = "10.96.0.0/16"
+			}
+			c, err := svc.Clone(ctx, src.ID, CloneInput{Name: name + "2", ListenPort: freeTCPPort(t), Subnet: subnet})
+			if err != nil {
+				t.Fatal(err)
+			}
+			a, b := src, c
+			for what, same := range map[string]bool{
+				"reality key":    a.Xray.V.Reality.PrivateKey != "" && a.Xray.V.Reality.PrivateKey == b.Xray.V.Reality.PrivateKey,
+				"ss key":         a.Xray.V.SSPassword != "" && a.Xray.V.SSPassword == b.Xray.V.SSPassword,
+				"obfs password":  a.Hysteria2.V.Obfs.Password != "" && a.Hysteria2.V.Obfs.Password == b.Hysteria2.V.Obfs.Password,
+				"hy2 key":        a.Hysteria2.V.TLS.Key != "" && a.Hysteria2.V.TLS.Key == b.Hysteria2.V.TLS.Key,
+				"tuic key":       a.TUIC.V.TLS.Key != "" && a.TUIC.V.TLS.Key == b.TUIC.V.TLS.Key,
+				"anytls key":     a.AnyTLS.V.TLS.Key != "" && a.AnyTLS.V.TLS.Key == b.AnyTLS.V.TLS.Key,
+				"shadowtls key":  a.ShadowTLS.V.ServerKey != "" && a.ShadowTLS.V.ServerKey == b.ShadowTLS.V.ServerKey,
+				"cover password": a.ShadowTLS.V.CoverPassword != "" && a.ShadowTLS.V.CoverPassword == b.ShadowTLS.V.CoverPassword,
+				"masque key":     a.MASQUE.V.TLS.Key != "" && a.MASQUE.V.TLS.Key == b.MASQUE.V.TLS.Key,
+			} {
+				if same {
+					t.Errorf("the copy has the original's %s", what)
+				}
+			}
+			if b.Xray.V.Security != a.Xray.V.Security || b.Xray.V.Flow != a.Xray.V.Flow || b.Xray.V.Method != a.Xray.V.Method || b.Xray.V.Reality.Dest != a.Xray.V.Reality.Dest ||
+				b.Hysteria2.V.UpMbps != a.Hysteria2.V.UpMbps || b.TUIC.V.HeartbeatSeconds != a.TUIC.V.HeartbeatSeconds ||
+				b.ShadowTLS.V.Handshake != a.ShadowTLS.V.Handshake || b.MASQUE.V.TLS.ServerName != a.MASQUE.V.TLS.ServerName {
+				t.Error("the copy does not behave as the original does")
+			}
+		})
+	}
+}

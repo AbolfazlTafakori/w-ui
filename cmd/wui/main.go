@@ -197,6 +197,7 @@ func run() error {
 	panelCert := service.PanelCert{CertFile: cfg.TLSCert, KeyFile: cfg.TLSKey}
 	ifaceSvc.SetPanelCert(panelCert)
 	xraydriver.SetPanelCert(panelCert.For)
+	ifaceSvc.WidenProxySubnets(context.Background())
 	clientsSvc := service.NewClients(db, pools, log)
 	changes := service.NewChanges()
 	clientsSvc.SetChanges(changes)

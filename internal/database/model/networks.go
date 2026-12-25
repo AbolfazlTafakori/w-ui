@@ -73,3 +73,7 @@ func (p XrayParams) TLSName(endpointHost string) string {
 func (p XrayParams) WantsPanelCert() bool {
 	return p.Security == XraySecurityTLS && p.TLS.UsePanelCert
 }
+
+// Overlay says a protocol gives its devices addresses of its own. xray and the
+// sing-box ones only relay: the subnet on their row is the panel's bookkeeping.
+func (p Protocol) Overlay() bool { return p != ProtocolXrayNative && !p.BySingbox() }

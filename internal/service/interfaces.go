@@ -10,6 +10,7 @@ package service
 import (
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -2072,6 +2073,11 @@ func (s *Interfaces) readdress(ctx context.Context, iface *model.Interface, subn
 			}
 		}
 	}
+	if !iface.Protocol.Overlay() {
+		s.log.Info("proxy inbound given a new internal range; no customer's configuration changes",
+			"interface", iface.Name, "from", iface.Subnet, "to", subnet, "devices", len(moved))
+		return nil
+	}
 	s.log.Warn("tunnel moved to a new subnet; every customer on it needs their configuration again",
 		"interface", iface.Name, "from", iface.Subnet, "to", subnet, "devices", len(moved))
 	return nil
@@ -2096,7 +2102,7 @@ func (s *Interfaces) isLocal(ctx context.Context, nodeID uint) (bool, error) {
 // guest there: a tunnel on such a range takes that program's traffic, or the
 // server's own, into the tunnel.
 // xrayInternalBlock is the shared CGNAT space a native xray inbound draws its
-// hidden /24 from. The range is never routed -- xray meters devices by email,
+// hidden range from. The range is never routed -- xray meters devices by email,
 // not address -- so it only has to be unique among the node's tunnels, and
 // CGNAT space is chosen to stay clear of ordinary LAN and overlay ranges.
 var xrayInternalBlock = netip.MustParsePrefix("100.64.0.0/10")
@@ -2106,12 +2112,12 @@ var xrayInternalBlock = netip.MustParsePrefix("100.64.0.0/10")
 // native xray inbound and every sing-box inbound (Hysteria2, TUIC, AnyTLS,
 // ShadowTLS) are the same here: they listen on a port and meter each device by
 // its own identity, not by an overlay address, so the subnet, MTU, DNS and NAT
-// device are the panel's to fill. The subnet is the first free /24 in the CGNAT
-// block; MTU, DNS and the NAT device take the same defaults every tunnel would.
+// device are the panel's to fill. The subnet is the first free /16 in the CGNAT
+// block, or a smaller one once those are gone; MTU, DNS and the NAT device take the same defaults every tunnel would.
 // A caller-set value is left alone, so an import or an existing row keeps what
 // it had.
 func (s *Interfaces) assignXrayAddressing(ctx context.Context, nodeID uint, in *CreateInterfaceInput) error {
-	if in.Protocol != model.ProtocolXrayNative && !in.Protocol.BySingbox() {
+	if in.Protocol.Overlay() {
 		return nil
 	}
 	if in.MTU == 0 {
@@ -2126,16 +2132,57 @@ func (s *Interfaces) assignXrayAddressing(ctx context.Context, nodeID uint, in *
 	if strings.TrimSpace(in.Subnet) != "" {
 		return nil
 	}
-	for second := 64; second <= 127; second++ {
-		for third := 0; third <= 255; third++ {
-			cand := netip.PrefixFrom(netip.AddrFrom4([4]byte{100, byte(second), byte(third), 0}), 24)
-			if err := s.checkSubnetFree(ctx, nodeID, 0, cand.String()); err == nil {
-				in.Subnet = cand.String()
-				return nil
+	subnet, err := s.freeInternalSubnet(ctx, nodeID, 0, 24)
+	if err != nil {
+		return err
+	}
+	in.Subnet = subnet
+	return nil
+}
+
+// freeInternalSubnet is the widest range of the internal block nothing on the
+// node uses, no narrower than narrowest. A device takes an address of it, so a
+// /24 was a ceiling of 253 customers on an inbound with no such limit, and one
+// the form had no field to lift.
+func (s *Interfaces) freeInternalSubnet(ctx context.Context, nodeID, selfID uint, narrowest int) (string, error) {
+	base := binary.BigEndian.Uint32(xrayInternalBlock.Addr().AsSlice())
+	end := base + 1<<(32-xrayInternalBlock.Bits())
+	for bits := 16; bits <= narrowest; bits += 4 {
+		for at := base; at < end; at += 1 << (32 - bits) {
+			var ip [4]byte
+			binary.BigEndian.PutUint32(ip[:], at)
+			cand := netip.PrefixFrom(netip.AddrFrom4(ip), bits).String()
+			if s.checkSubnetFree(ctx, nodeID, selfID, cand) == nil {
+				return cand, nil
 			}
 		}
 	}
-	return fmt.Errorf("service: no free internal subnet for the xray inbound")
+	return "", fmt.Errorf("service: no free internal subnet for the inbound")
+}
+
+// WidenProxySubnets gives the proxy inbounds made with room for 253 devices the
+// room new ones have. Nothing a customer holds names the address, so no
+// configuration changes. Run at the start, before anything hands addresses out.
+func (s *Interfaces) WidenProxySubnets(ctx context.Context) {
+	var ifaces []model.Interface
+	if err := s.db.WithContext(ctx).Where("managed = ?", false).Find(&ifaces).Error; err != nil {
+		s.log.Error("could not look for proxy inbounds short of room", "error", err)
+		return
+	}
+	for i := range ifaces {
+		iface := &ifaces[i]
+		have, err := netip.ParsePrefix(iface.Subnet)
+		if iface.Protocol.Overlay() || err != nil || have.Bits() <= 20 || !xrayInternalBlock.Contains(have.Addr()) {
+			continue
+		}
+		subnet, err := s.freeInternalSubnet(ctx, iface.NodeID, iface.ID, 20)
+		if err == nil {
+			err = s.readdress(ctx, iface, subnet, map[string]any{"subnet": subnet})
+		}
+		if err != nil {
+			s.log.Error("a proxy inbound stays at 253 devices", "interface", iface.Name, "error", err)
+		}
+	}
 }
 
 func (s *Interfaces) checkSubnetFree(ctx context.Context, nodeID, selfID uint, subnet string) error {

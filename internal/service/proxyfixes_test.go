@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -206,5 +207,65 @@ func TestMoreTrafficOrNoLimitLetsACustomerBackOn(t *testing.T) {
 		if got := reload(t, p.db, c.ID); got.Status != want {
 			t.Errorf("an allowance of %d left them %s, want %s", quota, got.Status, want)
 		}
+	}
+}
+
+// A proxy gives its devices no address, so the range on its row must not cap
+// how many it takes; one made when that was 253 is widened, keeping everyone.
+func TestAProxyInboundIsNotCappedByAnInternalRange(t *testing.T) {
+	db := testDB(t)
+	svc := newInterfaces(t, db)
+	ctx := context.Background()
+	mk := func(name, subnet string) *model.Interface {
+		t.Helper()
+		iface, err := svc.Create(ctx, CreateInterfaceInput{
+			Name: name, Protocol: model.ProtocolXrayNative, EndpointHost: "vpn.example.com", ListenPort: freeTCPPort(t), Subnet: subnet,
+			XrayNative: &model.XrayParams{Variant: model.XrayVLESS, Transport: model.XrayTCP, Security: model.XraySecurityNone}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return iface
+	}
+	old, next := mk("old", "100.64.0.0/24"), mk("next", "100.64.1.0/24")
+	clients := NewClients(db, svc.pools, quietLog())
+	var kept []uint
+	for i := range 20 {
+		c, err := clients.Create(ctx, CreateInput{Name: fmt.Sprintf("c%d", i), InterfaceIDs: []uint{old.ID, next.ID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		kept = append(kept, c.ID)
+	}
+	svc.WidenProxySubnets(ctx)
+
+	seen := map[string]bool{}
+	for _, iface := range []*model.Interface{old, next, mk("fresh", "")} {
+		var row model.Interface
+		if err := db.First(&row, iface.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		pfx, err := netip.ParsePrefix(row.Subnet)
+		if err != nil || pfx.Bits() != 16 || seen[row.Subnet] {
+			t.Errorf("%s has %s, want a /16 of its own", row.Name, row.Subnet)
+		}
+		seen[row.Subnet] = true
+		var accs []model.Account
+		if err := db.Where("interface_id = ?", row.ID).Find(&accs).Error; err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range accs {
+			if ip, err := netip.ParseAddr(a.IP); err != nil || !pfx.Contains(ip) {
+				t.Errorf("a device of %s has %s, outside %s", row.Name, a.IP, row.Subnet)
+			}
+		}
+		if iface.Name != "fresh" && len(accs) != len(kept) {
+			t.Errorf("%s has %d devices, want %d", row.Name, len(accs), len(kept))
+		}
+	}
+	// And the pool in use follows: room for more than 253.
+	if _, release, err := clients.reserve(ctx, old.ID, 400); err != nil {
+		t.Errorf("400 more devices: %v", err)
+	} else {
+		release()
 	}
 }

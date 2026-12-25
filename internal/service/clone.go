@@ -84,6 +84,17 @@ func (s *Interfaces) Clone(ctx context.Context, id uint, in CloneInput) (*model.
 		create.Transport = string(ovpn.Transport)
 	}
 
+	switch src.Protocol {
+	case model.ProtocolL2TP:
+		create.L2TPPlain = src.L2TP.V.AllowPlain
+	case model.ProtocolIKEv2:
+		create.IKEv2Modes = ikev2ModesOf(src.IKEv2.V)
+	case model.ProtocolOpenConnect:
+		oc := src.OpenConnect.V
+		create.OpenConnect = &OpenConnectInput{DTLS: &oc.DTLS, Camouflage: &oc.Camouflage, UsePanelCert: &oc.UsePanelCert}
+	}
+	cloneProxy(&src, &create)
+
 	// The obfuscation profile is deliberately not copied.
 	//
 	// Copying it looks like the helpful thing and is the opposite: the reason
@@ -104,4 +115,67 @@ func (s *Interfaces) Clone(ctx context.Context, id uint, in CloneInput) (*model.
 	s.log.Info("interface copied", "from", src.Name, "to", out.Name,
 		"protocol", out.Protocol, "port", out.ListenPort)
 	return out, nil
+}
+
+// cloneProxy copies a proxy inbound's settings, less what is the original's own:
+// its keys and its passwords, and the certificate the panel drew for it. Create
+// draws the copy's.
+func cloneProxy(src *model.Interface, create *CreateInterfaceInput) {
+	if !src.Protocol.Overlay() {
+		// Bookkeeping, which Create settles itself. The dialog's guess at the
+		// next range is no better.
+		create.Subnet = ""
+	}
+	ownTLS := func(t *model.SingboxTLS) {
+		if t.CertMode == model.SingboxCertSelf || t.CertMode == "" {
+			t.Cert, t.Key = "", ""
+		}
+	}
+	switch src.Protocol {
+	case model.ProtocolXrayNative:
+		p := src.Xray.V
+		r := &p.Reality
+		r.PrivateKey, r.PublicKey, r.ShortIDs = "", "", nil
+		r.MLDSA65Seed, r.MLDSA65Verify = "", ""
+		p.SSPassword = ""
+		p.VlessEnc.PrivateKey, p.VlessEnc.PublicKey = "", ""
+		p.TLS.ECH.ConfigList, p.TLS.ECH.ServerKeys = "", ""
+		create.XrayNative = &p
+	case model.ProtocolHysteria2:
+		p := src.Hysteria2.V
+		p.Obfs.Password = ""
+		ownTLS(&p.TLS)
+		create.Hysteria2 = &p
+	case model.ProtocolTUIC:
+		p := src.TUIC.V
+		ownTLS(&p.TLS)
+		create.TUIC = &p
+	case model.ProtocolAnyTLS:
+		p := src.AnyTLS.V
+		ownTLS(&p.TLS)
+		create.AnyTLS = &p
+	case model.ProtocolShadowTLS:
+		p := src.ShadowTLS.V
+		p.CoverPassword, p.ServerKey = "", ""
+		create.ShadowTLS = &p
+	case model.ProtocolMASQUE:
+		p := src.MASQUE.V
+		if p.TLS.CertMode == model.MasqueCertSelf || p.TLS.CertMode == "" {
+			p.TLS.Cert, p.TLS.Key = "", ""
+		}
+		create.MASQUE = &p
+	}
+}
+
+func ikev2ModesOf(p model.IKEv2Params) []string {
+	var out []string
+	for _, m := range []struct {
+		on   bool
+		name string
+	}{{p.MSCHAPv2, "mschapv2"}, {p.PSK, "psk"}, {p.RSA, "rsa"}, {p.EAPTLS, "eap-tls"}} {
+		if m.on {
+			out = append(out, m.name)
+		}
+	}
+	return out
 }

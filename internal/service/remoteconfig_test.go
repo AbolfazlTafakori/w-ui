@@ -11,6 +11,7 @@ import (
 	"github.com/abolfazl/w-ui/internal/backend"
 	"github.com/abolfazl/w-ui/internal/backend/ikev2driver"
 	"github.com/abolfazl/w-ui/internal/backend/l2tpdriver"
+	"github.com/abolfazl/w-ui/internal/backend/masquedriver"
 	"github.com/abolfazl/w-ui/internal/backend/occdriver"
 	"github.com/abolfazl/w-ui/internal/backend/ovpndriver"
 	"github.com/abolfazl/w-ui/internal/backend/singboxdriver"
@@ -42,6 +43,9 @@ func init() {
 	}
 	if !backend.Supports(model.ProtocolXrayNative) {
 		xraydriver.Register()
+	}
+	if !backend.Supports(model.ProtocolMASQUE) {
+		masquedriver.Register()
 	}
 	if !backend.Supports(model.ProtocolHysteria2) {
 		singboxdriver.Register()

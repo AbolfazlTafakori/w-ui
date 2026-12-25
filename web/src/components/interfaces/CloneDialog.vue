@@ -5,6 +5,7 @@
 import { ref } from 'vue'
 import { api } from '../../lib/api.js'
 import { freeName, nextSubnet } from '../../lib/suggest.js'
+import { isSingboxProtocol } from '../../lib/interfaces/rows.js'
 import { t, notify } from '../../lib/store.js'
 import Icon from '../Icon.vue'
 
@@ -14,13 +15,15 @@ const props = defineProps({
   interfaces: { type: Array, default: () => [] },
 })
 const emit = defineEmits(['close', 'cloned'])
+// A proxy gives its devices no address; the range on its row is the panel's own.
+const overlay = props.from.protocol !== 'xray-native' && !isSingboxProtocol(props.from.protocol)
 // Stepped past names already in use, so the suggestion is one that will
 // actually be accepted rather than one the operator has to correct.
 const cloning = ref({
   from: props.from,
   name: freeName(props.from.name, props.interfaces.map((i) => i.name)),
   listenPort: (props.from.listenPort || 51820) + 1,
-  subnet: nextSubnet(props.from.subnet),
+  subnet: overlay ? nextSubnet(props.from.subnet) : '',
   endpointHost: props.from.endpointHost || '',
 })
 const cloneBusy = ref(false)
@@ -70,7 +73,7 @@ async function submitClone() {
             <label for="cl-port">{{ t('interface.port') }}</label>
             <input id="cl-port" v-model="cloning.listenPort" type="number" min="1" max="65535" required class="ltr" />
           </div>
-          <div class="field">
+          <div v-if="overlay" class="field">
             <label for="cl-subnet">{{ t('interface.subnet') }}</label>
             <input id="cl-subnet" v-model="cloning.subnet" required class="ltr" />
           </div>
