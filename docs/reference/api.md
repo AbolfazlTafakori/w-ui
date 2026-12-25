@@ -48,7 +48,7 @@ There are two kinds:
 The secret is shown once and stored only as a hash, so it cannot be shown again. Lost, revoke it and issue another.
 
 ::: warning What a token cannot do
-A token is a machine's. A route marked **operator** in the code answers `403 this needs a signed-in administrator, not an API token`: your own account and two-factor, issuing or revoking tokens, backups, registering nodes and their trust, the panel's settings and template, a restart. Everything about customers, devices, tunnels, hosts, outbounds and routing is open to an owner token; that is what it is for.
+A token is a machine's. A route marked **operator** in the code answers `403 this needs a signed-in administrator, not an API token`: your own account and two-factor, issuing or revoking tokens, backups, registering nodes and their trust, the panel's settings and template, a restart, and making, changing, restarting or deleting a tunnel — a WireGuard tunnel's PostUp runs a shell on the server. Customers, devices, hosts, outbounds and routing are open to an owner token; that is what it is for.
 :::
 
 ### 2. A session (for a browser)
@@ -209,12 +209,12 @@ The tables below are every route the panel registers, as of this version. Text i
 | Endpoint | Who | What it does |
 |---|---|---|
 | `GET /api/interfaces` | O A R T | List the tunnels on this server. |
-| `POST /api/interfaces` | O T | Create a tunnel. Keys and certificates are generated here. Body: `{"name":"wg0","protocol":"wireguard","listenPort":51820,"subnet":"10.66.0.0/16","endpointHost":"vpn.example.com","natInterface":"eth0"}` For a [proxy inbound](/panel/proxies), `protocol` is `xray-native`, `hysteria2`, `tuic`, `anytls`, `shadowtls` or `masque`, with its settings in `xrayNative`, `hysteria2`, `tuic`, `anytls`, `shadowtls` or `masque`; `dataLimitBytes`, `resetCycle`, `expiresAtMs` and `preserveClientTraffic` set its allowance. |
+| `POST /api/interfaces` | O | Create a tunnel. Keys and certificates are generated here. Body: `{"name":"wg0","protocol":"wireguard","listenPort":51820,"subnet":"10.66.0.0/16","endpointHost":"vpn.example.com","natInterface":"eth0"}` For a [proxy inbound](/panel/proxies), `protocol` is `xray-native`, `hysteria2`, `tuic`, `anytls`, `shadowtls` or `masque`, with its settings in `xrayNative`, `hysteria2`, `tuic`, `anytls`, `shadowtls` or `masque`; `dataLimitBytes`, `resetCycle`, `expiresAtMs` and `preserveClientTraffic` set its allowance. |
 | `GET /api/interfaces/awg-draw` | O T | Draw an AmneziaWG obfuscation profile for a tunnel on a server, unlike its other tunnels. Query: nodeId (0 = this server), mtu (0 = the one that fits the server), level (modern or classic), except (the tunnel it is for, when it exists). Sized for the server's way out: the answer carries linkMtu, what that link carries, and mtu, the tunnel MTU that fits it; neither is part of the profile. Nothing is stored: the form shows it, and it is sent back with the tunnel. |
-| `PATCH /api/interfaces/{id}` | O T | Change a tunnel. transport is OpenVPN only and moves every customer on it, who then need their configuration again. Body: `{"dns":"1.1.1.1","mtu":1420,"transport":"tcp"}` |
+| `PATCH /api/interfaces/{id}` | O | Change a tunnel. transport is OpenVPN only and moves every customer on it, who then need their configuration again. Body: `{"dns":"1.1.1.1","mtu":1420,"transport":"tcp"}` |
 | `GET /api/interfaces/{id}/profile` | O T | The one OpenVPN file for this tunnel, the same for every customer on it. OpenVPN only. Hand it out once; sell access by creating credentials. A WireGuard profile is per device and comes from /api/devices/{id}/profile. |
-| `POST /api/interfaces/{id}/restart` | O T | Reopen a tunnel's driver without restarting the panel. For a tunnel that failed to come up — a taken port, a missing tool. Restarting the panel instead would disconnect every customer on every other interface to fix one. |
-| `DELETE /api/interfaces/{id}` | O T | Delete a tunnel and everything on it. |
+| `POST /api/interfaces/{id}/restart` | O | Reopen a tunnel's driver without restarting the panel. For a tunnel that failed to come up — a taken port, a missing tool. Restarting the panel instead would disconnect every customer on every other interface to fix one. |
+| `DELETE /api/interfaces/{id}` | O | Delete a tunnel and everything on it. |
 | `POST /api/interfaces/{id}/reset-usage` | O T | Set the usage of everyone on this tunnel back to zero. The customers are untouched otherwise. A customer on several tunnels has one total, so this clears all of it for them. |
 | `POST /api/interfaces/{id}/clear` | O T | Take every customer off this tunnel. What has to happen before a tunnel can be removed. Anyone who would be left with no server at all is refused and named. |
 | `POST /api/interfaces/{id}/remove` | O T | Remove a tunnel with its customers in one step. Customers with another server keep it and only lose this one. Those on this tunnel and no other are moved to moveTo (alone "move") or removed (alone "delete"); nobody is left without a server. dryRun says who is affected and changes nothing. Body: `{"alone":"move","moveTo":2,"dryRun":true}` |

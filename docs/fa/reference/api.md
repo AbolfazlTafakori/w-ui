@@ -48,7 +48,7 @@ Authorization: Bearer wui_…
 راز فقط یک بار نشان داده می‌شود و فقط به‌صورت هش ذخیره می‌شود، پس دیگر نشان داده نمی‌شود. اگر گم شد، باطلش کنید و یکی دیگر صادر کنید.
 
 ::: warning کاری که توکن نمی‌تواند بکند
-توکن مال یک ماشین است. مسیری که در کد **operator** علامت خورده، `403 this needs a signed-in administrator, not an API token` جواب می‌دهد: حساب خودتان و ورود دومرحله‌ای، صدور یا ابطال توکن، بکاپ‌ها، ثبت نودها و اعتماد آن‌ها، تنظیمات و قالب پنل، و راه‌اندازی دوباره. هر چه به مشتری‌ها، دستگاه‌ها، تونل‌ها، میزبان‌ها، خروجی‌ها و مسیریابی مربوط است برای توکن مالک باز است؛ توکن برای همین است.
+توکن مال یک ماشین است. مسیری که در کد **operator** علامت خورده، `403 this needs a signed-in administrator, not an API token` جواب می‌دهد: حساب خودتان و ورود دومرحله‌ای، صدور یا ابطال توکن، بکاپ‌ها، ثبت نودها و اعتماد آن‌ها، تنظیمات و قالب پنل، و راه‌اندازی دوباره، و ساختن، تغییر، راه‌اندازی دوباره یا حذف تونل — PostUp یک تونل WireGuard روی سرور شل اجرا می‌کند. مشتری‌ها، دستگاه‌ها، میزبان‌ها، خروجی‌ها و مسیریابی برای توکن مالک باز است؛ توکن برای همین است.
 :::
 
 ### 2. نشست (برای مرورگر) {#_2-a-session-for-a-browser}
@@ -209,12 +209,12 @@ curl -c jar -X POST 'https://vpn.example.com:2053/k3x9/api/auth/login' \
 | Endpoint | چه کسی | کار |
 |---|---|---|
 | `GET /api/interfaces` | O A R T | فهرست تونل‌های این سرور. |
-| `POST /api/interfaces` | O T | ساختن تونل. کلیدها و گواهی‌ها همین‌جا ساخته می‌شوند. بدنه: `{"name":"wg0","protocol":"wireguard","listenPort":51820,"subnet":"10.66.0.0/16","endpointHost":"vpn.example.com","natInterface":"eth0"}` برای [اینباند پراکسی](/fa/panel/proxies)، `protocol` یکی از `xray-native`، `hysteria2`، `tuic`، `anytls`، `shadowtls` یا `masque` است، با تنظیماتش در `xrayNative`، `hysteria2`، `tuic`، `anytls`، `shadowtls` یا `masque`؛ `dataLimitBytes`، `resetCycle`، `expiresAtMs` و `preserveClientTraffic` حجم و عمر آن را تعیین می‌کنند. |
+| `POST /api/interfaces` | O | ساختن تونل. کلیدها و گواهی‌ها همین‌جا ساخته می‌شوند. بدنه: `{"name":"wg0","protocol":"wireguard","listenPort":51820,"subnet":"10.66.0.0/16","endpointHost":"vpn.example.com","natInterface":"eth0"}` برای [اینباند پراکسی](/fa/panel/proxies)، `protocol` یکی از `xray-native`، `hysteria2`، `tuic`، `anytls`، `shadowtls` یا `masque` است، با تنظیماتش در `xrayNative`، `hysteria2`، `tuic`، `anytls`، `shadowtls` یا `masque`؛ `dataLimitBytes`، `resetCycle`، `expiresAtMs` و `preserveClientTraffic` حجم و عمر آن را تعیین می‌کنند. |
 | `GET /api/interfaces/awg-draw` | O T | ساختن پروفایل مبهم‌سازی AmneziaWG برای تونلی روی یک سرور، متفاوت از تونل‌های دیگرش. پارامترها: nodeId (0 = همین سرور)، mtu (0 = آنچه به سرور می‌خورد)، level (modern یا classic)، except (تونلی که برایش است، اگر وجود دارد). به اندازهٔ راه خروجی سرور: پاسخ linkMtu (آنچه لینک می‌برد) و mtu (MTU تونلی که به آن می‌خورد) را دارد؛ هیچ‌کدام جزو پروفایل نیستند. چیزی ذخیره نمی‌شود: فرم نشانش می‌دهد و همراه تونل برمی‌گردد. |
-| `PATCH /api/interfaces/{id}` | O T | تغییر تونل. transport فقط OpenVPN است و همهٔ مشتری‌هایش را جابه‌جا می‌کند، که باید پیکربندی‌شان را دوباره بگیرند. بدنه: `{"dns":"1.1.1.1","mtu":1420,"transport":"tcp"}` |
+| `PATCH /api/interfaces/{id}` | O | تغییر تونل. transport فقط OpenVPN است و همهٔ مشتری‌هایش را جابه‌جا می‌کند، که باید پیکربندی‌شان را دوباره بگیرند. بدنه: `{"dns":"1.1.1.1","mtu":1420,"transport":"tcp"}` |
 | `GET /api/interfaces/{id}/profile` | O T | تنها فایل OpenVPN این تونل، یکسان برای همهٔ مشتری‌هایش. فقط OpenVPN. یک بار بدهید؛ دسترسی را با ساختن اعتبارنامه بفروشید. پروفایل WireGuard به‌ازای دستگاه است و از /api/devices/{id}/profile می‌آید. |
-| `POST /api/interfaces/{id}/restart` | O T | باز کردن دوبارهٔ درایور تونل بدون راه‌اندازی مجدد پنل. برای تونلی که بالا نیامده (پورت گرفته‌شده، ابزار نبودن). راه‌اندازی مجدد پنل برای درست کردن یکی، همهٔ مشتری‌های بقیه را قطع می‌کرد. |
-| `DELETE /api/interfaces/{id}` | O T | حذف تونل و هر چه روی آن است. |
+| `POST /api/interfaces/{id}/restart` | O | باز کردن دوبارهٔ درایور تونل بدون راه‌اندازی مجدد پنل. برای تونلی که بالا نیامده (پورت گرفته‌شده، ابزار نبودن). راه‌اندازی مجدد پنل برای درست کردن یکی، همهٔ مشتری‌های بقیه را قطع می‌کرد. |
+| `DELETE /api/interfaces/{id}` | O | حذف تونل و هر چه روی آن است. |
 | `POST /api/interfaces/{id}/reset-usage` | O T | صفر کردن مصرف همهٔ مشتری‌های این تونل. بقیه چیزشان دست‌نخورده می‌ماند. مشتری‌ای که روی چند تونل است یک جمع دارد، پس همه‌اش برای او صفر می‌شود. |
 | `POST /api/interfaces/{id}/clear` | O T | برداشتن همهٔ مشتری‌ها از این تونل. پیش از حذف تونل لازم است. هر کس که بی‌سرور بماند رد می‌شود و نامش گفته می‌شود. |
 | `POST /api/interfaces/{id}/remove` | O T | حذف تونل همراه مشتری‌هایش در یک مرحله. مشتری‌هایی که سرور دیگری دارند نگهش می‌دارند و فقط این را از دست می‌دهند. آن‌هایی که فقط روی همین‌اند به moveTo منتقل می‌شوند (alone "move") یا حذف می‌شوند (alone "delete")؛ هیچ‌کس بی‌سرور نمی‌ماند. dryRun می‌گوید چه کسانی تأثیر می‌بینند و چیزی را عوض نمی‌کند. بدنه: `{"alone":"move","moveTo":2,"dryRun":true}` |

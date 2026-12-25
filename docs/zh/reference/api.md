@@ -48,7 +48,7 @@ Authorization: Bearer wui_…
 秘密只显示一次且仅以哈希存储，无法再显示。丢失则撤销并另签。
 
 ::: warning 令牌不能做什么
-令牌属于机器。代码中标为 **operator** 的路由回应 `403 this needs a signed-in administrator, not an API token`：您自己的账户和两步验证、签发或撤销令牌、备份、注册节点及其信任、面板设置和模板、重启。客户、设备、隧道、主机、出站和路由的一切对所有者令牌开放；这正是它的用途。
+令牌属于机器。代码中标为 **operator** 的路由回应 `403 this needs a signed-in administrator, not an API token`：您自己的账户和两步验证、签发或撤销令牌、备份、注册节点及其信任、面板设置和模板、重启，以及创建、修改、重启或删除隧道——WireGuard 隧道的 PostUp 会在服务器上运行 shell。客户、设备、主机、出站和路由对所有者令牌开放；这正是它的用途。
 :::
 
 ### 2. 会话（用于浏览器） {#_2-a-session-for-a-browser}
@@ -209,12 +209,12 @@ curl -c jar -X POST 'https://vpn.example.com:2053/k3x9/api/auth/login' \
 | 端点 | 谁 | 作用 |
 |---|---|---|
 | `GET /api/interfaces` | O A R T | 列出本服务器隧道。 |
-| `POST /api/interfaces` | O T | 创建隧道。密钥和证书在此生成。 请求体：`{"name":"wg0","protocol":"wireguard","listenPort":51820,"subnet":"10.66.0.0/16","endpointHost":"vpn.example.com","natInterface":"eth0"}` 对[代理入站](/zh/panel/proxies)，`protocol` 为 `xray-native`、`hysteria2`、`tuic`、`anytls`、`shadowtls` 或 `masque`，设置放在 `xrayNative`、`hysteria2`、`tuic`、`anytls`、`shadowtls` 或 `masque` 中；`dataLimitBytes`、`resetCycle`、`expiresAtMs` 和 `preserveClientTraffic` 设其额度。 |
+| `POST /api/interfaces` | O | 创建隧道。密钥和证书在此生成。 请求体：`{"name":"wg0","protocol":"wireguard","listenPort":51820,"subnet":"10.66.0.0/16","endpointHost":"vpn.example.com","natInterface":"eth0"}` 对[代理入站](/zh/panel/proxies)，`protocol` 为 `xray-native`、`hysteria2`、`tuic`、`anytls`、`shadowtls` 或 `masque`，设置放在 `xrayNative`、`hysteria2`、`tuic`、`anytls`、`shadowtls` 或 `masque` 中；`dataLimitBytes`、`resetCycle`、`expiresAtMs` 和 `preserveClientTraffic` 设其额度。 |
 | `GET /api/interfaces/awg-draw` | O T | 为服务器上的隧道生成与其他隧道不同的 AmneziaWG 混淆配置。查询：nodeId（0 = 本服务器）、mtu（0 = 适配服务器的值）、level（modern 或 classic）、except（所属隧道，若已存在）。按服务器出口尺寸：应答带 linkMtu（链路承载量）和 mtu（适配的隧道 MTU），两者都不属于配置。什么都不存储：表单显示后随隧道发回。 |
-| `PATCH /api/interfaces/{id}` | O T | 修改隧道。transport 仅 OpenVPN，会移动其上每个客户，他们需重新取配置。 请求体：`{"dns":"1.1.1.1","mtu":1420,"transport":"tcp"}` |
+| `PATCH /api/interfaces/{id}` | O | 修改隧道。transport 仅 OpenVPN，会移动其上每个客户，他们需重新取配置。 请求体：`{"dns":"1.1.1.1","mtu":1420,"transport":"tcp"}` |
 | `GET /api/interfaces/{id}/profile` | O T | 该隧道唯一的 OpenVPN 文件，其上所有客户相同。仅 OpenVPN。发一次即可；靠创建凭据售卖访问。WireGuard 配置按设备，来自 /api/devices/{id}/profile。 |
-| `POST /api/interfaces/{id}/restart` | O T | 不重启面板重新打开隧道驱动。用于未能起来的隧道（端口被占、缺工具）。重启面板会为修一个而断开其他每个接口上的所有客户。 |
-| `DELETE /api/interfaces/{id}` | O T | 删除隧道及其上一切。 |
+| `POST /api/interfaces/{id}/restart` | O | 不重启面板重新打开隧道驱动。用于未能起来的隧道（端口被占、缺工具）。重启面板会为修一个而断开其他每个接口上的所有客户。 |
+| `DELETE /api/interfaces/{id}` | O | 删除隧道及其上一切。 |
 | `POST /api/interfaces/{id}/reset-usage` | O T | 把该隧道上所有人用量归零。客户其他不动。在多条隧道上的客户只有一个总量，因此全部清除。 |
 | `POST /api/interfaces/{id}/clear` | O T | 把每个客户移出此隧道。删除隧道前必须先做。会导致无服务器者被拒绝并列名。 |
 | `POST /api/interfaces/{id}/remove` | O T | 一步删除隧道及其客户。另有服务器的客户保留它只失去本条。仅在本隧道者转到 moveTo（alone "move"）或删除（alone "delete"）；无人落得没有服务器。dryRun 说明受影响者且不改动。 请求体：`{"alone":"move","moveTo":2,"dryRun":true}` |

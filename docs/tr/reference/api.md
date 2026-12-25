@@ -48,7 +48,7 @@ Authorization: Bearer wui_…
 Sır bir kez gösterilir ve yalnızca özet olarak saklanır; tekrar gösterilemez. Kaybettiyseniz iptal edip yenisini verin.
 
 ::: warning Tokenın yapamayacakları
-Token bir makinenindir. Kodda **operator** işaretli rota `403 this needs a signed-in administrator, not an API token` yanıtlar: kendi hesabınız ve iki adımlı doğrulama, token verme veya iptal, yedekler, düğüm kaydı ve güveni, panel ayarları ve şablon, yeniden başlatma. Müşteriler, cihazlar, tüneller, ana makineler, giden bağlantılar ve yönlendirme ile ilgili her şey sahip tokenına açıktır; bunun için vardır.
+Token bir makinenindir. Kodda **operator** işaretli rota `403 this needs a signed-in administrator, not an API token` yanıtlar: kendi hesabınız ve iki adımlı doğrulama, token verme veya iptal, yedekler, düğüm kaydı ve güveni, panel ayarları ve şablon, yeniden başlatma, ve bir tüneli oluşturma, değiştirme, yeniden başlatma veya silme — WireGuard tünelinin PostUp'ı sunucuda shell çalıştırır. Müşteriler, cihazlar, ana makineler, giden bağlantılar ve yönlendirme sahip tokenına açıktır; bunun için vardır.
 :::
 
 ### 2. Oturum (tarayıcı için) {#_2-a-session-for-a-browser}
@@ -209,12 +209,12 @@ Aşağıdaki tablolar bu sürüm itibarıyla panelin kaydettiği her rotadır. *
 | Uç nokta | Kim | Ne yapar |
 |---|---|---|
 | `GET /api/interfaces` | O A R T | Bu sunucudaki tünelleri listeler. |
-| `POST /api/interfaces` | O T | Tünel oluşturur. Anahtarlar ve sertifikalar burada üretilir. Gövde: `{"name":"wg0","protocol":"wireguard","listenPort":51820,"subnet":"10.66.0.0/16","endpointHost":"vpn.example.com","natInterface":"eth0"}` [Proxy girişi](/tr/panel/proxies) için `protocol` `xray-native`, `hysteria2`, `tuic`, `anytls`, `shadowtls` veya `masque`'dir; ayarları `xrayNative`, `hysteria2`, `tuic`, `anytls`, `shadowtls` veya `masque` içindedir; `dataLimitBytes`, `resetCycle`, `expiresAtMs` ve `preserveClientTraffic` kotasını ayarlar. |
+| `POST /api/interfaces` | O | Tünel oluşturur. Anahtarlar ve sertifikalar burada üretilir. Gövde: `{"name":"wg0","protocol":"wireguard","listenPort":51820,"subnet":"10.66.0.0/16","endpointHost":"vpn.example.com","natInterface":"eth0"}` [Proxy girişi](/tr/panel/proxies) için `protocol` `xray-native`, `hysteria2`, `tuic`, `anytls`, `shadowtls` veya `masque`'dir; ayarları `xrayNative`, `hysteria2`, `tuic`, `anytls`, `shadowtls` veya `masque` içindedir; `dataLimitBytes`, `resetCycle`, `expiresAtMs` ve `preserveClientTraffic` kotasını ayarlar. |
 | `GET /api/interfaces/awg-draw` | O T | Bir sunucudaki tünel için diğer tünellerinden farklı bir AmneziaWG gizleme profili çeker. Sorgu: nodeId (0 = bu sunucu), mtu (0 = sunucuya uyan), level (modern veya classic), except (var olan tünel için). Sunucunun çıkış yoluna göre boyutlanır: yanıt o hattın taşıdığı linkMtu'yu ve ona uyan tünel MTU'su mtu'yu taşır; ikisi de profilin parçası değil. Hiçbir şey saklanmaz: form gösterir ve tünelle geri gönderilir. |
-| `PATCH /api/interfaces/{id}` | O T | Tüneli değiştirir. transport yalnızca OpenVPN'dir ve üzerindeki her müşteriyi taşır; yapılandırmalarını yeniden almaları gerekir. Gövde: `{"dns":"1.1.1.1","mtu":1420,"transport":"tcp"}` |
+| `PATCH /api/interfaces/{id}` | O | Tüneli değiştirir. transport yalnızca OpenVPN'dir ve üzerindeki her müşteriyi taşır; yapılandırmalarını yeniden almaları gerekir. Gövde: `{"dns":"1.1.1.1","mtu":1420,"transport":"tcp"}` |
 | `GET /api/interfaces/{id}/profile` | O T | Bu tünel için tek OpenVPN dosyası, üzerindeki her müşteri için aynı. Yalnızca OpenVPN. Bir kez verin; kimlik bilgisi oluşturarak erişim satın. WireGuard profili cihaz başınadır ve /api/devices/{id}/profile'dan gelir. |
-| `POST /api/interfaces/{id}/restart` | O T | Paneli yeniden başlatmadan tünel sürücüsünü yeniden açar. Kalkamayan tünel (alınmış port, eksik araç) için. Birini düzeltmek için paneli yeniden başlatmak diğer tüm arayüzlerdeki her müşteriyi koparırdı. |
-| `DELETE /api/interfaces/{id}` | O T | Tüneli ve üzerindeki her şeyi siler. |
+| `POST /api/interfaces/{id}/restart` | O | Paneli yeniden başlatmadan tünel sürücüsünü yeniden açar. Kalkamayan tünel (alınmış port, eksik araç) için. Birini düzeltmek için paneli yeniden başlatmak diğer tüm arayüzlerdeki her müşteriyi koparırdı. |
+| `DELETE /api/interfaces/{id}` | O | Tüneli ve üzerindeki her şeyi siler. |
 | `POST /api/interfaces/{id}/reset-usage` | O T | Bu tüneldeki herkesin kullanımını sıfırlar. Müşteriler başka dokunulmaz. Birkaç tüneldeki müşterinin tek toplamı vardır, o yüzden hepsini temizler. |
 | `POST /api/interfaces/{id}/clear` | O T | Her müşteriyi bu tünelden çıkarır. Tünel kaldırılmadan önce olması gereken. Hiç sunucusu kalmayacak olan reddedilip adlandırılır. |
 | `POST /api/interfaces/{id}/remove` | O T | Tüneli müşterileriyle tek adımda kaldırır. Başka sunucusu olan müşteriler onu korur, yalnızca bunu yitirir. Yalnız bu tünelde olanlar moveTo'ya taşınır (alone "move") veya silinir (alone "delete"); kimse sunucusuz kalmaz. dryRun kimin etkilendiğini söyler ve hiçbir şeyi değiştirmez. Gövde: `{"alone":"move","moveTo":2,"dryRun":true}` |

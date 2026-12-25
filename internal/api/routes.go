@@ -264,7 +264,7 @@ func (s *Server) routes() []Route {
 		// ── Interfaces ──
 		{Method: "GET", Path: "/api/interfaces", Group: "Interfaces", Auth: true,
 			Summary: "List the tunnels on this server.", handler: s.handleListInterfaces},
-		{Method: "POST", Path: "/api/interfaces", Group: "Interfaces", Auth: true,
+		{Method: "POST", Path: "/api/interfaces", Group: "Interfaces", Auth: true, Operator: true,
 			Summary: "Create a tunnel. Keys and certificates are generated here.",
 			Body: `{"name":"wg0","protocol":"wireguard","listenPort":51820,` +
 				`"subnet":"10.66.0.0/16","endpointHost":"vpn.example.com","natInterface":"eth0"}`,
@@ -276,7 +276,7 @@ func (s *Server) routes() []Route {
 				"what that link carries, and mtu, the tunnel MTU that fits it; neither is part of the profile. " +
 				"Nothing is stored: the form shows it, and it is sent back with the tunnel.",
 			handler: s.handleDrawAWG},
-		{Method: "PATCH", Path: "/api/interfaces/{id}", Group: "Interfaces", Auth: true,
+		{Method: "PATCH", Path: "/api/interfaces/{id}", Group: "Interfaces", Auth: true, Operator: true,
 			Summary: "Change a tunnel. transport is OpenVPN only and moves every " +
 				"customer on it, who then need their configuration again.",
 			Body:    `{"dns":"1.1.1.1","mtu":1420,"transport":"tcp"}`,
@@ -286,13 +286,13 @@ func (s *Server) routes() []Route {
 			Note: "OpenVPN only. Hand it out once; sell access by creating credentials. " +
 				"A WireGuard profile is per device and comes from /api/devices/{id}/profile.",
 			handler: s.handleInterfaceProfile},
-		{Method: "POST", Path: "/api/interfaces/{id}/restart", Group: "Interfaces", Auth: true,
+		{Method: "POST", Path: "/api/interfaces/{id}/restart", Group: "Interfaces", Auth: true, Operator: true,
 			Summary: "Reopen a tunnel's driver without restarting the panel.",
 			Note: "For a tunnel that failed to come up — a taken port, a missing tool. " +
 				"Restarting the panel instead would disconnect every customer on every " +
 				"other interface to fix one.",
 			handler: s.handleRestartInterface},
-		{Method: "DELETE", Path: "/api/interfaces/{id}", Group: "Interfaces", Auth: true,
+		{Method: "DELETE", Path: "/api/interfaces/{id}", Group: "Interfaces", Auth: true, Operator: true,
 			Summary: "Delete a tunnel and everything on it.",
 			handler: s.handleDeleteInterface},
 

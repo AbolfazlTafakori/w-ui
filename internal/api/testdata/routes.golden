@@ -44,12 +44,12 @@ POST   /api/node/hold                                 Nodes          auth=true  
 POST   /api/node/handover                             Nodes          auth=true  operator=false | none=401 token=yes reseller=403 admin=403 owner=yes
 POST   /api/node/handover/claim                       Nodes          auth=true  operator=false | none=401 token=yes reseller=403 admin=403 owner=yes
 GET    /api/interfaces                                Interfaces     auth=true  operator=false | none=401 token=yes reseller=yes admin=yes owner=yes
-POST   /api/interfaces                                Interfaces     auth=true  operator=false | none=401 token=yes reseller=403 admin=403 owner=yes
+POST   /api/interfaces                                Interfaces     auth=true  operator=true  | none=401 token=403 reseller=403 admin=403 owner=yes
 GET    /api/interfaces/awg-draw                       Interfaces     auth=true  operator=false | none=401 token=yes reseller=403 admin=403 owner=yes
-PATCH  /api/interfaces/{id}                           Interfaces     auth=true  operator=false | none=401 token=yes reseller=403 admin=403 owner=yes
+PATCH  /api/interfaces/{id}                           Interfaces     auth=true  operator=true  | none=401 token=403 reseller=403 admin=403 owner=yes
 GET    /api/interfaces/{id}/profile                   Interfaces     auth=true  operator=false | none=401 token=yes reseller=403 admin=403 owner=yes
-POST   /api/interfaces/{id}/restart                   Interfaces     auth=true  operator=false | none=401 token=yes reseller=403 admin=403 owner=yes
-DELETE /api/interfaces/{id}                           Interfaces     auth=true  operator=false | none=401 token=yes reseller=403 admin=403 owner=yes
+POST   /api/interfaces/{id}/restart                   Interfaces     auth=true  operator=true  | none=401 token=403 reseller=403 admin=403 owner=yes
+DELETE /api/interfaces/{id}                           Interfaces     auth=true  operator=true  | none=401 token=403 reseller=403 admin=403 owner=yes
 GET    /api/groups                                    Groups         auth=true  operator=false | none=401 token=yes reseller=yes admin=yes owner=yes
 GET    /api/groups/names                              Groups         auth=true  operator=false | none=401 token=yes reseller=yes admin=yes owner=yes
 POST   /api/groups                                    Groups         auth=true  operator=false | none=401 token=yes reseller=yes admin=yes owner=yes
