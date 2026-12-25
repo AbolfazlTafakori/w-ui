@@ -190,6 +190,9 @@ func panelName(k model.NodeKind) string {
 }
 
 func (s *Interfaces) Create(ctx context.Context, in CreateInterfaceInput) (*model.Interface, error) {
+	if err := refuseMachineHooks(ctx, in.WGAdvanced); err != nil {
+		return nil, err
+	}
 	node, err := s.resolveNode(ctx, in.NodeID)
 	if err != nil {
 		return nil, err
@@ -1173,6 +1176,9 @@ type UpdateInterfaceInput struct {
 
 // Update applies changes to an interface.
 func (s *Interfaces) Update(ctx context.Context, id uint, in UpdateInterfaceInput) (*model.Interface, error) {
+	if err := refuseMachineHooks(ctx, in.WGAdvanced); err != nil {
+		return nil, err
+	}
 	iface, err := s.Get(ctx, id)
 	if err != nil {
 		return nil, err
@@ -2640,6 +2646,28 @@ func checkWGAdvanced(p *model.WGAdvancedParams) error {
 		return err
 	} else {
 		p.PostDown = hook
+	}
+	return nil
+}
+
+// refuseMachineHooks keeps a WireGuard PostUp/PostDown off a request made with
+// a machine token.
+//
+// The hooks run a shell on the server (wgdriver.runHooks), which is exactly the
+// "keep the door open" power a leak-prone token must not have -- the same reason
+// the route gates hold a token off the owner-only routes. A machine token is
+// documented to manage tunnels (create, change, remove), so the route stays open
+// to it; only this one field, the one that executes, is refused. The caller's
+// own session sets hooks as before. Setting them to nothing is not refused, so a
+// token may still clear a hook, and a clone carries no hook onto a machine
+// token's copy (Clone builds a CreateInterfaceInput and comes back through here).
+func refuseMachineHooks(ctx context.Context, wg *model.WGAdvancedParams) error {
+	if wg == nil || !ScopeOf(ctx).Machine {
+		return nil
+	}
+	if strings.TrimSpace(wg.PostUp) != "" || strings.TrimSpace(wg.PostDown) != "" {
+		return invalidField("wgAdvanced.postUp",
+			"PostUp and PostDown run a shell on the server and can only be set by a signed-in administrator, not an API token")
 	}
 	return nil
 }

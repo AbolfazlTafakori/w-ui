@@ -58,6 +58,16 @@ type Scope struct {
 	// Restricted narrows every customer and group query to Owners.
 	Restricted bool
 
+	// Machine marks a request let in on a wui_ machine token rather than a
+	// signed-in person. The token is the owner's, so it reaches what the owner
+	// reaches for managing the machine as a node; but it travels in every
+	// request and can be read out of a log or a backup, so it must not reach
+	// what would let a leak keep the door open. The route gates
+	// (requireOperator, refuseOperatorToken) keep it off the owner-only routes;
+	// this flag lets a service refuse a single field for the same reason -- a
+	// WireGuard PostUp/PostDown, which runs a shell on the server.
+	Machine bool
+
 	// Capped is an admin or a reseller: someone held to the users and
 	// tokens they were given, to the tunnels they were given, and stopped
 	// while paused -- narrowed to their tree or not. An admin the owner

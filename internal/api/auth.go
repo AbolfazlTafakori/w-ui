@@ -309,7 +309,12 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		if machine {
-			next(w, r.WithContext(context.WithValue(r.Context(), ctxMachine, true)))
+			// Marked a machine both ways: ctxMachine for the route gates, and a
+			// machine scope so a service can refuse a single field to a token
+			// (service.refuseMachineHooks) the way the gates refuse a route.
+			ctx := service.WithScope(r.Context(), service.Scope{Machine: true})
+			ctx = context.WithValue(ctx, ctxMachine, true)
+			next(w, r.WithContext(ctx))
 			return
 		}
 		ctx := context.WithValue(r.Context(), ctxAdmin, admin)
