@@ -708,7 +708,7 @@ func PlainText(v Values) string {
 			fmt.Fprintf(&b, "  %s\n", n.EN)
 		}
 	}
-	if !pptp {
+	if !pptp && !oc && !ike {
 		b.WriteString("\n" + words[keyOneDevice].EN + "\n")
 	}
 	return b.String()
