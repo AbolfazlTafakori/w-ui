@@ -64,6 +64,59 @@ func TestEachTunnelIsLetInOnItsOwnPorts(t *testing.T) {
 	}
 }
 
+// A proxy inbound is let in on the network it listens on: before, none was,
+// and one made on a server with ufw on was reachable by nobody.
+func TestAProxyInboundIsLetInOnItsOwnNetwork(t *testing.T) {
+	xray := func(port int, p model.XrayParams) model.Interface {
+		i := iface(model.ProtocolXrayNative, port)
+		i.Xray = model.JSON(p)
+		return i
+	}
+	off := iface(model.ProtocolHysteria2, 9999)
+	off.Enabled = false
+	got := ForInterfaces([]model.Interface{
+		xray(1001, model.XrayParams{Variant: model.XrayVLESS, Transport: model.XrayTCP}),
+		xray(1002, model.XrayParams{Variant: model.XrayVMess, Transport: model.XrayKCP}),
+		xray(1003, model.XrayParams{Variant: model.XrayShadowsocks, Transport: model.XrayTCP}),
+		xray(1004, model.XrayParams{Variant: model.XrayShadowsocks, Transport: model.XrayTCP, SSNetwork: "tcp"}),
+		xray(1005, model.XrayParams{Variant: model.XrayVLESS, Transport: model.XrayXHTTP, Security: model.XraySecurityTLS, TLS: model.XrayTLS{ALPN: []string{"h3"}}}),
+		xray(1006, model.XrayParams{Variant: model.XrayVLESS, Transport: model.XrayWS, Listen: "127.0.0.1"}), // behind a web server here
+		iface(model.ProtocolHysteria2, 1011), iface(model.ProtocolTUIC, 1012), iface(model.ProtocolMASQUE, 1013),
+		iface(model.ProtocolAnyTLS, 1014), iface(model.ProtocolShadowTLS, 1015), off,
+	})
+	var s []string
+	for _, r := range got {
+		s = append(s, r.String())
+	}
+	want := "1001/tcp 1003/tcp 1004/tcp 1014/tcp 1015/tcp 1002/udp 1003/udp 1005/udp 1011/udp 1012/udp 1013/udp"
+	if strings.Join(s, " ") != want {
+		t.Fatalf("got  %s\nwant %s", strings.Join(s, " "), want)
+	}
+}
+
+// What a tunnel's customers send on, and what they ask the resolver on their
+// gateway, is let through for its range; a proxy inbound has no such traffic,
+// and one switched off has none now.
+func TestATunnelsCustomersArePassedOn(t *testing.T) {
+	wg, mq := iface(model.ProtocolWireGuard, 51820), iface(model.ProtocolMASQUE, 443)
+	wg.Subnet, mq.Subnet = "10.66.0.1/16", "10.95.0.0/16"
+	off, vless := iface(model.ProtocolOpenVPN, 1194), iface(model.ProtocolXrayNative, 8443)
+	off.Subnet, off.Enabled, vless.Subnet = "10.8.0.0/16", false, "100.64.0.0/24"
+	var s []string
+	for _, r := range ForInterfaces([]model.Interface{wg, mq, off, vless}) {
+		if r.From != "" {
+			s = append(s, r.String())
+		}
+	}
+	want := "dns from 10.66.0.0/16, dns from 10.95.0.0/16, route from 10.66.0.0/16, route from 10.95.0.0/16"
+	if strings.Join(s, ", ") != want {
+		t.Fatalf("got  %s\nwant %s", strings.Join(s, ", "), want)
+	}
+	if gw := (Rule{Proto: "dns", From: "10.66.0.0/16"}).gateway(); gw != "10.66.0.1" {
+		t.Fatalf("the gateway is %s", gw)
+	}
+}
+
 // Root acts on the file; one that is not the panel's is refused whole.
 func TestAFileThePanelWouldNotWriteIsRefused(t *testing.T) {
 	for _, bad := range []string{
@@ -73,6 +126,10 @@ func TestAFileThePanelWouldNotWriteIsRefused(t *testing.T) {
 		`{"version":1,"open":[{"proto":"icmp"}]}`,
 		`{"version":1,"open":[{"proto":"gre","port":22}]}`,
 		`{"version":1,"open":[{"proto":"tcp; reboot","port":22}]}`,
+		`{"version":1,"open":[{"proto":"route"}]}`,
+		`{"version":1,"open":[{"proto":"route","from":"0.0.0.0/0"}]}`,
+		`{"version":1,"open":[{"proto":"route","from":"10.66.0.0/16 to any"}]}`,
+		`{"version":1,"open":[{"proto":"tcp","port":22,"from":"10.66.0.0/16"}]}`,
 		`not json`,
 	} {
 		if _, err := Decode([]byte(bad)); err == nil {
@@ -104,10 +161,10 @@ func (f *fake) Remove(r Rule) error      { delete(f.rules, r); return nil }
 func TestOnlyTheHelpersOwnRulesAreClosed(t *testing.T) {
 	RecordDir = filepath.Join(t.TempDir(), "rec")
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	ssh, theirs := Rule{"tcp", 22}, Rule{"udp", 51820}
+	ssh, theirs := Rule{Proto: "tcp", Port: 22}, Rule{Proto: "udp", Port: 51820}
 	fw := &fake{name: "ufw", rules: map[Rule]bool{ssh: true, theirs: true}}
 
-	wg, ike := Rule{"udp", 51820}, Rule{"udp", 500}
+	wg, ike := Rule{Proto: "udp", Port: 51820}, Rule{Proto: "udp", Port: 500}
 	if err := Sync([]Rule{wg, ike, {Proto: "esp"}}, []Firewall{fw}, log); err != nil {
 		t.Fatal(err)
 	}
