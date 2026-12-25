@@ -45,6 +45,13 @@ func dispatch(args []string) (handled bool, err error) {
 	}
 
 	switch args[0] {
+	case "setting", "admin", "backup", "token":
+		if err := useInstalledPanel(); err != nil {
+			return true, err
+		}
+	}
+
+	switch args[0] {
 	case "setting":
 		return true, cmdSetting(args[1:])
 	case "admin":
