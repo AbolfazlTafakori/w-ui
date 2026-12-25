@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -218,5 +219,16 @@ func TestTheUnitsAreTheInstallersOwn(t *testing.T) {
 	}
 	if _, _, err := Units("/usr/local/bin/wui", "/var/lib/wui dir"); err == nil {
 		t.Fatal("a path a unit cannot carry was taken")
+	}
+}
+
+// What comes out of IPsec meets the firewall again as L2TP: with 1701 shut the
+// phone's IPsec came up and nothing answered inside it.
+func TestL2TPIsLetThroughOnceItIsOutOfIPsec(t *testing.T) {
+	if got := ForInterfaces([]model.Interface{iface(model.ProtocolL2TP, 1701)}); !slices.Contains(got, Rule{Proto: "udp", Port: 1701}) {
+		t.Fatalf("rules %v, want 1701/udp among them", got)
+	}
+	if got := ForInterfaces([]model.Interface{iface(model.ProtocolIKEv2, 500)}); slices.Contains(got, Rule{Proto: "udp", Port: 1701}) {
+		t.Fatalf("rules %v open L2TP for IKEv2", got)
 	}
 }

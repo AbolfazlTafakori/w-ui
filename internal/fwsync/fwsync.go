@@ -133,10 +133,12 @@ func ForInterfaces(ifaces []model.Interface) []Rule {
 				add(Rule{Proto: "udp", Port: i.ListenPort})
 			}
 		case model.ProtocolL2TP:
+			// 1701 whether or not L2TP is taken without IPsec: what comes out
+			// of IPsec goes through the firewall once more, as L2TP, and was
+			// dropped there. What did not come out of it the agent's own
+			// table drops (l2tpagent), unless the tunnel allows it.
 			add(ipsec...)
-			if i.L2TP.V.AllowPlain {
-				add(Rule{Proto: "udp", Port: l2tpconf.PortL2TP})
-			}
+			add(Rule{Proto: "udp", Port: l2tpconf.PortL2TP})
 		case model.ProtocolIKEv2:
 			add(ipsec...)
 		case model.ProtocolPPTP:
