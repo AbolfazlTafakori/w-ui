@@ -126,6 +126,7 @@ func handoverTunnel(t model.Interface) handover.Tunnel {
 		ListenPort: t.ListenPort, Subnet: t.Subnet, EndpointHost: t.EndpointHost,
 		MTU: t.MTU, DNS: t.DNS, NATInterface: t.NATInterface, Mode: t.Mode,
 		PrivateKey: t.PrivateKey, PublicKey: t.PublicKey,
+		ProxySettings: model.ProxySettingsOf(t),
 	}
 	if v := t.AWG.V; v != (model.AWGParams{}) {
 		out.AWG = &v

@@ -54,6 +54,7 @@ type Tunnel struct {
 	L2TP         *model.L2TPParams        `json:"l2tp,omitempty"`
 	IKEv2        *model.IKEv2Params       `json:"ikev2,omitempty"`
 	OpenConnect  *model.OpenConnectParams `json:"openconnect,omitempty"`
+	model.ProxySettings
 }
 
 // Client is one of the node's own customers, with their plan.

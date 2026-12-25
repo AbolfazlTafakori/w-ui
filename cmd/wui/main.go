@@ -196,6 +196,7 @@ func run() error {
 	ifaceSvc := service.NewInterfaces(db, pools, log)
 	panelCert := service.PanelCert{CertFile: cfg.TLSCert, KeyFile: cfg.TLSKey}
 	ifaceSvc.SetPanelCert(panelCert)
+	xraydriver.SetPanelCert(panelCert.For)
 	clientsSvc := service.NewClients(db, pools, log)
 	changes := service.NewChanges()
 	clientsSvc.SetChanges(changes)

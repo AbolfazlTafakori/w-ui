@@ -164,6 +164,7 @@ func handoverClash(t handover.Tunnel, here []model.Interface) string {
 	if t.OpenConnect != nil {
 		mine.OpenConnect = model.JSON(*t.OpenConnect)
 	}
+	t.ProxySettings.Put(&mine)
 	for _, o := range here {
 		if o.Name == t.Name {
 			return fmt.Sprintf("this panel already has a tunnel named %s on that server", t.Name)
@@ -173,8 +174,8 @@ func handoverClash(t handover.Tunnel, here []model.Interface) string {
 				strings.ToUpper(string(t.Protocol)), o.Name)
 		}
 		if o.ListenPort == t.ListenPort {
-			for _, a := range ifaceTransports(o) {
-				for _, b := range ifaceTransports(mine) {
+			for _, a := range o.Networks() {
+				for _, b := range mine.Networks() {
 					if a == b {
 						return fmt.Sprintf("%s %d of tunnel %s is the port of %s, made here on that server", b, t.ListenPort, t.Name, o.Name)
 					}
@@ -424,6 +425,7 @@ func handedTunnel(nodeID uint, t handover.Tunnel) model.Interface {
 	if t.OpenConnect != nil {
 		iface.OpenConnect = model.JSON(*t.OpenConnect)
 	}
+	t.ProxySettings.Put(&iface)
 	return iface
 }
 

@@ -59,6 +59,8 @@ type NodeInterface struct {
 	OpenConnect *model.OpenConnectParams `json:"openconnect,omitempty"`
 	// Stealth is a WireGuard tunnel's stealth transports; none is off.
 	Stealth *model.StealthParams `json:"stealth,omitempty"`
+	// A proxy inbound's own settings, its keys included: the node serves it.
+	model.ProxySettings
 }
 
 // NodeClient is one customer's presence on this node.
@@ -292,6 +294,8 @@ func (s *NodeSync) upsertInterface(tx *gorm.DB, nodeID uint, in NodeInterface) (
 			return nil, fault.Field("interface.protocol", "this server already carries a PPTP tunnel; it can carry one")
 		}
 	}
+
+	in.ProxySettings.Put(&iface)
 
 	if err := saveKeepingSwitch(tx, &iface, iface.ID == 0, iface.Enabled); err != nil {
 		return nil, fmt.Errorf("store managed interface: %w", err)

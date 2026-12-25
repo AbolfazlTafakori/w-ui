@@ -170,6 +170,10 @@ func redactKeys(iface model.Interface) model.Interface {
 		iface.Stealth = model.JSON(k)
 	}
 
+	// A proxy inbound's private keys: Reality's, whose holder can answer as
+	// this server, and its certificate's.
+	iface.RedactProxyKeys()
+
 	// Whether the tunnel has stopped on its own allowance or lifetime, so a page
 	// can tell that apart from one an operator switched off by hand.
 	iface.OverCapacity = iface.OverCap()

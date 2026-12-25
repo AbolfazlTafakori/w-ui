@@ -11,7 +11,9 @@ import (
 	"github.com/abolfazl/w-ui/internal/database/model"
 	"github.com/abolfazl/w-ui/internal/devguide"
 	"github.com/abolfazl/w-ui/internal/endpoints"
+	"github.com/abolfazl/w-ui/internal/masquelink"
 	"github.com/abolfazl/w-ui/internal/ovpnconf"
+	"github.com/abolfazl/w-ui/internal/sblink"
 	"github.com/abolfazl/w-ui/internal/wgconf"
 	"github.com/abolfazl/w-ui/internal/xraylink"
 )
@@ -146,8 +148,17 @@ func renderProfiles(owner *model.Client, acc *model.Account, iface *model.Interf
 			p = renderPPP(acc, &at)
 		case model.ProtocolXrayNative:
 			p = renderXray(acc, &at, v)
+		case model.ProtocolHysteria2, model.ProtocolTUIC, model.ProtocolAnyTLS, model.ProtocolShadowTLS:
+			p = renderSingbox(acc, &at, v)
+		case model.ProtocolMASQUE:
+			p = renderMasque(acc, &at)
 		default:
 			return nil, fmt.Errorf("%w: protocol %q", ErrInvalid, iface.Protocol)
+		}
+		if p == nil {
+			// An inbound with nothing to dial or no keys yet has no file; the
+			// customer's others are still theirs to see.
+			continue
 		}
 		p.Filename = deviceFilename(owner.Name, iface.Name, p.Filename, fileParts(owner.Accounts, *acc, iface.Name, v)...)
 		p.Guides = devguide.Views(guideValues(acc, &at, p.Filename))
@@ -205,6 +216,49 @@ func renderXray(acc *model.Account, iface *model.Interface, v endpoints.HostVari
 		Filename: fmt.Sprintf("%s.txt", filenameFor(acc)),
 		MIMEType: "text/plain; charset=utf-8",
 		Body:     strings.Join(xraylink.Links(iface, acc, name), "\n"),
+	}
+}
+
+// renderSingbox is the device's hysteria2://, tuic:// or anytls:// link, or for
+// ShadowTLS the pair of outbounds a sing-box app imports: what the driver
+// renders for the subscription, from the same package. Nil when there is none.
+func renderSingbox(acc *model.Account, iface *model.Interface, v endpoints.HostVariant) *Profile {
+	name := iface.Name
+	if v.Host != nil && v.Host.Name != "" {
+		name += " · " + v.Host.Name
+	}
+	if iface.Protocol == model.ProtocolShadowTLS {
+		body, ok := sblink.ShadowTLSOutbounds(iface, acc, name)
+		if !ok {
+			return nil
+		}
+		return &Profile{
+			Filename: filenameFor(acc) + "-shadowtls.json",
+			MIMEType: "application/json; charset=utf-8",
+			Body:     string(body),
+		}
+	}
+	link := sblink.Link(iface, acc, name)
+	if link == "" {
+		return nil
+	}
+	return &Profile{
+		Filename: filenameFor(acc) + "-" + string(iface.Protocol) + ".txt",
+		MIMEType: "text/plain; charset=utf-8",
+		Body:     link,
+	}
+}
+
+// renderMasque is the device's MASQUE profile, with its sign-in in it.
+func renderMasque(acc *model.Account, iface *model.Interface) *Profile {
+	body, ok := masquelink.Profile(iface, acc)
+	if !ok {
+		return nil
+	}
+	return &Profile{
+		Filename: filenameFor(acc) + "-masque.json",
+		MIMEType: "application/json; charset=utf-8",
+		Body:     string(body),
 	}
 }
 

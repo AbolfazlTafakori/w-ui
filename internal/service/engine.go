@@ -359,6 +359,11 @@ func (e *Engine) syncDNS(ctx context.Context, cfg EngineSettings) {
 				if i.Protocol == model.ProtocolXray {
 					continue
 				}
+				// So are those of an inbound xray or sing-box serves: it has
+				// no tunnel device, and nothing to answer on.
+				if i.Protocol == model.ProtocolXrayNative || i.Protocol.BySingbox() {
+					continue
+				}
 				if gw, ok := gatewayOf(i.Subnet); ok {
 					addrs = append(addrs, gw)
 				}

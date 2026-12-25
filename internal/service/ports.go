@@ -35,27 +35,15 @@ func checkAlternatePort(p model.Protocol, port int) error {
 	return nil
 }
 
-// transportsOf is what a tunnel takes on its port.
-func transportsOf(p model.Protocol, openvpnTransport string, dtls bool) []string {
-	switch p {
-	case model.ProtocolPPTP:
-		return []string{"tcp"}
-	case model.ProtocolOpenVPN:
-		if openvpnTransport == "tcp" {
-			return []string{"tcp"}
-		}
-		return []string{"udp"}
-	case model.ProtocolOpenConnect:
-		if dtls {
-			return []string{"tcp", "udp"}
-		}
-		return []string{"tcp"}
+// networks is what a tunnel being made will take on its port.
+func (in CreateInterfaceInput) networks() []string {
+	i := model.Interface{Protocol: in.Protocol}
+	i.OpenVPN.V.Transport = in.Transport
+	i.OpenConnect.V.DTLS = in.OpenConnect == nil || in.OpenConnect.DTLS == nil || *in.OpenConnect.DTLS
+	if in.XrayNative != nil {
+		i.Xray = model.JSON(*in.XrayNative)
 	}
-	return []string{"udp"}
-}
-
-func ifaceTransports(i model.Interface) []string {
-	return transportsOf(i.Protocol, i.OpenVPN.V.Transport, i.OpenConnect.V.DTLS)
+	return i.Networks()
 }
 
 // checkPortClash refuses a port another tunnel on the same server already
@@ -86,7 +74,7 @@ func (s *Interfaces) portClash(ctx context.Context, nodeID, selfID uint, port in
 		return invalidField(field, "%s %d is already the %s port of the tunnel %q on this server", model.TransportNetwork(name), port, name, o.Name)
 	}
 	for _, o := range others {
-		for _, a := range ifaceTransports(o) {
+		for _, a := range o.Networks() {
 			for _, b := range transports {
 				if a == b {
 					return invalidField(field, "%s %d is already the port of the tunnel %q on this server", b, port, o.Name)

@@ -502,6 +502,7 @@ func interfaceState(iface model.Interface) fleet.NodeInterface {
 		v := iface.OpenConnect.V
 		out.OpenConnect = &v
 	}
+	out.ProxySettings = model.ProxySettingsOf(iface)
 	return out
 }
 

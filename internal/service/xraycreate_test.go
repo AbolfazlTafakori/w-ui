@@ -124,6 +124,7 @@ func TestBuildAccountShadowsocksKey(t *testing.T) {
 // security are filled, and an inbound with none still comes out servable.
 func TestCreateNativeXrayDefaultsAnEmptyInbound(t *testing.T) {
 	svc := newInterfaces(t, testDB(t))
+	svc.SetPanelCert(panelCertOf(t, "vpn.example.com"))
 	iface, err := svc.Create(context.Background(), CreateInterfaceInput{
 		Name: "xr1", Protocol: model.ProtocolXrayNative,
 		Subnet: "10.89.0.0/24", EndpointHost: "vpn.example.com", ListenPort: freeTCPPort(t),

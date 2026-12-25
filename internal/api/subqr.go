@@ -33,7 +33,9 @@ func qrText(d service.SubPageDevice, key string) string {
 	text := d.Config
 	if key == "amnezia" {
 		text = d.AmneziaKey
-	} else if d.Protocol == "l2tp" || d.Protocol == "pptp" || d.Protocol == "ikev2" || d.Protocol == "openconnect" {
+	} else if d.Protocol == "l2tp" || d.Protocol == "pptp" || d.Protocol == "ikev2" || d.Protocol == "openconnect" ||
+		// Files for an app to import, which no camera reads.
+		d.Protocol == "shadowtls" || d.Protocol == "masque" {
 		return ""
 	}
 	if len(text) > subPageQRLimit {

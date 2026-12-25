@@ -16,6 +16,7 @@ import (
 	"math/big"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -231,8 +232,7 @@ func (s *Interfaces) Create(ctx context.Context, in CreateInterfaceInput) (*mode
 			return nil, err
 		}
 	}
-	dtls := in.OpenConnect == nil || in.OpenConnect.DTLS == nil || *in.OpenConnect.DTLS
-	if err := s.checkPortClash(ctx, nodeID, 0, in.ListenPort, transportsOf(in.Protocol, in.Transport, dtls)); err != nil {
+	if err := s.checkPortClash(ctx, nodeID, 0, in.ListenPort, in.networks()); err != nil {
 		return nil, err
 	}
 
@@ -342,6 +342,9 @@ func (s *Interfaces) Create(ctx context.Context, in CreateInterfaceInput) (*mode
 		}
 		if err := p.Validate(); err != nil {
 			return nil, invalidField("xrayNative", "%s", err)
+		}
+		if err := s.checkXrayPanelCert(p, in.EndpointHost, node.Kind == model.KindLocal); err != nil {
+			return nil, err
 		}
 		iface.Xray = model.JSON(p)
 	} else if in.Protocol == model.ProtocolHysteria2 {
@@ -728,12 +731,13 @@ func checkListenPort(in *CreateInterfaceInput, checkPort, local bool) error {
 	// Checked against the transport this interface will actually use: UDP 443
 	// being free says nothing about TCP 443, which is the port most worth
 	// asking about because a web server is so often already on it.
-	proto := "udp"
-	if in.Transport == "tcp" || in.Protocol == model.ProtocolPPTP || in.Protocol == model.ProtocolOpenConnect ||
-		in.Protocol == model.ProtocolXrayNative ||
-		// AnyTLS and ShadowTLS listen on TCP; Hysteria2 and TUIC are QUIC/UDP.
-		in.Protocol == model.ProtocolAnyTLS || in.Protocol == model.ProtocolShadowTLS {
-		proto = "tcp"
+	networks := in.networks()
+	proto := networks[0]
+	if checkPort && in.Protocol == model.ProtocolXrayNative && len(networks) > 1 {
+		// Shadowsocks takes the same number on UDP.
+		if err := checkPortFree(in.ListenPort, networks[1]); err != nil {
+			return &FieldError{Field: "listenPort", Err: err}
+		}
 	}
 	if checkPort && in.Protocol == model.ProtocolOpenConnect && (in.OpenConnect == nil || in.OpenConnect.DTLS == nil || *in.OpenConnect.DTLS) {
 		// DTLS takes the same number on UDP.
@@ -791,6 +795,10 @@ func checkAddressing(in *CreateInterfaceInput) error {
 	}
 	if in.MTU == 0 {
 		in.MTU = 1420
+		if in.Protocol == model.ProtocolMASQUE {
+			// Inside QUIC datagrams, which 1420 does not fit.
+			in.MTU = 1280
+		}
 		if in.Protocol.IsPPP() {
 			in.MTU = l2tpconf.DefaultMTU
 		}
@@ -1211,7 +1219,7 @@ func (s *Interfaces) Update(ctx context.Context, id uint, in UpdateInterfaceInpu
 	if err := s.updateStealth(ctx, iface, in, fields); err != nil {
 		return nil, err
 	}
-	if err := s.updateXrayNative(iface, in, fields); err != nil {
+	if err := s.updateXrayNative(ctx, iface, in, fields); err != nil {
 		return nil, err
 	}
 	if err := s.updateHysteria2(iface, in, fields); err != nil {
@@ -1407,6 +1415,7 @@ func drawSingboxSecrets(p *model.Hysteria2Params, endpointHost string) error {
 // ECH cover name, or a switched security or variant, leaves it empty so
 // drawXrayKeys mints a fresh one.
 func carryXraySecrets(p *model.XrayParams, old model.XrayParams) {
+	p.TLS.Key = model.KeepKey(p.TLS.Cert, p.TLS.Key, old.TLS.Cert, old.TLS.Key)
 	if p.Security == model.XraySecurityReality && old.Security == model.XraySecurityReality {
 		if p.Reality.PrivateKey == "" {
 			p.Reality.PrivateKey = old.Reality.PrivateKey
@@ -1455,7 +1464,7 @@ func carryXraySecrets(p *model.XrayParams, old model.XrayParams) {
 // updateXrayNative replaces a native inbound's xray settings, carrying over the
 // secrets the panel minted so its customers keep connecting. It is for a native
 // inbound only; the field is refused on any other tunnel rather than ignored.
-func (s *Interfaces) updateXrayNative(iface *model.Interface, in UpdateInterfaceInput, fields map[string]any) error {
+func (s *Interfaces) updateXrayNative(ctx context.Context, iface *model.Interface, in UpdateInterfaceInput, fields map[string]any) error {
 	if in.XrayNative == nil {
 		return nil
 	}
@@ -1471,6 +1480,39 @@ func (s *Interfaces) updateXrayNative(iface *model.Interface, in UpdateInterface
 	}
 	if err := p.Validate(); err != nil {
 		return invalidField("xrayNative", "%s", err)
+	}
+	old := iface.Xray.V
+	local, err := s.isLocal(ctx, iface.NodeID)
+	if err != nil {
+		return err
+	}
+	host := iface.EndpointHost
+	if h, ok := fields["endpoint_host"].(string); ok {
+		host = h
+	}
+	// Asked only when the edit touches it: an inbound whose certificate the
+	// panel lost can still have its name or allowance changed.
+	if !old.WantsPanelCert() || old.TLSName(iface.EndpointHost) != p.TLSName(host) {
+		if err := s.checkXrayPanelCert(p, host, local); err != nil {
+			return err
+		}
+	}
+	// A transport on another network needs the port there too. A port that
+	// moves in the same edit was asked about by updatePort.
+	if _, moved := fields["listen_port"]; !moved {
+		for _, n := range p.Networks() {
+			if slices.Contains(old.Networks(), n) {
+				continue
+			}
+			if err := s.checkPortClash(ctx, iface.NodeID, iface.ID, iface.ListenPort, []string{n}); err != nil {
+				return err
+			}
+			if local {
+				if err := checkPortFree(iface.ListenPort, n); err != nil {
+					return &FieldError{Field: "listenPort", Err: err}
+				}
+			}
+		}
 	}
 	fields["xray"] = model.JSON(p)
 	return nil
@@ -1494,6 +1536,7 @@ func (s *Interfaces) updateHysteria2(iface *model.Interface, in UpdateInterfaceI
 	if p.TLS.Cert == "" && p.TLS.Key == "" {
 		p.TLS.Cert, p.TLS.Key = old.TLS.Cert, old.TLS.Key
 	}
+	p.TLS.Key = model.KeepKey(p.TLS.Cert, p.TLS.Key, old.TLS.Cert, old.TLS.Key)
 	if p.Obfs.Type != model.Hysteria2ObfsNone && p.Obfs.Password == "" {
 		p.Obfs.Password = old.Obfs.Password
 	}
@@ -1526,6 +1569,7 @@ func (s *Interfaces) updateTUIC(iface *model.Interface, in UpdateInterfaceInput,
 	if p.TLS.Cert == "" && p.TLS.Key == "" {
 		p.TLS.Cert, p.TLS.Key = old.TLS.Cert, old.TLS.Key
 	}
+	p.TLS.Key = model.KeepKey(p.TLS.Cert, p.TLS.Key, old.TLS.Cert, old.TLS.Key)
 	if err := p.ValidateShape(); err != nil {
 		return invalidField("tuic", "%s", err)
 	}
@@ -1555,6 +1599,7 @@ func (s *Interfaces) updateAnyTLS(iface *model.Interface, in UpdateInterfaceInpu
 	if p.TLS.Cert == "" && p.TLS.Key == "" {
 		p.TLS.Cert, p.TLS.Key = old.TLS.Cert, old.TLS.Key
 	}
+	p.TLS.Key = model.KeepKey(p.TLS.Cert, p.TLS.Key, old.TLS.Cert, old.TLS.Key)
 	if err := p.ValidateShape(); err != nil {
 		return invalidField("anytls", "%s", err)
 	}
@@ -1617,6 +1662,7 @@ func (s *Interfaces) updateMASQUE(iface *model.Interface, in UpdateInterfaceInpu
 	if p.TLS.Cert == "" && p.TLS.Key == "" {
 		p.TLS.Cert, p.TLS.Key = old.TLS.Cert, old.TLS.Key
 	}
+	p.TLS.Key = model.KeepKey(p.TLS.Cert, p.TLS.Key, old.TLS.Cert, old.TLS.Key)
 	if err := p.ValidateShape(); err != nil {
 		return invalidField("masque", "%s", err)
 	}
@@ -1697,23 +1743,31 @@ func (s *Interfaces) updatePort(ctx context.Context, iface *model.Interface, in 
 		if err := checkAlternatePort(iface.Protocol, port); err != nil {
 			return err
 		}
-		if err := s.checkPortClash(ctx, iface.NodeID, iface.ID, port, ifaceTransports(*iface)); err != nil {
+		// A native xray inbound may change its transport, and so what it
+		// listens on, in the same edit.
+		next := *iface
+		if in.XrayNative != nil && iface.Protocol == model.ProtocolXrayNative {
+			next.Xray = model.JSON(*in.XrayNative)
+		}
+		networks := next.Networks()
+		if err := s.checkPortClash(ctx, iface.NodeID, iface.ID, port, networks); err != nil {
 			return err
 		}
 		if name, own := iface.StealthTransport(); own == port && model.TransportNetwork(name) == "udp" && (in.TransportPort == nil || *in.TransportPort == port) {
 			return invalidField("listenPort", "udp %d is this tunnel's %s port", port, name)
 		}
-		proto := "udp"
-		if iface.Protocol == model.ProtocolOpenVPN && iface.OpenVPN.V.Transport == "tcp" ||
-			iface.Protocol == model.ProtocolOpenConnect || iface.Protocol == model.ProtocolPPTP {
-			proto = "tcp"
-		}
+		proto := networks[0]
 		// A daemon's standard port is its own to hold; only a port of the
 		// tunnel's own is asked about.
 		std, fixed := StandardPort(iface.Protocol)
 		if local, err := s.isLocal(ctx, iface.NodeID); err == nil && local && (!fixed || port != std) {
 			if err := checkPortFree(port, proto); err != nil {
 				return &FieldError{Field: "listenPort", Err: err}
+			}
+			if iface.Protocol == model.ProtocolXrayNative && len(networks) > 1 {
+				if err := checkPortFree(port, networks[1]); err != nil {
+					return &FieldError{Field: "listenPort", Err: err}
+				}
 			}
 			if iface.Protocol == model.ProtocolOpenConnect && iface.OpenConnect.V.DTLS {
 				if err := checkPortFree(port, "udp"); err != nil {

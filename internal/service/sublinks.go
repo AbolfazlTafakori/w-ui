@@ -16,8 +16,9 @@ import (
 // block -- is text they cannot read, and most of them give up on the whole
 // list. So for them the list is links alone: a 3x-ui node's, as that panel
 // makes them, and each WireGuard file as a wireguard:// link, which they all
-// import. What has no link form -- OpenVPN, L2TP, PPTP, IKEv2, OpenConnect,
-// AmneziaWG -- stays on the customer's page and in the other formats.
+// import, and a sing-box inbound's hysteria2://, tuic:// or anytls://. What has
+// no link form -- OpenVPN, L2TP, PPTP, IKEv2, OpenConnect, AmneziaWG, ShadowTLS,
+// MASQUE -- stays on the customer's page and in the other formats.
 
 // ErrNoLinks is a proxy app asking for a customer none of whose files has a
 // link form. An empty list is not an answer to give it: the app takes it as
@@ -37,6 +38,14 @@ func linkParts(rendered []RenderedDevice, byID map[uint]model.Interface) []backe
 			// vless:// renderXray built. Either way the rendered profile is
 			// already the link a proxy app imports.
 			out = append(out, d.Profile)
+		case iface.Protocol.BySingbox():
+			// Hysteria2, TUIC and AnyTLS are links; ShadowTLS is a pair of
+			// outbounds no link carries, and stays on the customer's page.
+			if link, ok := singboxLink(string(d.Profile.Body), iface.Name, d.Host); ok {
+				p := d.Profile
+				p.Body = []byte(link)
+				out = append(out, p)
+			}
 		case iface.Protocol == model.ProtocolWireGuard && iface.Mode != model.ModeAmnezia:
 			name := iface.Name
 			if d.Host != nil && d.Host.Name != "" {
@@ -48,6 +57,20 @@ func linkParts(rendered []RenderedDevice, byID map[uint]model.Interface) []backe
 		}
 	}
 	return out
+}
+
+// singboxLink is a sing-box inbound's link, named after its host as well when
+// it has several, so an app does not list them all under one name. False for a
+// body that is not a link.
+func singboxLink(body, name string, host *model.Host) (string, bool) {
+	u, err := url.Parse(body)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "", false
+	}
+	if host != nil && host.Name != "" {
+		u.Fragment = name + " · " + host.Name
+	}
+	return u.String(), true
 }
 
 // WireGuardLink writes a WireGuard file as the wireguard:// link proxy apps

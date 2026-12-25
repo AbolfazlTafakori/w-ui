@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"strings"
 	"testing"
@@ -14,12 +15,23 @@ import (
 
 func freeTCPPort(t *testing.T) int {
 	t.Helper()
-	l, err := net.Listen("tcp", ":0")
-	if err != nil {
-		t.Skip("no TCP port can be bound here")
+	// Free on UDP as well: Shadowsocks and WireGuard take the number there,
+	// and Windows reserves ranges of it that TCP hands out.
+	for range 50 {
+		l, err := net.Listen("tcp", ":0")
+		if err != nil {
+			t.Skip("no TCP port can be bound here")
+		}
+		port := l.Addr().(*net.TCPAddr).Port
+		u, err := net.ListenPacket("udp", fmt.Sprintf(":%d", port))
+		_ = l.Close()
+		if err == nil {
+			_ = u.Close()
+			return port
+		}
 	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
+	t.Skip("no port is free on both TCP and UDP here")
+	return 0
 }
 
 func wuiWS(in CreateInterfaceInput, port int, ws WSSettings) CreateInterfaceInput {
