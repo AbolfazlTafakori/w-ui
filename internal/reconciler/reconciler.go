@@ -1475,6 +1475,7 @@ func (r *Reconciler) desireLocalDevices(d *desired, c *model.Client, accs []mode
 		}
 		d.perIface[a.InterfaceID] = append(d.perIface[a.InterfaceID], backend.DesiredAccount{
 			ID:            a.ID,
+			OriginID:      a.OriginID,
 			DeviceName:    a.DeviceName,
 			IP:            ip,
 			PublicKey:     a.PublicKey,

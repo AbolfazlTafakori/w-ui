@@ -32,23 +32,30 @@ func Link(iface *model.Interface, acc *model.Account, name string) string {
 // hostport is the inbound's dialable address: the interface's endpoint host and
 // its listen port.
 func hostport(iface *model.Interface) string {
-	host := strings.TrimSpace(iface.EndpointHost)
-	if host == "" {
-		host = "127.0.0.1"
-	}
-	return net.JoinHostPort(host, strconv.Itoa(iface.ListenPort))
+	return net.JoinHostPort(dialHost(iface), strconv.Itoa(iface.ListenPort))
 }
+
+// dialHost is the interface's endpoint host bare. An IPv6 one is stored in
+// brackets, which belong to the host:port form alone: joined as it is it came
+// out in two pairs, and as a server name it is no name at all.
+func dialHost(iface *model.Interface) string {
+	if h := bare(iface.EndpointHost); h != "" {
+		return h
+	}
+	return "127.0.0.1"
+}
+
+func bare(host string) string { return strings.Trim(strings.TrimSpace(host), "[]") }
 
 // hysteria2 is the device's hysteria2:// link. The password is the device's
 // secret; the query carries the SNI, whether to skip certificate verification
-// (a self-drawn certificate is not trusted), and the salamander obfuscation
-// when it is on.
+// (a self-drawn certificate is not trusted), and the obfuscation when it is on.
 func hysteria2(iface *model.Interface, acc *model.Account, name string) string {
 	p := iface.Hysteria2.V
 	q := url.Values{}
 	sni := strings.TrimSpace(p.TLS.ServerName)
 	if sni == "" {
-		sni = strings.TrimSpace(iface.EndpointHost)
+		sni = bare(iface.EndpointHost)
 	}
 	if sni != "" {
 		q.Set("sni", sni)
@@ -59,8 +66,10 @@ func hysteria2(iface *model.Interface, acc *model.Account, name string) string {
 	if p.TLS.CertMode != model.SingboxCertFile {
 		q.Set("insecure", "1")
 	}
-	if p.Obfs.Type == model.Hysteria2ObfsSalamander {
-		q.Set("obfs", "salamander")
+	// Named whichever it is. A link that left Gecko out imported as a server
+	// with no obfuscation, which never connects and says nothing of why.
+	if p.Obfs.Type != model.Hysteria2ObfsNone {
+		q.Set("obfs", string(p.Obfs.Type))
 		if p.Obfs.Password != "" {
 			q.Set("obfs-password", p.Obfs.Password)
 		}
@@ -84,7 +93,7 @@ func tuic(iface *model.Interface, acc *model.Account, name string) string {
 	q := url.Values{}
 	sni := strings.TrimSpace(p.TLS.ServerName)
 	if sni == "" {
-		sni = strings.TrimSpace(iface.EndpointHost)
+		sni = bare(iface.EndpointHost)
 	}
 	if sni != "" {
 		q.Set("sni", sni)
@@ -122,7 +131,7 @@ func anytls(iface *model.Interface, acc *model.Account, name string) string {
 	q := url.Values{}
 	sni := strings.TrimSpace(p.TLS.ServerName)
 	if sni == "" {
-		sni = strings.TrimSpace(iface.EndpointHost)
+		sni = bare(iface.EndpointHost)
 	}
 	if sni != "" {
 		q.Set("sni", sni)
@@ -156,10 +165,7 @@ func ShadowTLSOutbounds(iface *model.Interface, acc *model.Account, name string)
 	if p.CoverPassword == "" || p.ServerKey == "" || acc.Secret == "" {
 		return nil, false
 	}
-	host := strings.TrimSpace(iface.EndpointHost)
-	if host == "" {
-		host = "127.0.0.1"
-	}
+	host := dialHost(iface)
 	const stlsTag = "shadowtls-out"
 	outbounds := []any{
 		// The proxy the client selects: Shadowsocks 2022, its password the

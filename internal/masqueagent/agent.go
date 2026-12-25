@@ -28,6 +28,8 @@ import (
 	"time"
 
 	"github.com/abolfazl/w-ui/internal/masqueconf"
+
+	"github.com/abolfazl/w-ui/internal/enginekit"
 )
 
 // Engine is what the agent does to the machine: everything that runs the
@@ -41,7 +43,9 @@ type Engine interface {
 	// Reconcile brings the running server to want: it opens a listener and tunnel
 	// device for each inbound, closes those no longer wanted, and sets each
 	// inbound's admitted device set. It is driven on every state change.
-	Reconcile(ctx context.Context, want *masqueconf.State) error
+	// It returns the inbounds that could not be served, by id, with why; the
+	// others are up.
+	Reconcile(ctx context.Context, want *masqueconf.State) (refused map[uint]string, err error)
 	// Stop tears down every listener and tunnel device and ends every session.
 	Stop(ctx context.Context) error
 	// Running reports whether the server is up.
@@ -56,6 +60,10 @@ type Files interface {
 	ReadState() (raw []byte, ok bool, err error)
 	WriteReport(r *masqueconf.Report) error
 	RemoveReport() error
+	// Ack is the batch of usage the panel took last, and LastReport what the
+	// agent before this one left behind.
+	Ack() string
+	LastReport() *masqueconf.Report
 }
 
 // Agent carries out the panel's state for the MASQUE engine.
@@ -65,10 +73,16 @@ type Agent struct {
 	log   *slog.Logger
 	now   func() time.Time
 
+	// meter holds what the devices carried until the panel has charged it.
+	meter    enginekit.Batches
+	restored bool
+
 	installed bool
 	// applied is the fingerprint of the whole state the server is carrying; a
 	// change anywhere reconciles the server.
 	applied string
+	// refused is the inbounds that could not be served, by id, with why.
+	refused map[uint]string
 	// idle is whether the last pass found no inbound and took the server down.
 	idle bool
 }
@@ -85,6 +99,12 @@ var ErrNoInbound = errors.New("masqueagent: no MASQUE inbound is configured")
 // Step does one pass: reads the state, brings the server to it, reads what each
 // device carried, and writes the report.
 func (a *Agent) Step(ctx context.Context) error {
+	if !a.restored {
+		a.restored = true
+		if r := a.files.LastReport(); r != nil {
+			a.meter.Restore(r.Batch, r.Carried, r.Waiting)
+		}
+	}
 	raw, ok, err := a.files.ReadState()
 	if err != nil {
 		return a.fail(fmt.Errorf("reading the panel's state: %w", err))
@@ -136,8 +156,20 @@ func (a *Agent) apply(ctx context.Context, raw []byte, want *masqueconf.State) e
 	if fp == a.applied {
 		return nil
 	}
-	if err := a.sys.Reconcile(ctx, want); err != nil {
+	refused, err := a.sys.Reconcile(ctx, want)
+	if err != nil {
 		return fmt.Errorf("reconciling the MASQUE server: %w", err)
+	}
+	if len(refused) > 0 && len(refused) == len(want.Interfaces) {
+		for _, iface := range want.Interfaces {
+			return fmt.Errorf("reconciling the MASQUE server: %s: %s", iface.Name, refused[iface.ID])
+		}
+	}
+	a.refused = refused
+	if len(refused) > 0 {
+		// Tried again on the next pass, which leaves those that are up alone.
+		a.applied = ""
+		return nil
 	}
 	a.applied = fp
 	return nil
@@ -161,7 +193,7 @@ func (a *Agent) teardown(ctx context.Context) {
 	if err := a.sys.Stop(ctx); err != nil {
 		a.log.Warn("could not stop the MASQUE server", "error", err)
 	}
-	a.applied = ""
+	a.applied, a.refused = "", nil
 	_ = a.files.RemoveReport()
 }
 
@@ -173,12 +205,25 @@ func (a *Agent) fail(err error) error {
 
 // report writes the agent's report.
 func (a *Agent) report(stateName, errMsg string, accounts []masqueconf.ReportAccount) {
+	var online []masqueconf.ReportAccount
+	for _, u := range accounts {
+		a.meter.Add(u.Account, u.Up, u.Down)
+		if u.Online {
+			u.Up, u.Down = 0, 0
+			online = append(online, u)
+		}
+	}
+	batch, carried, waiting := a.meter.Report(a.files.Ack())
 	r := &masqueconf.Report{
 		At:       a.now().Unix(),
 		State:    stateName,
 		Error:    errMsg,
 		Applied:  a.applied,
-		Accounts: accounts,
+		Refused:  a.refused,
+		Accounts: online,
+		Batch:    batch,
+		Carried:  carried,
+		Waiting:  waiting,
 	}
 	if err := a.files.WriteReport(r); err != nil {
 		a.log.Warn("could not write the report", "error", err)

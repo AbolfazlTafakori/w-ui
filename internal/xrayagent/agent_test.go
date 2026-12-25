@@ -29,7 +29,27 @@ type fakeEngine struct {
 	geoMode   string
 	geoNotice string
 	geoErr    error
+
+	checkErr   func(cfg string) error // what xray says of a config it reads
+	restartErr func(cfg string) error // and of one it is started on
+	held       map[int]string         // ports another program is on
+	saved      []byte
 }
+
+func (e *fakeEngine) Check(_ context.Context, cfg []byte) error {
+	if e.checkErr != nil {
+		return e.checkErr(string(cfg))
+	}
+	return nil
+}
+func (e *fakeEngine) Save(cfg []byte) error { e.saved = cfg; return nil }
+func (e *fakeEngine) Current() []byte {
+	if e.saved != nil {
+		return e.saved
+	}
+	return e.lastConfig
+}
+func (e *fakeEngine) PortHeld(_ string, port int, _ []string) string { return e.held[port] }
 
 // addedUser pulls the one device out of the nth adu document the engine was
 // given, as the fields a test checks.
@@ -59,8 +79,14 @@ func (e *fakeEngine) EnsureGeo(_ context.Context, mode, _ string, need bool) (st
 }
 func (e *fakeEngine) Restart(_ context.Context, cfg []byte) error {
 	e.restarts++
+	if e.restartErr != nil {
+		if err := e.restartErr(string(cfg)); err != nil {
+			e.running = false
+			return err
+		}
+	}
 	e.running = true
-	e.lastConfig = cfg
+	e.lastConfig, e.saved = cfg, nil
 	return nil
 }
 func (e *fakeEngine) Stop(context.Context) error { e.stopped++; e.running = false; return nil }
@@ -101,6 +127,15 @@ func (f *fakeFiles) WriteReport(r *xrayconf.Report) error {
 	return nil
 }
 func (f *fakeFiles) RemoveReport() error { f.removed = true; f.report = nil; return nil }
+
+// Ack is a panel that has taken every batch it was shown.
+func (f *fakeFiles) Ack() string {
+	if f.report == nil {
+		return ""
+	}
+	return f.report.Batch
+}
+func (f *fakeFiles) LastReport() *xrayconf.Report { return nil }
 
 func (f *fakeFiles) set(t *testing.T, s *xrayconf.State) {
 	t.Helper()
@@ -260,7 +295,7 @@ func TestReportMapsUsageAndOnlineBackToAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	byAcc := map[uint]xrayconf.ReportAccount{}
-	for _, r := range f.report.Accounts {
+	for _, r := range perAccount(f.report) {
 		byAcc[r.Account] = r
 	}
 	if byAcc[1].Up != 300 || byAcc[1].Down != 700 {
@@ -527,7 +562,7 @@ func TestReportAndIdleAcrossInterfaces(t *testing.T) {
 	]}`)
 	step(t, a, f, stateOfIfaces(vlessIface(acct(1, "uuid-1")), vmessIface(acct(2, "uuid-2"))))
 	byAcc := map[uint]xrayconf.ReportAccount{}
-	for _, r := range f.report.Accounts {
+	for _, r := range perAccount(f.report) {
 		byAcc[r.Account] = r
 	}
 	if byAcc[1].Up != 10 || byAcc[2].Down != 20 {
@@ -541,4 +576,23 @@ func TestReportAndIdleAcrossInterfaces(t *testing.T) {
 	if e.stopped != 1 || !f.removed {
 		t.Fatalf("xray stopped %d times, report removed %v", e.stopped, f.removed)
 	}
+}
+
+// perAccount is a report as a device's one line: who is online, and what is to be
+// charged.
+func perAccount(r *xrayconf.Report) []xrayconf.ReportAccount {
+	out := append([]xrayconf.ReportAccount(nil), r.Accounts...)
+	at := map[uint]int{}
+	for i, a := range out {
+		at[a.Account] = i
+	}
+	for _, c := range r.Carried {
+		i, ok := at[c.Account]
+		if !ok {
+			i = len(out)
+			out = append(out, xrayconf.ReportAccount{Account: c.Account})
+		}
+		out[i].Up, out[i].Down = c.Up, c.Down
+	}
+	return out
 }

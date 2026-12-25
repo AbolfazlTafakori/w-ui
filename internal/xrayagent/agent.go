@@ -17,6 +17,7 @@
 package xrayagent
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -24,11 +25,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/abolfazl/w-ui/internal/enginekit"
 	"github.com/abolfazl/w-ui/internal/xrayconf"
 	"github.com/abolfazl/w-ui/internal/xraygen"
 )
@@ -55,7 +58,18 @@ type Engine interface {
 	// Restart writes the config and (re)starts xray on it. Used for the first
 	// start and whenever the inbound itself changes; a device change does not
 	// restart.
+	// It returns once xray answers, or with why it does not.
 	Restart(ctx context.Context, config []byte) error
+	// Check has xray read a config without serving it.
+	Check(ctx context.Context, config []byte) error
+	// Save writes the config without a restart: what a live change of the
+	// devices made of it, for xray to come back with if it goes down.
+	Save(config []byte) error
+	// Current is the config last written.
+	Current() []byte
+	// PortHeld says why an inbound cannot take its port, "" when it can. Asked
+	// with xray down.
+	PortHeld(listen string, port int, networks []string) string
 	// Stop ends xray and every session on it.
 	Stop(ctx context.Context) error
 	// Running reports whether xray is up.
@@ -80,6 +94,10 @@ type Files interface {
 	ReadState() (raw []byte, ok bool, err error)
 	WriteReport(r *xrayconf.Report) error
 	RemoveReport() error
+	// Ack is the batch of usage the panel took last, and LastReport what the
+	// agent before this one left behind.
+	Ack() string
+	LastReport() *xrayconf.Report
 }
 
 // Agent carries out the panel's state for the native xray inbound.
@@ -88,6 +106,10 @@ type Agent struct {
 	files Files
 	log   *slog.Logger
 	now   func() time.Time
+
+	// meter holds what the devices carried until the panel has charged it.
+	meter    enginekit.Batches
+	restored bool
 
 	installed bool
 	// appliedInbound is, per inbound id, the fingerprint of that inbound's own
@@ -103,6 +125,21 @@ type Agent struct {
 	// otherwise running -- geo files set to manual but missing, say -- carried
 	// into the report. Set when the inbound is (re)started.
 	notice string
+	// refused is the inbounds xray will not take, by id, with why. They are left
+	// out so the others are served, and tried again after retryAt: what was
+	// wrong may be put right on the server, with no change here to say so.
+	refused map[uint]string
+	retryAt time.Time
+	// served is the state xray was last started on.
+	served *xrayconf.State
+	// broken is the inbounds xray read, was started on and did not stay up with,
+	// for no reason that could be laid on one of them; brokenErr is what it
+	// said. It went back to what it served before, and they are not tried again
+	// before retryAt: each try ends every session.
+	broken    string
+	brokenErr error
+	// down is how many passes in a row found xray not running.
+	down int
 	// idle is whether the last pass found no inbound and took xray down.
 	idle bool
 }
@@ -119,6 +156,12 @@ var ErrNoInbound = errors.New("xrayagent: no native xray inbound is configured")
 // Step does one pass: reads the state, brings xray to it, reads what each
 // device carried, and writes the report.
 func (a *Agent) Step(ctx context.Context) error {
+	if !a.restored {
+		a.restored = true
+		if r := a.files.LastReport(); r != nil {
+			a.meter.Restore(r.Batch, r.Carried, r.Waiting)
+		}
+	}
 	raw, ok, err := a.files.ReadState()
 	if err != nil {
 		return a.fail(fmt.Errorf("reading the panel's state: %w", err))
@@ -151,6 +194,19 @@ func (a *Agent) Step(ctx context.Context) error {
 		return a.fail(err)
 	}
 
+	// Up a moment ago is not up now. systemd starts a xray that fell over, so it
+	// is given a pass; one it gave up on is started again from here, and said to
+	// be down until it is up.
+	if !a.sys.Running() {
+		if a.down++; a.down > 1 {
+			a.down = 0
+			a.appliedInbound = nil
+			return a.fail(errors.New("xray stopped; starting it again"))
+		}
+	} else {
+		a.down = 0
+	}
+
 	usage, err := a.collect(ctx, want)
 	if err != nil {
 		a.log.Warn("could not read xray's usage", "error", err)
@@ -173,41 +229,19 @@ func (a *Agent) goIdle(ctx context.Context) error {
 // change or an inbound is added or removed, the devices added and removed in
 // place when only they do.
 func (a *Agent) apply(ctx context.Context, want *xrayconf.State) error {
-	if a.needsRestart(want) {
-		cfg, err := xraygen.Config(want, APIPort)
-		if err != nil {
-			return err
-		}
-		// The geo files must be in place before xray loads a config that names
-		// them, or it refuses the config and every inbound (and everyone on them)
-		// drops. EnsureGeo fetches or checks them first; its error here means the
-		// running config is left as it was rather than restarted into a broken
-		// one.
-		mode, source := xraygen.GeoPolicy(want)
-		notice, err := a.sys.EnsureGeo(ctx, mode, source, xraygen.NeedsGeo(want))
-		if err != nil {
-			return fmt.Errorf("preparing geo data: %w", err)
-		}
-		a.notice = notice
-		if err := a.sys.Restart(ctx, cfg); err != nil {
-			return fmt.Errorf("starting xray: %w", err)
-		}
-		// The config seeded every current device on every inbound, so the applied
-		// sets are the desired ones; no api calls this pass. Rebuilt from scratch,
-		// so an inbound that went away is forgotten.
-		a.appliedInbound = make(map[uint]string, len(want.Interfaces))
-		a.applied = make(map[uint]map[uint]xrayconf.Account, len(want.Interfaces))
-		for _, iface := range want.Interfaces {
-			a.appliedInbound[iface.ID] = ifaceFingerprint(iface)
-			a.applied[iface.ID] = byID(iface.Accounts)
-		}
-		return nil
+	if a.needsRestart(want) || a.refusalLifted(ctx, want) {
+		return a.restart(ctx, want)
 	}
 
 	// Every inbound is present and unchanged: bring only each one's device set in
 	// line, through the api, with no restart.
+	changed := false
 	for _, iface := range want.Interfaces {
-		if err := a.diffUsers(ctx, iface); err != nil {
+		if _, out := a.refused[iface.ID]; out {
+			continue
+		}
+		did, err := a.diffUsers(ctx, iface)
+		if err != nil {
 			// A live add or remove that xray refused -- a version that will not, a
 			// duplicate it rejects -- is recovered by forgetting that applied
 			// inbound, so the next pass rewrites the config and restarts, which
@@ -216,8 +250,172 @@ func (a *Agent) apply(ctx context.Context, want *xrayconf.State) error {
 			delete(a.appliedInbound, iface.ID)
 			return err
 		}
+		changed = changed || did
+	}
+	if changed {
+		// On disk as well, or a xray that fell over came back without the
+		// devices added since it started.
+		if cfg, err := xraygen.Config(a.without(want, a.refused), APIPort); err != nil {
+			a.log.Warn("could not rebuild xray's config after a device change", "error", err)
+		} else if err := a.sys.Save(cfg); err != nil {
+			a.log.Warn("could not write xray's config after a device change", "error", err)
+		}
 	}
 	return nil
+}
+
+// restart serves want from a xray started on it, leaving out the inbounds it
+// will not take. What is running is touched only once xray has read the new
+// config and found it good.
+func (a *Agent) restart(ctx context.Context, want *xrayconf.State) error {
+	shape := ""
+	for _, iface := range want.Interfaces {
+		shape += ifaceFingerprint(iface) + "\n"
+	}
+	if shape == a.broken && a.now().Before(a.retryAt) {
+		return a.brokenErr
+	}
+	var notice string
+	try := func(in []xrayconf.Iface) error {
+		st := &xrayconf.State{Interfaces: in}
+		cfg, err := xraygen.Config(st, APIPort)
+		if err != nil {
+			return err
+		}
+		// The geo files must be in place before xray reads a config that names
+		// them.
+		mode, source := xraygen.GeoPolicy(st)
+		n, err := a.sys.EnsureGeo(ctx, mode, source, xraygen.NeedsGeo(st))
+		if err != nil {
+			return fmt.Errorf("preparing geo data: %w", err)
+		}
+		notice = n
+		return a.sys.Check(ctx, cfg)
+	}
+	keep, refused, err := enginekit.Split(want.Interfaces, func(i xrayconf.Iface) uint { return i.ID }, try)
+	if err != nil {
+		return fmt.Errorf("starting xray: %w", err)
+	}
+	cfg, err := xraygen.Config(&xrayconf.State{Interfaces: keep}, APIPort)
+	if err != nil {
+		return err
+	}
+
+	// An agent started again -- by an update -- finds xray serving exactly this,
+	// and leaves its sessions alone.
+	if a.served == nil && a.sys.Running() && bytes.Equal(a.sys.Current(), cfg) {
+		a.adopt(want, keep, refused, notice)
+		return nil
+	}
+
+	if a.served != nil {
+		// The counters go with the process.
+		if left, err := a.collect(ctx, a.served); err == nil {
+			for _, u := range left {
+				a.meter.Add(u.Account, u.Up, u.Down)
+			}
+		}
+	}
+	before := a.sys.Current()
+	giveUp := func(err error) error {
+		a.broken, a.brokenErr, a.retryAt = shape, fmt.Errorf("starting xray: %w", err), a.now().Add(refusedRetry)
+		if a.served != nil && len(before) > 0 && !bytes.Equal(before, cfg) {
+			if err := a.sys.Restart(ctx, before); err != nil {
+				a.log.Error("xray did not come back on what it served before", "error", err)
+			}
+		}
+		return a.brokenErr
+	}
+	if err := a.sys.Restart(ctx, cfg); err != nil {
+		// Read and found good, and still not up: a port somebody else holds ends
+		// xray at its start. It is down, so what is held is not held by it.
+		held := map[uint]string{}
+		for _, iface := range keep {
+			listen, networks := xraygen.Listens(iface.Inbound)
+			if why := a.sys.PortHeld(listen, iface.Port, networks); why != "" {
+				held[iface.ID] = why
+			}
+		}
+		if len(held) == 0 || len(held) == len(keep) {
+			return giveUp(err)
+		}
+		keep = a.without(&xrayconf.State{Interfaces: keep}, held).Interfaces
+		if cfg, err = xraygen.Config(&xrayconf.State{Interfaces: keep}, APIPort); err != nil {
+			return err
+		}
+		if err := a.sys.Restart(ctx, cfg); err != nil {
+			return giveUp(err)
+		}
+		if refused == nil {
+			refused = map[uint]string{}
+		}
+		maps.Copy(refused, held)
+	}
+	a.adopt(want, keep, refused, notice)
+	return nil
+}
+
+// adopt records what xray is carrying: keep, of want, with the rest refused. The
+// config seeded every device, so the applied sets are the desired ones. Rebuilt
+// from scratch, so an inbound that went away is forgotten.
+func (a *Agent) adopt(want *xrayconf.State, keep []xrayconf.Iface, refused map[uint]string, notice string) {
+	a.broken, a.brokenErr = "", nil
+	a.notice, a.refused, a.retryAt = notice, refused, a.now().Add(refusedRetry)
+	a.served = &xrayconf.State{Interfaces: keep}
+	a.appliedInbound = make(map[uint]string, len(want.Interfaces))
+	a.applied = make(map[uint]map[uint]xrayconf.Account, len(keep))
+	for _, iface := range want.Interfaces {
+		a.appliedInbound[iface.ID] = ifaceFingerprint(iface)
+		if why, out := refused[iface.ID]; out {
+			a.log.Warn("xray will not serve an inbound; the others are served without it", "interface", iface.Name, "reason", why)
+		}
+	}
+	for _, iface := range keep {
+		a.applied[iface.ID] = byID(iface.Accounts)
+	}
+}
+
+// refusedRetry is how long an inbound left out waits to be tried again.
+const refusedRetry = time.Minute
+
+// refusalLifted reports whether an inbound left out would be taken now: a port
+// let go, a certificate or geo file put in place. Tried without touching what is
+// running, and only then worth the restart.
+func (a *Agent) refusalLifted(ctx context.Context, want *xrayconf.State) bool {
+	if len(a.refused) == 0 || a.now().Before(a.retryAt) {
+		return false
+	}
+	a.retryAt = a.now().Add(refusedRetry)
+	for _, iface := range want.Interfaces {
+		if _, out := a.refused[iface.ID]; !out {
+			continue
+		}
+		st := &xrayconf.State{Interfaces: []xrayconf.Iface{iface}}
+		cfg, err := xraygen.Config(st, APIPort)
+		if err != nil {
+			continue
+		}
+		mode, source := xraygen.GeoPolicy(st)
+		if _, err := a.sys.EnsureGeo(ctx, mode, source, xraygen.NeedsGeo(st)); err != nil {
+			continue
+		}
+		listen, networks := xraygen.Listens(iface.Inbound)
+		if a.sys.Check(ctx, cfg) == nil && a.sys.PortHeld(listen, iface.Port, networks) == "" {
+			return true
+		}
+	}
+	return false
+}
+
+// without is a state less some of its inbounds.
+func (a *Agent) without(st *xrayconf.State, out map[uint]string) *xrayconf.State {
+	keep := make([]xrayconf.Iface, 0, len(st.Interfaces))
+	for _, iface := range st.Interfaces {
+		if _, gone := out[iface.ID]; !gone {
+			keep = append(keep, iface)
+		}
+	}
+	return &xrayconf.State{Interfaces: keep}
 }
 
 // needsRestart reports whether want differs from what xray carries in a way the
@@ -239,8 +437,9 @@ func (a *Agent) needsRestart(want *xrayconf.State) bool {
 // diffUsers adds the devices xray does not have on one inbound and removes the
 // ones it should not, and changes one whose identity or flow moved by removing
 // and re-adding. Each add is sent as the served inbound carrying that one
-// device, which is what `xray api adu` reads a user out of.
-func (a *Agent) diffUsers(ctx context.Context, iface xrayconf.Iface) error {
+// device, which is what `xray api adu` reads a user out of. It reports whether
+// anything changed.
+func (a *Agent) diffUsers(ctx context.Context, iface xrayconf.Iface) (changed bool, err error) {
 	tag := fmt.Sprintf("inbound-%d", iface.ID)
 	desired := byID(iface.Accounts)
 	applied := a.applied[iface.ID]
@@ -259,23 +458,25 @@ func (a *Agent) diffUsers(ctx context.Context, iface xrayconf.Iface) error {
 		}
 		doc, err := xraygen.AddUserDoc(oneAccount(iface, acc))
 		if err != nil {
-			return fmt.Errorf("building the device to add: %w", err)
+			return changed, fmt.Errorf("building the device to add: %w", err)
 		}
 		if err := a.sys.AddUser(ctx, doc); err != nil {
-			return fmt.Errorf("adding a device: %w", err)
+			return changed, fmt.Errorf("adding a device: %w", err)
 		}
 		applied[id] = acc
+		changed = true
 	}
 	for id, acc := range applied {
 		if _, keep := desired[id]; keep {
 			continue
 		}
 		if err := a.sys.RemoveUser(ctx, tag, acc.Email); err != nil {
-			return fmt.Errorf("removing a device: %w", err)
+			return changed, fmt.Errorf("removing a device: %w", err)
 		}
 		delete(applied, id)
+		changed = true
 	}
-	return nil
+	return changed, nil
 }
 
 // oneAccount is iface with a single device on it, for the adu document that adds
@@ -315,7 +516,11 @@ func (a *Agent) collect(ctx context.Context, want *xrayconf.State) ([]xrayconf.R
 	for email, u := range perEmail {
 		id, ok := accountOf[email]
 		if !ok {
-			continue // a device removed since: its last bytes are not billed
+			// A device cut off since the last pass: what it carried up to then
+			// is still its customer's.
+			if _, err := fmt.Sscanf(email, "acct-%d@wui", &id); err != nil {
+				continue
+			}
 		}
 		r := get(id)
 		r.Up += u.up
@@ -420,7 +625,8 @@ func (a *Agent) teardown(ctx context.Context) {
 	}
 	a.appliedInbound = nil
 	a.applied = nil
-	a.notice = ""
+	a.notice, a.refused, a.served, a.down = "", nil, nil, 0
+	a.broken, a.brokenErr = "", nil
 	_ = a.files.RemoveReport()
 }
 
@@ -433,13 +639,26 @@ func (a *Agent) fail(err error) error {
 
 // report writes the agent's report.
 func (a *Agent) report(stateName, errMsg string, accounts []xrayconf.ReportAccount) {
+	var online []xrayconf.ReportAccount
+	for _, u := range accounts {
+		a.meter.Add(u.Account, u.Up, u.Down)
+		if u.Online {
+			u.Up, u.Down = 0, 0
+			online = append(online, u)
+		}
+	}
+	batch, carried, waiting := a.meter.Report(a.files.Ack())
 	r := &xrayconf.Report{
 		At:       a.now().Unix(),
 		State:    stateName,
 		Error:    errMsg,
 		Notice:   a.notice,
+		Refused:  a.refused,
 		Applied:  a.appliedSummary(),
-		Accounts: accounts,
+		Accounts: online,
+		Batch:    batch,
+		Carried:  carried,
+		Waiting:  waiting,
 	}
 	if err := a.files.WriteReport(r); err != nil {
 		a.log.Warn("could not write the report", "error", err)

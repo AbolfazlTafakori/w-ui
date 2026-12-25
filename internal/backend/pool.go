@@ -2,6 +2,9 @@ package backend
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -410,6 +413,17 @@ func (p *Pool) logOnce(iface *model.Interface, err error) {
 	}
 }
 
+// proxyDigest stands for a proxy inbound's settings: a digest, since they hold
+// its keys.
+func proxyDigest(i *model.Interface) string {
+	raw, err := json.Marshal(model.ProxySettingsOf(*i))
+	if err != nil {
+		return err.Error()
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
 // fingerprint is what has to change for a driver to be worth reopening.
 //
 // Deliberately narrow. A rename or a note should not tear down a live tunnel,
@@ -442,6 +456,12 @@ func fingerprint(i *model.Interface) string {
 	if i.Protocol == model.ProtocolIKEv2 {
 		p := i.IKEv2.V
 		fp += fmt.Sprintf("|%s|%s|%t%t%t%t|%s|%s", i.DNS, i.EndpointHost, p.MSCHAPv2, p.PSK, p.RSA, p.EAPTLS, p.ServerCert, p.CACert)
+	}
+	if i.Protocol.SelfMetered() {
+		// A proxy inbound is its settings: its engine serves what the driver
+		// was opened with, so an edit that did not reopen it was saved, shown,
+		// written into the customers' links, and never served.
+		fp += "|" + i.DNS + "|" + proxyDigest(i)
 	}
 	return fp
 }

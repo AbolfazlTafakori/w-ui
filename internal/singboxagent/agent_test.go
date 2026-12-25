@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/abolfazl/w-ui/internal/sbconf"
@@ -18,11 +19,26 @@ type fakeEngine struct {
 	lastCfg  []byte
 	stats    map[string]int64
 	statsErr error
+	refuse   string // a config with this in it is refused
+	held     map[int]string
+	noStart  string // and one with this does not stay up
 }
+
+func (e *fakeEngine) Check(_ context.Context, cfg []byte) error {
+	if e.refuse != "" && strings.Contains(string(cfg), e.refuse) {
+		return errors.New("refused")
+	}
+	return nil
+}
+func (e *fakeEngine) Current() []byte                      { return e.lastCfg }
+func (e *fakeEngine) PortHeld(port int, _ []string) string { return e.held[port] }
 
 func (e *fakeEngine) EnsureInstalled(context.Context) error { e.installs++; return nil }
 func (e *fakeEngine) Restart(_ context.Context, cfg []byte) error {
 	e.restarts++
+	if e.noStart != "" && strings.Contains(string(cfg), e.noStart) {
+		return errors.New("did not stay up")
+	}
 	e.lastCfg = cfg
 	return nil
 }
@@ -47,6 +63,15 @@ func (f *fakeFiles) WriteReport(r *sbconf.Report) error {
 	return nil
 }
 func (f *fakeFiles) RemoveReport() error { f.reportGone = true; return nil }
+
+// Ack is a panel that has taken every batch it was shown.
+func (f *fakeFiles) Ack() string {
+	if f.report == nil {
+		return ""
+	}
+	return f.report.Batch
+}
+func (f *fakeFiles) LastReport() *sbconf.Report { return nil }
 
 func hy2StateRaw(t *testing.T, accounts ...sbconf.Account) []byte {
 	t.Helper()
@@ -148,7 +173,7 @@ func TestStepBillsPerUserStats(t *testing.T) {
 		t.Fatal(err)
 	}
 	usage := map[uint]sbconf.ReportAccount{}
-	for _, r := range files.report.Accounts {
+	for _, r := range perAccount(files.report) {
 		usage[r.Account] = r
 	}
 	if usage[1].Up != 100 || usage[1].Down != 900 {
@@ -189,4 +214,23 @@ func TestStepNotesUnservedProtocol(t *testing.T) {
 	if files.report.Notice == "" {
 		t.Error("an unserved protocol should leave a notice")
 	}
+}
+
+// perAccount is a report as a device's one line: who is online, and what is to be
+// charged.
+func perAccount(r *sbconf.Report) []sbconf.ReportAccount {
+	out := append([]sbconf.ReportAccount(nil), r.Accounts...)
+	at := map[uint]int{}
+	for i, a := range out {
+		at[a.Account] = i
+	}
+	for _, c := range r.Carried {
+		i, ok := at[c.Account]
+		if !ok {
+			i = len(out)
+			out = append(out, sbconf.ReportAccount{Account: c.Account})
+		}
+		out[i].Up, out[i].Down = c.Up, c.Down
+	}
+	return out
 }

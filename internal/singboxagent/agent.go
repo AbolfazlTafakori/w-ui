@@ -22,15 +22,18 @@
 package singboxagent
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"strings"
 	"time"
 
+	"github.com/abolfazl/w-ui/internal/enginekit"
 	"github.com/abolfazl/w-ui/internal/sbconf"
 	"github.com/abolfazl/w-ui/internal/singboxgen"
 )
@@ -45,7 +48,15 @@ type Engine interface {
 	EnsureInstalled(ctx context.Context) error
 	// Restart writes the config and (re)starts sing-box on it. sing-box has no
 	// live user API, so this is used for the first start and for every change.
+	// It returns once sing-box answers, or with why it does not.
 	Restart(ctx context.Context, config []byte) error
+	// Check has sing-box read a config without serving it.
+	Check(ctx context.Context, config []byte) error
+	// Current is the config last written.
+	Current() []byte
+	// PortHeld says why an inbound cannot take its port, "" when it can. Asked
+	// with sing-box down.
+	PortHeld(port int, networks []string) string
 	// Stop ends sing-box and every session on it.
 	Stop(ctx context.Context) error
 	// Running reports whether sing-box is up.
@@ -60,6 +71,10 @@ type Files interface {
 	ReadState() (raw []byte, ok bool, err error)
 	WriteReport(r *sbconf.Report) error
 	RemoveReport() error
+	// Ack is the batch of usage the panel took last, and LastReport what the
+	// agent before this one left behind.
+	Ack() string
+	LastReport() *sbconf.Report
 }
 
 // Agent carries out the panel's state for the sing-box engine.
@@ -69,6 +84,10 @@ type Agent struct {
 	log   *slog.Logger
 	now   func() time.Time
 
+	// meter holds what the devices carried until the panel has charged it.
+	meter    enginekit.Batches
+	restored bool
+
 	installed bool
 	// applied is the fingerprint of the whole state sing-box is carrying; a
 	// change anywhere rewrites the config and reloads.
@@ -77,6 +96,19 @@ type Agent struct {
 	// otherwise running -- an inbound this sing-box build cannot serve, say --
 	// carried into the report.
 	notice string
+	// refused is the inbounds sing-box will not take, by id, with why. They are
+	// left out so the others are served, and tried again after retryAt.
+	refused map[uint]string
+	retryAt time.Time
+	// broken is the state sing-box did not stay up on, for no reason that could
+	// be laid on one inbound; brokenErr is what it said. It is not tried again
+	// before retryAt: each try ends every session.
+	broken    string
+	brokenErr error
+	// served is the state sing-box was last started on.
+	served *sbconf.State
+	// down is how many passes in a row found sing-box not running.
+	down int
 	// idle is whether the last pass found no inbound and took sing-box down.
 	idle bool
 }
@@ -93,6 +125,12 @@ var ErrNoInbound = errors.New("singboxagent: no sing-box inbound is configured")
 // Step does one pass: reads the state, brings sing-box to it, reads what each
 // device carried, and writes the report.
 func (a *Agent) Step(ctx context.Context) error {
+	if !a.restored {
+		a.restored = true
+		if r := a.files.LastReport(); r != nil {
+			a.meter.Restore(r.Batch, r.Carried, r.Waiting)
+		}
+	}
 	raw, ok, err := a.files.ReadState()
 	if err != nil {
 		return a.fail(fmt.Errorf("reading the panel's state: %w", err))
@@ -132,6 +170,17 @@ func (a *Agent) Step(ctx context.Context) error {
 		return a.fail(err)
 	}
 
+	// Up a moment ago is not up now; one systemd is starting again is given a
+	// pass, and one it gave up on is started from here.
+	if !a.sys.Running() {
+		if a.down++; a.down > 1 {
+			a.down, a.applied = 0, ""
+			return a.fail(errors.New("sing-box stopped; starting it again"))
+		}
+	} else {
+		a.down = 0
+	}
+
 	usage := a.collect(ctx, want)
 	a.report(sbconf.StateRunning, "", usage)
 	return nil
@@ -139,22 +188,114 @@ func (a *Agent) Step(ctx context.Context) error {
 
 // apply brings sing-box to want. Any change to the state -- an inbound or a
 // device -- rewrites the whole config and reloads, since sing-box cannot change
-// users live.
+// users live. An inbound sing-box will not take is left out, so the others are
+// served; what is running is touched only once sing-box has read the new config.
 func (a *Agent) apply(ctx context.Context, raw []byte, want *sbconf.State) error {
 	fp := fingerprint(raw)
-	if fp == a.applied {
+	if fp == a.applied && !a.refusalLifted(ctx, want) {
 		return nil
 	}
-	cfg, notes, err := singboxgen.Config(want)
+	if fp == a.broken && a.now().Before(a.retryAt) {
+		return a.brokenErr
+	}
+	try := func(in []sbconf.Iface) error {
+		cfg, _, err := singboxgen.Config(&sbconf.State{Interfaces: in})
+		if err != nil {
+			return err
+		}
+		return a.sys.Check(ctx, cfg)
+	}
+	keep, refused, err := enginekit.Split(want.Interfaces, func(i sbconf.Iface) uint { return i.ID }, try)
+	if err != nil {
+		return fmt.Errorf("starting sing-box: %w", err)
+	}
+	cfg, notes, err := singboxgen.Config(&sbconf.State{Interfaces: keep})
 	if err != nil {
 		return err
 	}
-	if err := a.sys.Restart(ctx, cfg); err != nil {
-		return fmt.Errorf("starting sing-box: %w", err)
+
+	// An agent started again -- by an update -- finds sing-box serving exactly
+	// this, and leaves its sessions alone.
+	before := a.sys.Current()
+	if a.served != nil || !a.sys.Running() || !bytes.Equal(before, cfg) {
+		if a.served != nil {
+			// The counters go with the process.
+			for _, u := range a.collect(ctx, a.served) {
+				a.meter.Add(u.Account, u.Up, u.Down)
+			}
+		}
+		if err := a.sys.Restart(ctx, cfg); err != nil {
+			// Read and found good, and still not up: a port somebody else holds
+			// ends sing-box at its start.
+			held := map[uint]string{}
+			var rest []sbconf.Iface
+			for _, iface := range keep {
+				if why := a.sys.PortHeld(iface.Port, networksOf(iface.Protocol)); why != "" {
+					held[iface.ID] = why
+				} else {
+					rest = append(rest, iface)
+				}
+			}
+			if len(held) > 0 && len(rest) > 0 {
+				if cfg, notes, err = singboxgen.Config(&sbconf.State{Interfaces: rest}); err == nil {
+					err = a.sys.Restart(ctx, cfg)
+				}
+			}
+			if err != nil {
+				a.broken, a.brokenErr, a.retryAt = fp, fmt.Errorf("starting sing-box: %w", err), a.now().Add(refusedRetry)
+				if a.served != nil && len(before) > 0 {
+					if err := a.sys.Restart(ctx, before); err != nil {
+						a.log.Error("sing-box did not come back on what it served before", "error", err)
+					}
+				}
+				return a.brokenErr
+			}
+			keep = rest
+			if refused == nil {
+				refused = map[uint]string{}
+			}
+			maps.Copy(refused, held)
+		}
 	}
-	a.applied = fp
-	a.notice = strings.Join(notes, "; ")
+	for _, iface := range want.Interfaces {
+		if why, out := refused[iface.ID]; out {
+			a.log.Warn("sing-box will not serve an inbound; the others are served without it", "interface", iface.Name, "reason", why)
+		}
+	}
+	a.applied, a.broken, a.brokenErr = fp, "", nil
+	a.notice, a.refused, a.retryAt = strings.Join(notes, "; "), refused, a.now().Add(refusedRetry)
+	a.served = &sbconf.State{Interfaces: keep}
 	return nil
+}
+
+// refusedRetry is how long an inbound left out waits to be tried again.
+const refusedRetry = time.Minute
+
+// refusalLifted reports whether an inbound left out would be taken now: a port
+// let go, a certificate put in place. Tried without touching what is running.
+func (a *Agent) refusalLifted(ctx context.Context, want *sbconf.State) bool {
+	if len(a.refused) == 0 || a.now().Before(a.retryAt) {
+		return false
+	}
+	a.retryAt = a.now().Add(refusedRetry)
+	for _, iface := range want.Interfaces {
+		if _, out := a.refused[iface.ID]; !out {
+			continue
+		}
+		cfg, _, err := singboxgen.Config(&sbconf.State{Interfaces: []sbconf.Iface{iface}})
+		if err == nil && a.sys.Check(ctx, cfg) == nil && a.sys.PortHeld(iface.Port, networksOf(iface.Protocol)) == "" {
+			return true
+		}
+	}
+	return false
+}
+
+// networksOf is what a protocol takes its port on.
+func networksOf(protocol string) []string {
+	if protocol == "anytls" || protocol == "shadowtls" {
+		return []string{"tcp"}
+	}
+	return []string{"udp"}
 }
 
 // collect reads what each device carried since the last pass, mapped from
@@ -228,7 +369,8 @@ func (a *Agent) teardown(ctx context.Context) {
 		a.log.Warn("could not stop sing-box", "error", err)
 	}
 	a.applied = ""
-	a.notice = ""
+	a.notice, a.refused, a.served, a.down = "", nil, nil, 0
+	a.broken, a.brokenErr = "", nil
 	_ = a.files.RemoveReport()
 }
 
@@ -240,13 +382,26 @@ func (a *Agent) fail(err error) error {
 
 // report writes the agent's report.
 func (a *Agent) report(stateName, errMsg string, accounts []sbconf.ReportAccount) {
+	var online []sbconf.ReportAccount
+	for _, u := range accounts {
+		a.meter.Add(u.Account, u.Up, u.Down)
+		if u.Online {
+			u.Up, u.Down = 0, 0
+			online = append(online, u)
+		}
+	}
+	batch, carried, waiting := a.meter.Report(a.files.Ack())
 	r := &sbconf.Report{
 		At:       a.now().Unix(),
 		State:    stateName,
 		Error:    errMsg,
 		Notice:   a.notice,
+		Refused:  a.refused,
 		Applied:  a.applied,
-		Accounts: accounts,
+		Accounts: online,
+		Batch:    batch,
+		Carried:  carried,
+		Waiting:  waiting,
 	}
 	if err := a.files.WriteReport(r); err != nil {
 		a.log.Warn("could not write the report", "error", err)

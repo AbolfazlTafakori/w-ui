@@ -13,6 +13,7 @@ import (
 	"github.com/abolfazl/w-ui/internal/backend"
 	"github.com/abolfazl/w-ui/internal/backend/agentkit"
 	"github.com/abolfazl/w-ui/internal/database/model"
+	"github.com/abolfazl/w-ui/internal/enginekit"
 	"github.com/abolfazl/w-ui/internal/xrayconf"
 )
 
@@ -41,6 +42,40 @@ func reset(t *testing.T) {
 	dir := t.TempDir()
 	backend.DataDir = dir
 	coord = &coordinator{ifaces: map[uint]xrayconf.Iface{}}
+}
+
+// An inbound on the panel's certificate is served with it, takes a renewed one,
+// and keeps the last while the files cannot be read; the stored row never
+// holds it.
+func TestThePanelsCertificateReachesTheInbound(t *testing.T) {
+	d := opened(t)
+	defer SetPanelCert(nil)
+	iface := inbound()
+	iface.EndpointHost = "vpn.example.com"
+	iface.Xray.V.Security = model.XraySecurityTLS
+	iface.Xray.V.TLS = model.XrayTLS{UsePanelCert: true}
+
+	cert, ok := "ONE", true
+	SetPanelCert(func(name string) (string, string, bool) {
+		if name != "vpn.example.com" {
+			t.Fatalf("asked for %q", name)
+		}
+		return cert, "KEY", ok
+	})
+	if p := d.effectiveParams(context.Background(), iface); p.TLS.Cert != "ONE" || p.TLS.Key != "KEY" {
+		t.Fatalf("no certificate on the inbound: %+v", p.TLS)
+	}
+	cert = "TWO"
+	if p := d.effectiveParams(context.Background(), iface); p.TLS.Cert != "TWO" {
+		t.Fatalf("the renewed certificate was not taken: %+v", p.TLS)
+	}
+	cert, ok = "", false
+	if p := d.effectiveParams(context.Background(), iface); p.TLS.Cert != "TWO" {
+		t.Fatalf("the certificate was dropped with its files unreadable: %+v", p.TLS)
+	}
+	if iface.Xray.V.TLS.Cert != "" {
+		t.Fatal("the certificate leaked into the stored inbound")
+	}
 }
 
 // opened is a driver as Open leaves it, its files in a directory of the test's
@@ -183,18 +218,14 @@ func TestSyncLeavesOutEmptyAndDuplicateIdentities(t *testing.T) {
 	}
 }
 
-// Usage is what the agent reported each device carried since the last report:
-// the self-metered bytes, with the idle ones left out.
+// Usage is the report's batch, given out once however often it is read: the
+// panel asks every two seconds, and an agent that has stopped leaves the same
+// report there.
 func TestUsageReadsTheReport(t *testing.T) {
 	d := opened(t)
-	// The report covers every native inbound; this driver bills only its own.
-	d.accountIDs = map[uint]bool{1: true, 2: true}
 	writeReport(t, d, xrayconf.Report{
 		At: time.Now().Unix(), State: xrayconf.StateRunning,
-		Accounts: []xrayconf.ReportAccount{
-			{Account: 1, Up: 300, Down: 700},
-			{Account: 2, Up: 0, Down: 0}, // idle: left out
-		},
+		Batch: "a-1", Carried: []enginekit.Carried{{Account: 1, Up: 300, Down: 700}},
 	})
 	u, err := d.Usage(context.Background())
 	if err != nil {
@@ -202,6 +233,9 @@ func TestUsageReadsTheReport(t *testing.T) {
 	}
 	if len(u) != 1 || u[0].Account != 1 || u[0].Up != 300 || u[0].Down != 700 {
 		t.Fatalf("usage %+v", u)
+	}
+	if again, err := d.Usage(context.Background()); err != nil || len(again) != 0 {
+		t.Fatalf("charged twice: %+v %v", again, err)
 	}
 }
 

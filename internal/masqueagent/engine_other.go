@@ -23,8 +23,8 @@ type otherEngine struct{}
 func NewEngine(*slog.Logger) Engine { return otherEngine{} }
 
 func (otherEngine) EnsureInstalled(context.Context) error { return errNotLinux }
-func (otherEngine) Reconcile(context.Context, *masqueconf.State) error {
-	return errNotLinux
+func (otherEngine) Reconcile(context.Context, *masqueconf.State) (map[uint]string, error) {
+	return nil, errNotLinux
 }
 func (otherEngine) Stop(context.Context) error { return errNotLinux }
 func (otherEngine) Running() bool              { return false }

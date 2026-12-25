@@ -16,6 +16,8 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+
+	"github.com/abolfazl/w-ui/internal/enginekit"
 )
 
 // SchemaVersion is the shape of State and Report. The agent refuses a state of
@@ -94,12 +96,21 @@ type Report struct {
 	// Notice is something the operator should know of an inbound that is
 	// otherwise running.
 	Notice string `json:"notice,omitempty"`
+	// Refused is the inbounds left out while the others are served, by
+	// interface id, with why each could not be.
+	Refused map[uint]string `json:"refused,omitempty"`
 	// Applied is the fingerprint of the state xray is carrying, so the panel
 	// can tell a report about the state it just wrote from a stale one.
 	Applied string `json:"applied,omitempty"`
 	// Accounts is each device's usage since the last report (read-and-zero at
 	// the agent, from xray's StatsService) and whether it is online.
 	Accounts []ReportAccount `json:"accounts"`
+	// Batch names the usage to be charged, Carried what it is, and Waiting what
+	// has been counted since: see enginekit.Batches. Accounts says who is online,
+	// and carries no bytes.
+	Batch   string              `json:"batch,omitempty"`
+	Carried []enginekit.Carried `json:"carried,omitempty"`
+	Waiting []enginekit.Carried `json:"waiting,omitempty"`
 }
 
 // ReportAccount is one device's line in the report.

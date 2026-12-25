@@ -19,13 +19,14 @@ type fakeEngine struct {
 	lastWant   *masqueconf.State
 	usage      []masqueconf.ReportAccount
 	usageErr   error
+	refused    map[uint]string
 }
 
 func (e *fakeEngine) EnsureInstalled(context.Context) error { e.installs++; return nil }
-func (e *fakeEngine) Reconcile(_ context.Context, want *masqueconf.State) error {
+func (e *fakeEngine) Reconcile(_ context.Context, want *masqueconf.State) (map[uint]string, error) {
 	e.reconciles++
 	e.lastWant = want
-	return nil
+	return e.refused, nil
 }
 func (e *fakeEngine) Stop(context.Context) error { e.stops++; return nil }
 func (e *fakeEngine) Running() bool              { return true }
@@ -48,6 +49,15 @@ func (f *fakeFiles) WriteReport(r *masqueconf.Report) error {
 	return nil
 }
 func (f *fakeFiles) RemoveReport() error { f.reportGone = true; return nil }
+
+// Ack is a panel that has taken every batch it was shown.
+func (f *fakeFiles) Ack() string {
+	if f.report == nil {
+		return ""
+	}
+	return f.report.Batch
+}
+func (f *fakeFiles) LastReport() *masqueconf.Report { return nil }
 
 func stateRaw(t *testing.T, accounts ...masqueconf.Account) []byte {
 	t.Helper()
@@ -148,7 +158,7 @@ func TestStepBillsPerUserUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	usage := map[uint]masqueconf.ReportAccount{}
-	for _, r := range files.report.Accounts {
+	for _, r := range perAccount(files.report) {
 		usage[r.Account] = r
 	}
 	if usage[1].Up != 100 || usage[1].Down != 900 || !usage[1].Online {
@@ -169,4 +179,23 @@ func TestStepUsageErrorStillReportsRunning(t *testing.T) {
 	if files.report.State != masqueconf.StateRunning {
 		t.Errorf("state = %q, want running", files.report.State)
 	}
+}
+
+// perAccount is a report as a device's one line: who is online, and what is to be
+// charged.
+func perAccount(r *masqueconf.Report) []masqueconf.ReportAccount {
+	out := append([]masqueconf.ReportAccount(nil), r.Accounts...)
+	at := map[uint]int{}
+	for i, a := range out {
+		at[a.Account] = i
+	}
+	for _, c := range r.Carried {
+		i, ok := at[c.Account]
+		if !ok {
+			i = len(out)
+			out = append(out, masqueconf.ReportAccount{Account: c.Account})
+		}
+		out[i].Up, out[i].Down = c.Up, c.Down
+	}
+	return out
 }

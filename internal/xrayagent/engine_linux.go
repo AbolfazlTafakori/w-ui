@@ -5,8 +5,10 @@ package xrayagent
 import (
 	"context"
 	"fmt"
+	"github.com/abolfazl/w-ui/internal/enginekit"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -128,8 +130,91 @@ func (e *linuxEngine) Restart(ctx context.Context, config []byte) error {
 	if err := writeAtomicFile(xrayConf, string(config), 0o640); err != nil {
 		return fmt.Errorf("writing the xray config: %w", err)
 	}
-	_, err := e.run(ctx, 30*time.Second, "", "systemctl", "restart", xrayService)
-	return err
+	// systemd gives up on a service that failed several times in a row, and then
+	// refuses to start it at all until it is told to forget them.
+	_, _ = e.run(ctx, 10*time.Second, "", "systemctl", "reset-failed", xrayService)
+	if _, err := e.run(ctx, 30*time.Second, "", "systemctl", "restart", xrayService); err != nil {
+		return err
+	}
+	return e.awaitUp(ctx)
+}
+
+// startWait is how long a started xray has to answer. Reading the geo files is
+// most of it.
+const startWait = 15 * time.Second
+
+// awaitUp waits for xray's own API to answer. "systemctl restart" succeeds the
+// moment the process exists, and one that ends a moment later over a port in use
+// was reported as running.
+func (e *linuxEngine) awaitUp(ctx context.Context) error {
+	deadline := time.Now().Add(startWait)
+	for {
+		if c, err := net.DialTimeout("tcp", apiServer, time.Second); err == nil {
+			_ = c.Close()
+			return nil
+		}
+		out, _ := exec.CommandContext(ctx, "systemctl", "show", "-p", "ActiveState,Result", "--value", xrayService).CombinedOutput()
+		if s := string(out); strings.Contains(s, "failed") || strings.Contains(s, "exit-code") || time.Now().After(deadline) {
+			// Stopped, so its ports are free to be asked about.
+			_, _ = e.run(ctx, 30*time.Second, "", "systemctl", "stop", xrayService)
+			why, _ := exec.CommandContext(ctx, "journalctl", "-u", xrayService, "-n", "3", "-o", "cat", "--no-pager").CombinedOutput()
+			return fmt.Errorf("xray did not stay up: %s", tail(why))
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
+// Check has xray read a config, from a file of its own beside the real one.
+func (e *linuxEngine) Check(ctx context.Context, config []byte) error {
+	path := filepath.Join(xrayConfDir, "check.json")
+	if err := writeAtomicFile(path, string(config), 0o600); err != nil {
+		return fmt.Errorf("writing the xray config to check: %w", err)
+	}
+	defer os.Remove(path)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, e.bin, "run", "-test", "-c", path)
+	cmd.Env = append(os.Environ(), "XRAY_LOCATION_ASSET="+xrayAssetDir)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("xray refused the config: %s", refusal(out))
+	}
+	return nil
+}
+
+// refusal is the reason out of what xray prints when it will not read a config:
+// the last link of its chain of errors, after the lines of warnings.
+func refusal(out []byte) string {
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	last := lines[len(lines)-1]
+	if i := strings.Index(last, "failed to build inbound config"); i >= 0 {
+		if _, why, ok := strings.Cut(last[i:], " > "); ok {
+			last = why
+		}
+	}
+	return tail([]byte(last))
+}
+
+// Save writes the config without a restart.
+func (e *linuxEngine) Save(config []byte) error {
+	return writeAtomicFile(xrayConf, string(config), 0o640)
+}
+
+// Current is the config last written, nil when there is none.
+func (e *linuxEngine) Current() []byte {
+	b, err := os.ReadFile(xrayConf)
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+// PortHeld says why an inbound cannot take its port.
+func (e *linuxEngine) PortHeld(listen string, port int, networks []string) string {
+	return enginekit.PortHeld(listen, port, networks)
 }
 
 // Stop ends xray and every session on it.

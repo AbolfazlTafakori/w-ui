@@ -4,8 +4,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/abolfazl/w-ui/internal/sbconf"
+
+	"github.com/abolfazl/w-ui/internal/enginekit"
 )
 
 // osFiles is the agent's access to the panel's sing-box directory, through an
@@ -85,4 +88,37 @@ func (f *osFiles) RemoveReport() error {
 		return fmt.Errorf("singboxagent: remove report: %w", err)
 	}
 	return nil
+}
+
+// Ack is the batch of usage the panel says it took last, "" when it says none.
+func (f *osFiles) Ack() string {
+	file, err := f.root.Open(enginekit.AckFile)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, 256))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(raw))
+}
+
+// LastReport is the report of the agent that ran before this one, nil when there
+// is none to read.
+func (f *osFiles) LastReport() *sbconf.Report {
+	file, err := f.root.Open(reportName)
+	if err != nil {
+		return nil
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(file)
+	if err != nil {
+		return nil
+	}
+	r, err := sbconf.DecodeReport(raw)
+	if err != nil {
+		return nil
+	}
+	return r
 }

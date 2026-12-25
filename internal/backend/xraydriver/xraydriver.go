@@ -32,6 +32,8 @@ import (
 	"github.com/abolfazl/w-ui/internal/database/model"
 	"github.com/abolfazl/w-ui/internal/xrayconf"
 	"github.com/abolfazl/w-ui/internal/xraylink"
+
+	"github.com/abolfazl/w-ui/internal/enginekit"
 )
 
 // ErrNoAgent is the agent not writing its report.
@@ -63,6 +65,14 @@ var globalRouting func(ctx context.Context) (model.XrayRouting, error)
 // so it is shared by every driver the registry builds.
 func SetGlobalRouting(f func(ctx context.Context) (model.XrayRouting, error)) { globalRouting = f }
 
+// panelCert is the panel's own certificate for a name, wired in from main as
+// globalRouting is, and nil in a build that does not wire it.
+var panelCert func(name string) (cert, key string, ok bool)
+
+// SetPanelCert wires the panel's certificate, for the TLS inbounds that carry
+// it. It is asked on every pass, so a renewed certificate reaches xray.
+func SetPanelCert(f func(name string) (cert, key string, ok bool)) { panelCert = f }
+
 // Driver is one native xray inbound. A server may carry several, all served by
 // the one xray the coordinator describes in a shared state file.
 type Driver struct {
@@ -75,6 +85,10 @@ type Driver struct {
 	// accountIDs is which accounts are this inbound's, so Stats and Usage can
 	// pick this inbound's devices out of the one report that covers them all.
 	accountIDs map[uint]bool
+	// cert and key are the panel's certificate as last put on the inbound,
+	// for certName; certMissing is that its absence was already logged.
+	cert, key, certName string
+	certMissing         bool
 }
 
 // New builds an unopened driver.
@@ -155,7 +169,32 @@ func (d *Driver) effectiveParams(ctx context.Context, iface *model.Interface) mo
 			p.Routing = rt
 		}
 	}
+	d.usePanelCert(iface, &p)
 	return p
+}
+
+// usePanelCert puts the panel's certificate on an inbound that asks for it.
+// One that cannot be read this moment -- a renewal replacing its files -- leaves
+// the last one in place: an inbound without a certificate fails every handshake.
+func (d *Driver) usePanelCert(iface *model.Interface, p *model.XrayParams) {
+	if !p.WantsPanelCert() || panelCert == nil {
+		return
+	}
+	name := p.TLSName(iface.EndpointHost)
+	cert, key, ok := panelCert(name)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if ok {
+		d.cert, d.key, d.certName, d.certMissing = cert, key, name, false
+	} else if !d.certMissing {
+		d.certMissing = true
+		d.log.Warn("the panel has no certificate in date for a TLS xray inbound; issue one, or give the inbound its own",
+			"interface", iface.Name, "name", name)
+	}
+	if d.certName == name && d.cert != "" {
+		p.TLS.Cert, p.TLS.Key = d.cert, d.key
+		p.TLS.CertFile, p.TLS.KeyFile = "", ""
+	}
 }
 
 // Sync describes exactly the given accounts to the agent.
@@ -273,15 +312,24 @@ func (d *Driver) Usage(context.Context) ([]backend.AccountUsage, error) {
 		}
 		return nil, err
 	}
-	out := make([]backend.AccountUsage, 0, len(r.Accounts))
-	for _, a := range r.Accounts {
-		if a.Account == 0 || (a.Up == 0 && a.Down == 0) || !d.mine(a.Account) {
-			continue
-		}
-		out = append(out, backend.AccountUsage{Account: a.Account, Up: a.Up, Down: a.Down})
+	d.mu.Lock()
+	dir := d.paths.Dir
+	d.mu.Unlock()
+	// One report covers every inbound the engine serves, and its batch is given
+	// out once: to whichever of their drivers asks first, for all of them.
+	carried, err := ledger.Take(dir, r.Batch, r.Carried)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]backend.AccountUsage, 0, len(carried))
+	for _, u := range carried {
+		out = append(out, backend.AccountUsage{Account: u.Account, Up: u.Up, Down: u.Down})
 	}
 	return out, nil
 }
+
+// ledger is which of the engine's batches of usage the panel has charged.
+var ledger enginekit.Ledger
 
 // mine reports whether an account belongs to this driver's inbound, so Stats
 // and Usage pick this inbound's devices out of the one report that covers every
@@ -347,6 +395,10 @@ func (d *Driver) agentError(opening bool) error {
 	d.mu.Lock()
 	paths := d.paths
 	written := d.written
+	var id uint
+	if d.iface != nil {
+		id = d.iface.ID
+	}
 	d.mu.Unlock()
 
 	starting := !written.IsZero() && time.Since(written) < agentkit.StartGrace
@@ -378,6 +430,10 @@ func (d *Driver) agentError(opening bool) error {
 			return errors.New("xraydriver: installing xray")
 		}
 	default:
+		// The engine is up, and this inbound is not on it.
+		if why := r.Refused[id]; why != "" {
+			return fmt.Errorf("xraydriver: %s", why)
+		}
 		if r.Notice != "" {
 			d.log.Warn("xray", "notice", r.Notice)
 		}

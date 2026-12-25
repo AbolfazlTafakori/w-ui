@@ -25,6 +25,8 @@ import (
 	"github.com/abolfazl/w-ui/internal/database/model"
 	"github.com/abolfazl/w-ui/internal/sbconf"
 	"github.com/abolfazl/w-ui/internal/sblink"
+
+	"github.com/abolfazl/w-ui/internal/enginekit"
 )
 
 // ErrNoAgent is the agent not writing its report.
@@ -214,15 +216,24 @@ func (d *Driver) Usage(context.Context) ([]backend.AccountUsage, error) {
 		}
 		return nil, err
 	}
-	var out []backend.AccountUsage
-	for _, a := range r.Accounts {
-		if !d.mine(a.Account) || (a.Up == 0 && a.Down == 0) {
-			continue
-		}
-		out = append(out, backend.AccountUsage{Account: a.Account, Up: a.Up, Down: a.Down})
+	d.mu.Lock()
+	dir := d.paths.Dir
+	d.mu.Unlock()
+	// One report covers every inbound the engine serves, and its batch is given
+	// out once: to whichever of their drivers asks first, for all of them.
+	carried, err := ledger.Take(dir, r.Batch, r.Carried)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]backend.AccountUsage, 0, len(carried))
+	for _, u := range carried {
+		out = append(out, backend.AccountUsage{Account: u.Account, Up: u.Up, Down: u.Down})
 	}
 	return out, nil
 }
+
+// ledger is which of the engine's batches of usage the panel has charged.
+var ledger enginekit.Ledger
 
 // mine reports whether an account belongs to this driver's inbound.
 func (d *Driver) mine(id uint) bool {
@@ -299,6 +310,10 @@ func (d *Driver) agentError(opening bool) error {
 	d.mu.Lock()
 	paths := d.paths
 	written := d.written
+	var id uint
+	if d.iface != nil {
+		id = d.iface.ID
+	}
 	d.mu.Unlock()
 
 	starting := !written.IsZero() && time.Since(written) < agentkit.StartGrace
@@ -330,6 +345,10 @@ func (d *Driver) agentError(opening bool) error {
 			return fmt.Errorf("singboxdriver: installing the sing-box engine")
 		}
 	default:
+		// The engine is up, and this inbound is not on it.
+		if why := r.Refused[id]; why != "" {
+			return fmt.Errorf("singboxdriver: %s", why)
+		}
 		if r.Notice != "" {
 			d.log.Warn("sing-box", "notice", r.Notice)
 		}

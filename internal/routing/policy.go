@@ -19,6 +19,8 @@ import (
 	"net/netip"
 	"sort"
 	"strings"
+
+	"github.com/abolfazl/w-ui/internal/enginekit"
 )
 
 // ErrInvalidPolicy is returned for configuration that cannot be rendered.
@@ -314,6 +316,7 @@ func BuildRuleset(p Policy) (string, error) {
 		// everything on a fresh install would capture the host's own traffic.
 		b.WriteString("\t}\n")
 		writeCounters(&b, p)
+		writeProxyChain(&b, p)
 		b.WriteString("}\n")
 		return b.String(), nil
 	}
@@ -352,10 +355,49 @@ func BuildRuleset(p Policy) (string, error) {
 	b.WriteString("\t}\n")
 
 	writePanelChain(&b, p)
+	writeProxyChain(&b, p)
 	writeCounters(&b, p)
 
 	b.WriteString("}\n")
 	return b.String(), nil
+}
+
+// writeProxyChain holds what the proxy engines send for customers to what a
+// tunnel's customers are held to by never being this server in the first place:
+// off the server itself, always; and for sing-box, whose inbounds have no
+// routing of their own, off what the panel blocks for everyone.
+//
+// Refused rather than dropped, so an app is told at once instead of waiting.
+func writeProxyChain(b *strings.Builder, p Policy) {
+	var self4, self6 []netip.Prefix
+	for _, r := range enginekit.SelfRanges {
+		if pfx := netip.MustParsePrefix(r); pfx.Addr().Is4() {
+			self4 = append(self4, pfx)
+		} else {
+			self6 = append(self6, pfx)
+		}
+	}
+	writeSet(b, "self4", "ipv4_addr", self4)
+	writeSet(b, "self6", "ipv6_addr", self6)
+	b.WriteString("\n\tchain wui_proxies {\n")
+	fmt.Fprintf(b, "\t\ttype filter hook output priority %d; policy accept;\n", dropPriority)
+	fmt.Fprintf(b, "\t\tmeta mark != { 0x%08x, 0x%08x } accept\n", enginekit.MarkXray, enginekit.MarkSingbox)
+	b.WriteString("\t\tip daddr @self4 counter reject\n")
+	b.WriteString("\t\tip6 daddr @self6 counter reject\n")
+	fmt.Fprintf(b, "\t\tmeta mark != 0x%08x accept\n", enginekit.MarkSingbox)
+	if len(v4(p.BlockAddrs)) > 0 {
+		b.WriteString("\t\tip daddr @blocked4 counter reject\n")
+	}
+	if len(v6(p.BlockAddrs)) > 0 {
+		b.WriteString("\t\tip6 daddr @blocked6 counter reject\n")
+	}
+	if p.BlockBitTorrent {
+		fmt.Fprintf(b, "\t\tmeta l4proto { tcp, udp } th dport { %s } counter reject\n", portList(bittorrentPorts))
+	}
+	if len(p.BlockPorts) > 0 {
+		fmt.Fprintf(b, "\t\tmeta l4proto { tcp, udp } th dport { %s } counter reject\n", portList(p.BlockPorts))
+	}
+	b.WriteString("\t}\n")
 }
 
 // writePanelChain marks what the panel process itself sends, so it leaves

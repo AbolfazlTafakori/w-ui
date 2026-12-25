@@ -2,6 +2,9 @@ package xraygen
 
 import (
 	"encoding/json"
+	"fmt"
+	"github.com/abolfazl/w-ui/internal/enginekit"
+	"strings"
 	"testing"
 
 	"github.com/abolfazl/w-ui/internal/xrayconf"
@@ -496,10 +499,24 @@ func TestKcpTransport(t *testing.T) {
 	}
 	_, served := parse(t, body)
 	stream, _ := served["streamSettings"].(map[string]any)
-	kcp, _ := stream["kcpSettings"].(map[string]any)
-	hdr, _ := kcp["header"].(map[string]any)
-	if stream["network"] != "kcp" || hdr["type"] != "wechat-video" || kcp["seed"] != "s3cret" {
+	masks, _ := json.Marshal(stream["finalmask"])
+	want := `{"udp":[{"type":"header-wechat"},{"settings":{"password":"s3cret"},"type":"mkcp-aes128gcm"}]}`
+	if stream["network"] != "kcp" || string(masks) != want {
 		t.Fatalf("kcp: %v", stream)
+	}
+
+	// Neither: only the scrambling mKCP always had. And nothing in kcpSettings
+	// that xray 26 refuses, which "none" is.
+	body, err = Config(stateWith(`{"variant":"vless","transport":"kcp","security":"none","headerType":"none"}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, served = parse(t, body)
+	stream, _ = served["streamSettings"].(map[string]any)
+	masks, _ = json.Marshal(stream["finalmask"])
+	kcp, _ := stream["kcpSettings"].(map[string]any)
+	if string(masks) != `{"udp":[{"type":"mkcp-original"}]}` || kcp["header"] != nil || kcp["seed"] != nil {
+		t.Fatalf("plain kcp: %v", stream)
 	}
 }
 
@@ -613,21 +630,21 @@ func routingRules(t *testing.T, cfg map[string]any) []map[string]any {
 	return out
 }
 
-// With no routing policy the config is exactly the base: the lone "direct"
-// outbound, the lone api rule, and no dns or domainStrategy. This guards the
-// byte-for-byte upgrade of every inbound made before routing existed.
+// With no routing policy the config is the base: "direct" and the block the
+// server's own addresses go to, the api rule and those that send them there,
+// and no dns or domainStrategy.
 func TestRoutingAbsentLeavesBaseConfig(t *testing.T) {
 	body, err := Config(stateWith(`{"variant":"vless","transport":"tcp","security":"tls","tls":{"serverName":"a","cert":"c","key":"k"}}`), 10085)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg, _ := parse(t, body)
-	if tags := outboundTags(t, cfg); len(tags) != 1 || tags[0] != "direct" {
-		t.Fatalf("outbounds should be just [direct], got %v", tags)
+	if tags := outboundTags(t, cfg); len(tags) != 2 || tags[0] != "direct" || tags[1] != "block" {
+		t.Fatalf("outbounds should be just [direct block], got %v", tags)
 	}
 	rules := routingRules(t, cfg)
-	if len(rules) != 1 || rules[0]["outboundTag"] != APITag {
-		t.Fatalf("routing should be just the api rule, got %v", rules)
+	if len(rules) != 3 || rules[0]["outboundTag"] != APITag || rules[1]["outboundTag"] != "block" || rules[2]["outboundTag"] != "block" {
+		t.Fatalf("routing should be the api rule and the server's own addresses, got %v", rules)
 	}
 	if _, ok := cfg["dns"]; ok {
 		t.Error("a config with no dns policy should carry no dns block")
@@ -662,21 +679,22 @@ func TestRoutingPolicyIsFoldedIn(t *testing.T) {
 	}
 	cfg, _ := parse(t, body)
 
-	// direct first, then the single operator outbound, then one block only.
-	if tags := outboundTags(t, cfg); len(tags) != 3 || tags[0] != "direct" || tags[1] != "warp" || tags[2] != "block" {
+	// direct first, then one block only, then the single operator outbound.
+	if tags := outboundTags(t, cfg); len(tags) != 3 || tags[0] != "direct" || tags[1] != "block" || tags[2] != "warp" {
 		t.Fatalf("outbounds wrong: %v", tags)
 	}
 	// warp carries its settings through.
 	obs, _ := cfg["outbounds"].([]any)
-	warp := obs[1].(map[string]any)
+	warp := obs[2].(map[string]any)
 	if _, ok := warp["settings"].(map[string]any); !ok {
 		t.Errorf("warp outbound lost its settings: %v", warp)
 	}
 
 	rules := routingRules(t, cfg)
-	if len(rules) != 5 {
-		t.Fatalf("want api rule + 4 operator rules, got %d: %v", len(rules), rules)
+	if len(rules) != 7 {
+		t.Fatalf("want api rule, 2 for the server itself and 4 operator rules, got %d: %v", len(rules), rules)
 	}
+	rules = append(rules[:1:1], rules[3:]...)
 	if rules[0]["outboundTag"] != APITag {
 		t.Errorf("api rule must stay first, got %v", rules[0])
 	}
@@ -917,9 +935,10 @@ func TestConfigScopesRoutingPerInbound(t *testing.T) {
 		t.Fatal(err)
 	}
 	rules := cfg.Routing.Rules
-	if len(rules) != 4 {
-		t.Fatalf("want the api rule and three operator rules, got %d", len(rules))
+	if len(rules) != 6 {
+		t.Fatalf("want the api rule, two for the server itself and three operator rules, got %d", len(rules))
 	}
+	rules = append(rules[:1:1], rules[3:]...)
 	checks := []struct{ out, inbound string }{
 		{APITag, APITag},
 		{"block", "inbound-7"},
@@ -978,5 +997,45 @@ func TestGeoAcrossInterfaces(t *testing.T) {
 	st.Interfaces[1].Inbound = json.RawMessage(`{"variant":"vmess","transport":"tcp","security":"none","geo":{"mode":"auto","source":"s"}}`)
 	if mode, src := GeoPolicy(st); mode != "auto" || src != "s" {
 		t.Errorf("GeoPolicy = %q,%q, want the second inbound's auto,s", mode, src)
+	}
+}
+
+// The form's own defaults route by geoip:private, and a new server has no
+// geoip.dat: written out, it needs none, while any other list still does.
+func TestPrivateRangesNeedNoGeoFile(t *testing.T) {
+	in := `{"variant":"vless","transport":"tcp","security":"none","routing":{"rules":[{"outboundTag":"block","ip":["%s"]}]}}`
+	st := stateWith(fmt.Sprintf(in, "geoip:private"))
+	if NeedsGeo(st) {
+		t.Error("geoip:private asks for a geo file")
+	}
+	body, err := Config(st, 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), "geoip:") || !strings.Contains(string(body), "192.168.0.0/16") {
+		t.Errorf("not written out: %s", body)
+	}
+	if !NeedsGeo(stateWith(fmt.Sprintf(in, "geoip:ir"))) {
+		t.Error("a country's list asks for no geo file")
+	}
+}
+
+// What xray sends for a customer is marked as theirs, whoever wrote the
+// outbound, so the kernel can keep it off this server itself.
+func TestACustomersSocketsAreMarked(t *testing.T) {
+	body, err := Config(stateWith(`{"variant":"vless","transport":"tcp","security":"none","routing":{"outbounds":[{"tag":"mine","protocol":"freedom"}]}}`), 10085)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := parse(t, body)
+	for _, o := range cfg["outbounds"].([]any) {
+		ob := o.(map[string]any)
+		if ob["protocol"] != "freedom" {
+			continue
+		}
+		raw, _ := json.Marshal(ob["streamSettings"])
+		if want := fmt.Sprintf(`{"sockopt":{"mark":%d}}`, enginekit.MarkXray); string(raw) != want {
+			t.Errorf("%v leaves unmarked: %s", ob["tag"], raw)
+		}
 	}
 }

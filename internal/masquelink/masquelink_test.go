@@ -30,7 +30,7 @@ func TestProfileCarriesEndpointAndCredentials(t *testing.T) {
 		MTU:          1280,
 	}
 	iface.MASQUE = model.JSON(model.MASQUEParams{TLS: model.MasqueTLS{CertMode: model.MasqueCertSelf, ServerName: "sni.example.com"}})
-	acc := &model.Account{ID: 42, DeviceName: "phone", IP: "10.9.0.2", Password: "s3cret"}
+	acc := &model.Account{ID: 42, DeviceName: "phone", IP: "10.9.0.2", Secret: "s3cret"}
 
 	body, ok := Profile(iface, acc)
 	if !ok {

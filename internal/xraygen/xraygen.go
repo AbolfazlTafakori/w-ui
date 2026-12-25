@@ -16,9 +16,11 @@ package xraygen
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/abolfazl/w-ui/internal/enginekit"
 	"github.com/abolfazl/w-ui/internal/xrayconf"
 )
 
@@ -286,7 +288,7 @@ func Config(state *xrayconf.State, apiPort int) ([]byte, error) {
 		},
 		"inbounds": inbounds,
 		"outbounds": []any{
-			map[string]any{"protocol": "freedom", "tag": "direct"},
+			map[string]any{"protocol": "freedom", "tag": "direct", "streamSettings": markedSockets()},
 		},
 		// Without this, the dokodemo-door api inbound forwards its traffic to
 		// the default outbound instead of the api service, and `xray api` can
@@ -335,14 +337,48 @@ func servedFor(iface xrayconf.Iface, in inbound) (map[string]any, error) {
 	return served, nil
 }
 
+// markedSockets is the stream of an outbound that connects to where a customer
+// asked: marked as theirs, so the kernel keeps it off this server itself.
+func markedSockets() map[string]any {
+	return map[string]any{"sockopt": map[string]any{"mark": enginekit.MarkXray}}
+}
+
+// privateRanges is geoip:private written out. It is the one list every server
+// has a rule on -- private ranges are blocked unless the operator says otherwise
+// -- and naming it needed geoip.dat, which nothing installs: an inbound made
+// with the form's own defaults was refused on a new server.
+var privateRanges = []string{
+	"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
+	"192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15",
+	"198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/3",
+	"::/127", "fc00::/7", "fe80::/10", "ff00::/8",
+}
+
+const geoPrivate = "geoip:private"
+
+// written is a list of addresses with geoip:private written out.
+func written(in []string) []string {
+	if !slices.Contains(in, geoPrivate) {
+		return in
+	}
+	var out []string
+	for _, v := range in {
+		if v == geoPrivate {
+			out = append(out, privateRanges...)
+			continue
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
 // applyRouting folds every inbound's traffic policy into the base config. ins[i]
-// is the parsed inbound of ifaces[i]. It mutates cfg only when a policy carries
-// something, so an inbound with no routing yields exactly the base config this
-// package has always produced: one "direct" outbound and the lone api rule.
+// is the parsed inbound of ifaces[i]. With no policy there is one "direct"
+// outbound, the api rule and those that keep customers off this server itself.
 //
 //   - Each operator outbound is appended after "direct"; a tag already taken by
 //     an earlier inbound is skipped, since xray refuses two outbounds of one
-//     tag. A "block" blackhole is added once, the first time a rule points at it.
+//     tag.
 //   - Each rule is appended AFTER the api rule, never before, so the control
 //     inbound is always reachable. The api rule keeps first-match priority.
 //   - With several inbounds a rule that names no inbound of its own is pinned
@@ -351,17 +387,12 @@ func servedFor(iface xrayconf.Iface, in inbound) (map[string]any, error) {
 //   - domainStrategy and the dns block are global in xray: the first inbound
 //     that sets one wins, and later ones are ignored.
 func applyRouting(cfg map[string]any, ifaces []xrayconf.Iface, ins []inbound) {
-	outbounds := cfg["outbounds"].([]any)
+	outbounds := append(cfg["outbounds"].([]any), map[string]any{"protocol": "blackhole", "tag": "block"})
 	routing := cfg["routing"].(map[string]any)
-	rules := routing["rules"].([]any)
-
-	hasBlock := false
-	ensureBlock := func() {
-		if !hasBlock {
-			outbounds = append(outbounds, map[string]any{"protocol": "blackhole", "tag": "block"})
-			hasBlock = true
-		}
-	}
+	// The server itself first, ahead of what anybody writes.
+	rules := append(routing["rules"].([]any),
+		map[string]any{"type": "field", "ip": enginekit.SelfRanges, "outboundTag": "block"},
+		map[string]any{"type": "field", "domain": []string{"full:localhost"}, "outboundTag": "block"})
 	taken := map[string]bool{}
 	scoped := len(ifaces) > 1
 
@@ -378,14 +409,13 @@ func applyRouting(cfg map[string]any, ifaces []xrayconf.Iface, ins []inbound) {
 			}
 			if len(o.Stream) > 0 {
 				ob["streamSettings"] = json.RawMessage(o.Stream)
+			} else if o.Protocol == "freedom" {
+				ob["streamSettings"] = markedSockets()
 			}
 			outbounds = append(outbounds, ob)
 		}
 
 		for _, rule := range r.Rules {
-			if rule.OutboundTag == "block" {
-				ensureBlock()
-			}
 			if scoped && len(rule.InboundTag) == 0 {
 				rule.InboundTag = []string{inboundTag(ifaces[i].ID)}
 			}
@@ -420,10 +450,10 @@ func fieldRule(r routeRule) map[string]any {
 		rule["domain"] = r.Domain
 	}
 	if len(r.IP) > 0 {
-		rule["ip"] = r.IP
+		rule["ip"] = written(r.IP)
 	}
 	if len(r.Source) > 0 {
-		rule["source"] = r.Source
+		rule["source"] = written(r.Source)
 	}
 	if r.Port != "" {
 		rule["port"] = r.Port
@@ -501,7 +531,7 @@ func NeedsGeo(state *xrayconf.State) bool {
 			}
 			for _, lists := range [][]string{r.IP, r.Source} {
 				for _, v := range lists {
-					if strings.HasPrefix(v, "geoip:") {
+					if strings.HasPrefix(v, "geoip:") && v != geoPrivate {
 						return true
 					}
 				}
@@ -733,14 +763,11 @@ func addTransportSettings(s map[string]any, in inbound) error {
 		}
 		s["grpcSettings"] = grpc
 	case "kcp":
-		header := in.HeaderType
-		if header == "" {
-			header = "none"
-		}
-		kcp := map[string]any{"header": map[string]any{"type": header}}
-		if in.Seed != "" {
-			kcp["seed"] = in.Seed
-		}
+		// The camouflage and the seed are masks over the packets since xray 26.
+		// It refuses them in kcpSettings, even a header of "none", and with
+		// them the whole configuration.
+		s["finalmask"] = map[string]any{"udp": kcpMasks(in.HeaderType, in.Seed)}
+		kcp := map[string]any{}
 		if st.KCPMTU > 0 {
 			kcp["mtu"] = st.KCPMTU
 		}
@@ -761,6 +788,46 @@ func addTransportSettings(s map[string]any, in inbound) error {
 		return fmt.Errorf("xraygen: transport %q is not served yet", in.Transport)
 	}
 	return nil
+}
+
+// kcpMasks is an mKCP inbound's camouflage header and seed as xray's masks, the
+// outermost first. Together they put on the wire what kcpSettings did, so the
+// customers' links -- headerType and seed -- stay as they were. Without a seed
+// mKCP had its own light scrambling, which is a mask of its own now and has to
+// be asked for.
+func kcpMasks(header, seed string) []any {
+	var out []any
+	if header != "" && header != "none" {
+		if header == "wechat-video" {
+			header = "wechat"
+		}
+		out = append(out, map[string]any{"type": "header-" + header})
+	}
+	if seed != "" {
+		return append(out, map[string]any{"type": "mkcp-aes128gcm", "settings": map[string]any{"password": seed}})
+	}
+	return append(out, map[string]any{"type": "mkcp-original"})
+}
+
+// Listens is where an inbound listens, as its settings say: the address, empty
+// for every one, and the networks it takes its port on.
+func Listens(raw json.RawMessage) (listen string, networks []string) {
+	var in inbound
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return "", nil
+	}
+	switch {
+	case in.Variant == "shadowsocks":
+		if in.SSNetwork == "tcp" || in.SSNetwork == "udp" {
+			return in.Listen, []string{in.SSNetwork}
+		}
+		return in.Listen, []string{"tcp", "udp"}
+	case in.Transport == "kcp":
+		return in.Listen, []string{"udp"}
+	case in.Transport == "xhttp" && in.Security == "tls" && len(in.TLS.ALPN) == 1 && in.TLS.ALPN[0] == "h3":
+		return in.Listen, []string{"udp"}
+	}
+	return in.Listen, []string{"tcp"}
 }
 
 // addSecuritySettings writes the security block -- "security" plus tlsSettings

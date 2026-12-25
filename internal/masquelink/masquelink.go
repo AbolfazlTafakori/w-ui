@@ -42,7 +42,8 @@ func Profile(iface *model.Interface, acc *model.Account) ([]byte, bool) {
 	if iface == nil || acc == nil || iface.Protocol != model.ProtocolMASQUE {
 		return nil, false
 	}
-	host := strings.TrimSpace(iface.EndpointHost)
+	// Bare: the brackets an IPv6 endpoint is stored in are not the address.
+	host := strings.Trim(strings.TrimSpace(iface.EndpointHost), "[]")
 	if host == "" {
 		return nil, false
 	}
@@ -56,12 +57,14 @@ func Profile(iface *model.Interface, acc *model.Account) ([]byte, bool) {
 	insecure := tls.CertMode == "" || tls.CertMode == model.MasqueCertSelf
 
 	p := profile{
-		Protocol:   string(model.ProtocolMASQUE),
-		Server:     host,
-		Port:       iface.ListenPort,
-		Path:       masqueconf.ConnectPath,
-		Username:   model.MasqueName(acc.ID),
-		Password:   acc.Password,
+		Protocol: string(model.ProtocolMASQUE),
+		Server:   host,
+		Port:     iface.ListenPort,
+		Path:     masqueconf.ConnectPath,
+		Username: model.MasqueName(acc.ID),
+		// The Secret is what the engine checks. Password is only filled for
+		// the operator's own dialog, and the file went out without one.
+		Password:   acc.Secret,
 		ServerName: sni,
 		Insecure:   insecure,
 		Address:    acc.IP,

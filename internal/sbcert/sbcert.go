@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"strings"
 	"time"
 )
 
@@ -24,6 +25,8 @@ import (
 // certificate with no subject name, which is fine for a cover handshake a client
 // does not verify.
 func SelfSigned(serverName string) (certPEM, keyPEM string, err error) {
+	// An IPv6 endpoint is stored in brackets, which are not part of its address.
+	serverName = strings.Trim(strings.TrimSpace(serverName), "[]")
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return "", "", fmt.Errorf("sbcert: key: %w", err)

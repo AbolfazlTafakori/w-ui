@@ -23,6 +23,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/abolfazl/w-ui/internal/enginekit"
 	"github.com/abolfazl/w-ui/internal/sbconf"
 )
 
@@ -73,7 +74,16 @@ func Config(st *sbconf.State) ([]byte, []string, error) {
 		"log":      map[string]any{"level": "warn", "timestamp": true},
 		"inbounds": inbounds,
 		"outbounds": []any{
-			map[string]any{"type": "direct", "tag": directTag},
+			// Marked as a customer's, so the kernel keeps it off this server
+			// itself and to what the panel blocks (package enginekit).
+			map[string]any{"type": "direct", "tag": directTag, "routing_mark": enginekit.MarkSingbox},
+		},
+		"route": map[string]any{
+			"rules": []any{
+				map[string]any{"ip_cidr": enginekit.SelfRanges, "action": "reject"},
+				map[string]any{"domain": []string{"localhost"}, "action": "reject"},
+			},
+			"final": directTag,
 		},
 		"experimental": map[string]any{
 			"v2ray_api": map[string]any{

@@ -32,7 +32,10 @@ var (
 // It is a flat projection of model.Account so drivers do not reach into the
 // database layer.
 type DesiredAccount struct {
-	ID         uint
+	ID uint
+	// OriginID is the device's id on the panel that owns it, when that is
+	// another one: the id its customer's file was written with.
+	OriginID   uint
 	DeviceName string
 	IP         netip.Addr
 

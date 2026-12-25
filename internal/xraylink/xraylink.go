@@ -131,6 +131,9 @@ func streamQuery(p model.XrayParams) url.Values {
 			q.Set("serviceName", p.ServiceName)
 		}
 		q.Set("mode", "gun")
+		if p.Stream.GRPCMultiMode {
+			q.Set("mode", "multi")
+		}
 	case model.XrayKCP:
 		if p.HeaderType != "" {
 			q.Set("headerType", p.HeaderType)

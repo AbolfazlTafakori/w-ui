@@ -6,12 +6,14 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/abolfazl/w-ui/internal/enginekit"
 	"github.com/abolfazl/w-ui/internal/singboxgen"
 )
 
@@ -102,16 +104,76 @@ WantedBy=multi-user.target
 
 // Restart writes the config and (re)starts sing-box on it.
 func (e *linuxEngine) Restart(ctx context.Context, config []byte) error {
-	// Fail before touching the running service if sing-box itself rejects the
-	// config, so a bad generation does not take every inbound down.
 	if err := writeAtomicFile(sbConf, string(config), 0o640); err != nil {
 		return fmt.Errorf("writing the sing-box config: %w", err)
 	}
-	if out, err := e.run(ctx, 15*time.Second, e.bin, "check", "-c", sbConf); err != nil {
+	// systemd gives up on a service that failed several times in a row, and then
+	// refuses to start it at all until it is told to forget them.
+	_, _ = e.run(ctx, 10*time.Second, "systemctl", "reset-failed", sbService)
+	if _, err := e.run(ctx, 30*time.Second, "systemctl", "restart", sbService); err != nil {
+		return err
+	}
+	return e.awaitUp(ctx)
+}
+
+// startWait is how long a started sing-box has to answer.
+const startWait = 15 * time.Second
+
+// awaitUp waits for sing-box's stats service to answer. "systemctl restart"
+// succeeds the moment the process exists, and one that ends a moment later over a
+// port in use was reported as running.
+func (e *linuxEngine) awaitUp(ctx context.Context) error {
+	deadline := time.Now().Add(startWait)
+	for {
+		if c, err := net.DialTimeout("tcp", singboxgen.StatsAddr, time.Second); err == nil {
+			_ = c.Close()
+			// It answers there before its inbounds are up; one that cannot take
+			// its port ends it now.
+			time.Sleep(300 * time.Millisecond)
+			if e.Running() {
+				return nil
+			}
+		}
+		out, _ := exec.CommandContext(ctx, "systemctl", "show", "-p", "ActiveState,Result", "--value", sbService).CombinedOutput()
+		if s := string(out); strings.Contains(s, "failed") || strings.Contains(s, "exit-code") || time.Now().After(deadline) {
+			// Stopped, so its ports are free to be asked about.
+			_, _ = e.run(ctx, 30*time.Second, "systemctl", "stop", sbService)
+			why, _ := exec.CommandContext(ctx, "journalctl", "-u", sbService, "-n", "3", "-o", "cat", "--no-pager").CombinedOutput()
+			return fmt.Errorf("sing-box did not stay up: %s", tail(why))
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
+// Check has sing-box read a config, from a file of its own beside the real one.
+func (e *linuxEngine) Check(ctx context.Context, config []byte) error {
+	path := filepath.Join(sbConfDir, "check.json")
+	if err := writeAtomicFile(path, string(config), 0o600); err != nil {
+		return fmt.Errorf("writing the sing-box config to check: %w", err)
+	}
+	defer os.Remove(path)
+	if out, err := e.run(ctx, 15*time.Second, e.bin, "check", "--disable-color", "-c", path); err != nil {
 		return fmt.Errorf("sing-box refused the config: %s", tail(out))
 	}
-	_, err := e.run(ctx, 30*time.Second, "systemctl", "restart", sbService)
-	return err
+	return nil
+}
+
+// Current is the config last written, nil when there is none.
+func (e *linuxEngine) Current() []byte {
+	b, err := os.ReadFile(sbConf)
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+// PortHeld says why an inbound cannot take its port.
+func (e *linuxEngine) PortHeld(port int, networks []string) string {
+	return enginekit.PortHeld("", port, networks)
 }
 
 // Stop ends sing-box and every session on it.

@@ -24,6 +24,10 @@ func (otherEngine) EnsureGeo(context.Context, string, string, bool) (string, err
 	return "", errNotLinux
 }
 func (otherEngine) Restart(context.Context, []byte) error                  { return errNotLinux }
+func (otherEngine) Check(context.Context, []byte) error                    { return errNotLinux }
+func (otherEngine) Save([]byte) error                                      { return errNotLinux }
+func (otherEngine) Current() []byte                                        { return nil }
+func (otherEngine) PortHeld(string, int, []string) string                  { return "" }
 func (otherEngine) Stop(context.Context) error                             { return errNotLinux }
 func (otherEngine) Running() bool                                          { return false }
 func (otherEngine) AddUser(context.Context, []byte) error                  { return errNotLinux }

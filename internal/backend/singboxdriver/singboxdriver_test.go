@@ -11,6 +11,7 @@ import (
 	"github.com/abolfazl/w-ui/internal/backend"
 	"github.com/abolfazl/w-ui/internal/backend/agentkit"
 	"github.com/abolfazl/w-ui/internal/database/model"
+	"github.com/abolfazl/w-ui/internal/enginekit"
 	"github.com/abolfazl/w-ui/internal/sbconf"
 )
 
@@ -96,7 +97,9 @@ func TestSyncDescribesAccounts(t *testing.T) {
 	}
 }
 
-func TestUsageFiltersToThisInterface(t *testing.T) {
+// The batch covers every inbound of the engine, and is given out whole to the
+// first of their drivers to ask, so none of it waits on an inbound that is gone.
+func TestUsageIsTheWholeBatchOnce(t *testing.T) {
 	paths := reset(t)
 	writeReport(t, paths, &sbconf.Report{At: 1 << 40, State: sbconf.StateRunning})
 	d := New(model.ProtocolHysteria2)
@@ -107,7 +110,7 @@ func TestUsageFiltersToThisInterface(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Report carries this interface's account and a stranger from another one.
-	writeReport(t, paths, &sbconf.Report{At: 1 << 40, State: sbconf.StateRunning, Accounts: []sbconf.ReportAccount{
+	writeReport(t, paths, &sbconf.Report{At: 1 << 40, State: sbconf.StateRunning, Batch: "a-1", Carried: []enginekit.Carried{
 		{Account: 1, Up: 10, Down: 20},
 		{Account: 99, Up: 500, Down: 500},
 	}})
@@ -115,8 +118,13 @@ func TestUsageFiltersToThisInterface(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(usage) != 1 || usage[0].Account != 1 || usage[0].Up != 10 || usage[0].Down != 20 {
-		t.Fatalf("usage = %+v, want only account 1", usage)
+	if len(usage) != 2 || usage[0].Up != 10 || usage[1].Account != 99 {
+		t.Fatalf("usage = %+v, want the whole batch", usage)
+	}
+	other := New(model.ProtocolTUIC)
+	other.paths, other.iface = paths, &model.Interface{ID: 50, Protocol: model.ProtocolTUIC}
+	if again, err := other.Usage(context.Background()); err != nil || len(again) != 0 {
+		t.Fatalf("a second driver was given it again: %+v %v", again, err)
 	}
 }
 

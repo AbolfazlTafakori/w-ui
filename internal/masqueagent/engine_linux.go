@@ -37,9 +37,12 @@ import (
 type linuxEngine struct {
 	log *slog.Logger
 
-	mu      sync.Mutex
-	ifaces  map[uint]*ifaceServer // by interface id
-	fwdOnce sync.Once
+	mu     sync.Mutex
+	ifaces map[uint]*ifaceServer // by interface id
+	// unreported is what the devices of a stopped server carried since the last
+	// report.
+	unreported []masqueconf.ReportAccount
+	fwdOnce    sync.Once
 }
 
 // NewEngine is the engine on this machine.
@@ -76,10 +79,11 @@ func (e *linuxEngine) EnsureInstalled(context.Context) error {
 }
 
 // Reconcile brings the running servers to want: it stops the inbounds no longer
-// wanted, and (re)starts those that are new or whose settings or device set
-// changed. An unchanged inbound is left running, so a change to one inbound does
-// not disturb another's sessions.
-func (e *linuxEngine) Reconcile(ctx context.Context, want *masqueconf.State) error {
+// wanted, and (re)starts those that are new or whose settings changed. An
+// unchanged inbound is left running, so a change to one inbound does not disturb
+// another's sessions, and a change of its devices is made on the running server:
+// a customer added or cut off ends nobody else's session.
+func (e *linuxEngine) Reconcile(_ context.Context, want *masqueconf.State) (map[uint]string, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
@@ -91,33 +95,42 @@ func (e *linuxEngine) Reconcile(ctx context.Context, want *masqueconf.State) err
 	// Stop the inbounds that are gone.
 	for id, srv := range e.ifaces {
 		if _, ok := wanted[id]; !ok {
-			srv.stop()
-			delete(e.ifaces, id)
+			e.retire(id, srv)
 		}
 	}
 
 	// Start or restart the rest.
-	var errs []string
+	refused := map[uint]string{}
 	for id, iface := range wanted {
 		fp := ifaceFingerprint(iface)
 		if cur, ok := e.ifaces[id]; ok && cur.fingerprint == fp {
-			continue // unchanged: leave its sessions alone
+			cur.setAccounts(iface.Accounts)
+			continue
 		}
 		if cur, ok := e.ifaces[id]; ok {
-			cur.stop()
-			delete(e.ifaces, id)
+			e.retire(id, cur)
 		}
 		srv, err := e.startIface(iface, fp)
 		if err != nil {
-			errs = append(errs, fmt.Sprintf("%s: %v", iface.Name, err))
+			refused[id] = err.Error()
 			continue
 		}
 		e.ifaces[id] = srv
 	}
-	if len(errs) > 0 {
-		return errors.New(strings.Join(errs, "; "))
+	return refused, nil
+}
+
+// retire stops an inbound, and keeps what its devices carried since the last
+// report for the next one: dropped with the server, it was carried for free.
+func (e *linuxEngine) retire(id uint, srv *ifaceServer) {
+	srv.stop()
+	for _, u := range srv.usage() {
+		if u.Up != 0 || u.Down != 0 {
+			u.Online, u.IPs = false, nil
+			e.unreported = append(e.unreported, u)
+		}
 	}
-	return nil
+	delete(e.ifaces, id)
 }
 
 // Stop tears down every inbound and ends every session.
@@ -125,8 +138,7 @@ func (e *linuxEngine) Stop(context.Context) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for id, srv := range e.ifaces {
-		srv.stop()
-		delete(e.ifaces, id)
+		e.retire(id, srv)
 	}
 	return nil
 }
@@ -146,13 +158,15 @@ func (e *linuxEngine) Usage(context.Context) ([]masqueconf.ReportAccount, error)
 	for _, srv := range e.ifaces {
 		servers = append(servers, srv)
 	}
+	left := e.unreported
+	e.unreported = nil
 	e.mu.Unlock()
 
 	var out []masqueconf.ReportAccount
 	for _, srv := range servers {
 		out = append(out, srv.usage()...)
 	}
-	return out, nil
+	return mergeUsage(out, left), nil
 }
 
 // ifaceServer is one running MASQUE inbound: its listener, tunnel device and
@@ -168,15 +182,19 @@ type ifaceServer struct {
 	tun  *os.File
 	tunW sync.Mutex // one writer at a time to the tunnel device
 
+	mu sync.RWMutex // guards the three below
 	// admitted maps a device's Basic username to its account.
 	admitted map[string]*account
+	// gone is the devices no longer admitted, until what they carried last is
+	// reported.
+	gone []*account
 	// peers maps an assigned overlay address to the live session currently on it,
 	// for routing return packets back to the right device.
-	mu    sync.RWMutex
 	peers map[netip.Addr]*peer
 
 	closeOnce sync.Once
 	done      chan struct{}
+	pump      sync.WaitGroup // pumpDown, which holds the tunnel device
 }
 
 // account is one admitted device.
@@ -251,18 +269,10 @@ func (e *linuxEngine) startIface(iface masqueconf.Iface, fp string) (*ifaceServe
 		peers:       map[netip.Addr]*peer{},
 		done:        make(chan struct{}),
 	}
-	for _, a := range iface.Accounts {
-		addr, err := netip.ParseAddr(a.Address)
-		if err != nil {
-			srv.log.Warn("a device has no valid overlay address; skipped", "device", a.Name, "address", a.Address)
-			continue
-		}
-		srv.admitted[a.Name] = &account{id: a.ID, name: a.Name, secret: a.Secret, addr: addr, lastIPs: map[string]struct{}{}}
-	}
+	srv.setAccounts(iface.Accounts)
 
-	template := uritemplate.MustNew("https://" + udpHost(iface.Port) + masqueconf.ConnectPath)
 	mux := http.NewServeMux()
-	mux.HandleFunc(masqueconf.ConnectPath, srv.handle(template, iface))
+	mux.HandleFunc(masqueconf.ConnectPath, srv.handle())
 
 	srv.h3 = &http3.Server{
 		Handler:         mux,
@@ -275,20 +285,66 @@ func (e *linuxEngine) startIface(iface masqueconf.Iface, fp string) (*ifaceServe
 			srv.log.Warn("the MASQUE listener stopped", "error", err)
 		}
 	}()
-	go srv.pumpDown() // tunnel device -> the right device's session
+	srv.pump.Go(srv.pumpDown) // tunnel device -> the right device's session
 
 	return srv, nil
 }
 
+// setAccounts makes the devices admitted exactly these. One that is as it was
+// keeps its session and its count; one that is gone, or came back with another
+// password or address, has its session ended.
+func (s *ifaceServer) setAccounts(want []masqueconf.Account) {
+	next := make(map[string]*account, len(want))
+	s.mu.Lock()
+	for _, a := range want {
+		addr, err := netip.ParseAddr(a.Address)
+		if err != nil {
+			s.log.Warn("a device has no valid overlay address; skipped", "device", a.Name, "address", a.Address)
+			continue
+		}
+		if cur := s.admitted[a.Name]; cur != nil && cur.id == a.ID && cur.secret == a.Secret && cur.addr == addr {
+			next[a.Name] = cur
+			continue
+		}
+		next[a.Name] = &account{id: a.ID, name: a.Name, secret: a.Secret, addr: addr, lastIPs: map[string]struct{}{}}
+	}
+	for name, cur := range s.admitted {
+		if next[name] != cur {
+			s.gone = append(s.gone, cur)
+		}
+	}
+	s.admitted = next
+	var cut []*peer
+	for addr, p := range s.peers {
+		if next[p.acct.name] != p.acct {
+			cut = append(cut, p)
+			delete(s.peers, addr)
+		}
+	}
+	s.mu.Unlock()
+	for _, p := range cut {
+		_ = p.conn.Close()
+	}
+}
+
 // handle serves one CONNECT-IP request: it authenticates the device by HTTP
 // Basic, proxies it, hands it its overlay address, and pumps its uplink.
-func (s *ifaceServer) handle(template *uritemplate.Template, _ masqueconf.Iface) http.HandlerFunc {
+func (s *ifaceServer) handle() http.HandlerFunc {
 	proxy := &connectip.Proxy{}
 	return func(w http.ResponseWriter, r *http.Request) {
 		acct, ok := s.authenticate(r)
 		if !ok {
 			w.Header().Set("Proxy-Authenticate", `Basic realm="masque"`)
 			http.Error(w, "unauthorized", http.StatusProxyAuthRequired)
+			return
+		}
+		// The library checks the request against one name the proxy answers to.
+		// A device asks by whatever address its file gives -- the endpoint, a
+		// host in front of it, a CDN's name -- and it is its password that lets
+		// it in, so the name is taken as it comes.
+		template, err := uritemplate.New("https://" + r.Host + masqueconf.ConnectPath)
+		if err != nil {
+			http.Error(w, "bad connect-ip request", http.StatusBadRequest)
 			return
 		}
 		req, err := connectip.ParseProxyRequest(r, template)
@@ -313,7 +369,9 @@ func (s *ifaceServer) handle(template *uritemplate.Template, _ masqueconf.Iface)
 		}
 
 		p := &peer{conn: conn, acct: acct}
-		s.addPeer(acct.addr, p)
+		if !s.addPeer(acct.addr, p) {
+			return // cut off while it was connecting
+		}
 		acct.active.Add(1)
 		acct.noteIP(r.RemoteAddr)
 		defer func() {
@@ -336,7 +394,9 @@ func (s *ifaceServer) authenticate(r *http.Request) (*account, bool) {
 	if !ok {
 		return nil, false
 	}
+	s.mu.RLock()
 	acct, ok := s.admitted[user]
+	s.mu.RUnlock()
 	if !ok || acct.secret == "" || acct.secret != pass {
 		return nil, false
 	}
@@ -400,10 +460,15 @@ func (s *ifaceServer) pumpDown() {
 	}
 }
 
-func (s *ifaceServer) addPeer(addr netip.Addr, p *peer) {
+// addPeer puts a session on its address, unless its device is no longer admitted.
+func (s *ifaceServer) addPeer(addr netip.Addr, p *peer) bool {
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.admitted[p.acct.name] != p.acct {
+		return false
+	}
 	s.peers[addr] = p
-	s.mu.Unlock()
+	return true
 }
 
 func (s *ifaceServer) removePeer(addr netip.Addr, p *peer) {
@@ -416,8 +481,17 @@ func (s *ifaceServer) removePeer(addr netip.Addr, p *peer) {
 
 // usage snapshots and zeroes every device's counters.
 func (s *ifaceServer) usage() []masqueconf.ReportAccount {
-	out := make([]masqueconf.ReportAccount, 0, len(s.admitted))
+	s.mu.Lock()
+	devices := make([]*account, 0, len(s.admitted)+len(s.gone))
 	for _, a := range s.admitted {
+		devices = append(devices, a)
+	}
+	devices = append(devices, s.gone...)
+	s.gone = nil
+	s.mu.Unlock()
+
+	out := make([]masqueconf.ReportAccount, 0, len(devices))
+	for _, a := range devices {
 		up := a.up.Swap(0)
 		down := a.down.Swap(0)
 		online := a.active.Load() > 0
@@ -449,7 +523,29 @@ func (s *ifaceServer) stop() {
 		if s.tun != nil {
 			_ = s.tun.Close()
 		}
+		// The device is the kernel's until its last reader lets go: opened
+		// again before that, it is "busy", and the inbound stayed down.
+		s.pump.Wait()
 	})
+}
+
+// mergeUsage adds what was left unreported to a report, a device once.
+func mergeUsage(out, left []masqueconf.ReportAccount) []masqueconf.ReportAccount {
+	at := make(map[uint]int, len(out))
+	merged := make([]masqueconf.ReportAccount, 0, len(out)+len(left))
+	for _, u := range append(out, left...) {
+		i, seen := at[u.Account]
+		if !seen {
+			at[u.Account] = len(merged)
+			merged = append(merged, u)
+			continue
+		}
+		merged[i].Up += u.Up
+		merged[i].Down += u.Down
+		merged[i].Online = merged[i].Online || u.Online
+		merged[i].IPs = append(merged[i].IPs, u.IPs...)
+	}
+	return merged
 }
 
 // noteIP records a device's current source address.
@@ -480,14 +576,11 @@ func (a *account) ips() []string {
 
 // --- helpers -----------------------------------------------------------------
 
-// ifaceFingerprint changes whenever anything the engine must act on changes, so
-// an unchanged inbound is left running.
+// ifaceFingerprint changes whenever an inbound has to be started again to follow
+// its settings. Its devices are not in it: those change on a running server.
 func ifaceFingerprint(iface masqueconf.Iface) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%d|%s|%d|%s|%d|%s|%s\n", iface.ID, iface.Name, iface.Port, iface.Subnet, iface.MTU, iface.DNS, string(iface.Inbound))
-	for _, a := range iface.Accounts {
-		fmt.Fprintf(&b, "%d:%s:%s:%s\n", a.ID, a.Name, a.Secret, a.Address)
-	}
+	fmt.Fprintf(&b, "%d|%s|%d|%s|%d|%s|%s", iface.ID, iface.Name, iface.Port, iface.Subnet, iface.MTU, iface.DNS, string(iface.Inbound))
 	return b.String()
 }
 
@@ -497,7 +590,15 @@ func serverTLS(in inboundTLS) (*tls.Config, error) {
 	var err error
 	switch in.TLS.CertMode {
 	case "file":
-		cert, err = tls.LoadX509KeyPair(in.TLS.CertPath, in.TLS.KeyPath)
+		files := &certFiles{cert: in.TLS.CertPath, key: in.TLS.KeyPath}
+		if _, err := files.get(nil); err != nil {
+			return nil, fmt.Errorf("loading the certificate: %w", err)
+		}
+		return &tls.Config{
+			GetCertificate: files.get,
+			NextProtos:     []string{http3.NextProtoH3},
+			MinVersion:     tls.VersionTLS13,
+		}, nil
 	default: // self or inline: the PEM is carried in the inbound
 		if in.TLS.Cert == "" || in.TLS.Key == "" {
 			return nil, errors.New("the inbound carries no certificate")
@@ -514,6 +615,40 @@ func serverTLS(in inboundTLS) (*tls.Config, error) {
 	}, nil
 }
 
+// certFiles is a certificate in files, read again when they change: a renewed
+// one is served without a restart that would end every session.
+type certFiles struct {
+	cert, key string
+
+	mu     sync.Mutex
+	loaded *tls.Certificate
+	stamp  string
+}
+
+func (c *certFiles) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	stamp := ""
+	for _, f := range []string{c.cert, c.key} {
+		if st, err := os.Stat(f); err == nil {
+			stamp += fmt.Sprintf("%d/%d ", st.ModTime().UnixNano(), st.Size())
+		}
+	}
+	if c.loaded != nil && stamp == c.stamp {
+		return c.loaded, nil
+	}
+	pair, err := tls.LoadX509KeyPair(c.cert, c.key)
+	if err != nil {
+		// Half renewed: the one in hand serves until the files agree.
+		if c.loaded != nil {
+			return c.loaded, nil
+		}
+		return nil, err
+	}
+	c.loaded, c.stamp = &pair, stamp
+	return c.loaded, nil
+}
+
 // allRoute is the route advertised to a device: everything, so the device sends
 // all its traffic through the tunnel.
 func allRoute(v6 bool) connectip.IPRoute {
@@ -522,10 +657,6 @@ func allRoute(v6 bool) connectip.IPRoute {
 	}
 	return connectip.IPRoute{StartIP: netip.IPv4Unspecified(), EndIP: netip.MustParseAddr("255.255.255.255")}
 }
-
-// udpHost is the authority the request template matches; the host is not checked
-// against the certificate here, so a placeholder with the port is enough.
-func udpHost(port int) string { return fmt.Sprintf("0.0.0.0:%d", port) }
 
 // basicAuth parses a "Basic base64(user:pass)" header value.
 func basicAuth(header string) (user, pass string, ok bool) {
@@ -596,6 +727,12 @@ func openTUN(name string) (*os.File, error) {
 	if _, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), uintptr(unix.TUNSETIFF), uintptr(unsafe.Pointer(&req))); errno != 0 {
 		unix.Close(fd)
 		return nil, fmt.Errorf("TUNSETIFF %q: %w", name, errno)
+	}
+	// Non-blocking, so the runtime polls it and Close ends a Read in progress.
+	// A blocking one held the device until a packet happened to arrive.
+	if err := unix.SetNonblock(fd, true); err != nil {
+		unix.Close(fd)
+		return nil, err
 	}
 	return os.NewFile(uintptr(fd), "/dev/net/tun/"+name), nil
 }
