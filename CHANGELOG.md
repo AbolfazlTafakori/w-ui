@@ -6,6 +6,8 @@ All notable changes to W-UI are recorded here. The format follows
 
 ## [Unreleased]
 
+## [3.4.5] — 2026-12-26
+
 ### Security
 - **A machine token cannot run a shell on the server through a WireGuard tunnel.** The `/api/interfaces` create, change, restart and delete routes were open to a `wui_` machine token — the token a panel holds to manage another as a node — and a WireGuard tunnel's `PostUp`/`PostDown` runs a shell. A token read out of a log or a backup was a way onto the server. Those four routes now need a signed-in owner, and setting `PostUp`/`PostDown` is refused to a token everywhere, the clone route included.
 - **A proxy's customers cannot reach the server itself.** Asked for `127.0.0.1`, or for a name that resolves to it, xray and sing-box connected them: to the server's database, to xray's own control port, to the counters they are billed by. The kernel refuses it now, whatever the name; a fallback to a local web server goes on working. Sing-box inbounds also follow the panel's blocked IPs, blocked ports and BitTorrent block.
